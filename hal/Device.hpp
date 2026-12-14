@@ -5,6 +5,7 @@ enum class DeviceType
     CPU,
     Memory,
     Disk,
+    SysCon,
 };
 
 class Device

@@ -15,6 +15,7 @@ add_compile_options(-Wall -Wextra)
 include_directories(
     .
     rv32vm
+    rv32vm/devices
     hal
     common
     disk

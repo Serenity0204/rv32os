@@ -1,7 +1,6 @@
 #include "Executor.hpp"
 #include "Decoder.hpp"
 #include "Machine.hpp"
-#include "SyscallDefinition.hpp"
 #include "Utils.hpp"
 #include <limits>
 
@@ -258,49 +257,115 @@ void Executor::execAND(Machine& cpu, Word instr)
     cpu.regs.write(rd, result);
 }
 
-// // Others
-// void Executor::execFENCE(CPU& cpu, Word instr) {}
-// void Executor::execFENCEI(CPU& cpu, Word instr) {}
-
-// // CSR
-// void Executor::execCSRRW(CPU& cpu, Word instr) {}
-// void Executor::execCSRRS(CPU& cpu, Word instr) {}
-// void Executor::execCSRRC(CPU& cpu, Word instr) {}
-// void Executor::execCSRRWI(CPU& cpu, Word instr) {}
-// void Executor::execCSRRSI(CPU& cpu, Word instr) {}
-// void Executor::execCSRRCI(CPU& cpu, Word instr) {}
-
-// // --- System ---
-void Executor::execECALL(Machine& cpu)
+// CSR
+void Executor::accessCSR(Machine& cpu, Word instr, Word operand, CsrOp op)
 {
-    SyscallID syscallID = static_cast<SyscallID>(cpu.regs[17]);
-    bool exist = sysCallNameMap.count(syscallID) > 0;
+    Word csr = instr >> 20;
+    Word rd = Decoder::rd(instr);
 
-    if (!exist)
+    // csrrs/csrrc with x0 (or uimm 0) only read
+    bool writes = (op == CsrOp::Write) || Decoder::rs1(instr) != 0;
+
+    // csr bits 9:8 hold the lowest privilege allowed, bits 11:10 == 3 mean read-only
+    Word minMode = (csr >> 8) & 3;
+    bool readOnly = ((csr >> 10) & 3) == 3;
+    if (minMode > static_cast<Word>(cpu.mode) || (writes && readOnly))
     {
-        cpu.setTrap(TrapType::Syscall, static_cast<Word>(SyscallID::SYS_UNKNOWN));
+        cpu.raiseIllegal(instr);
         return;
     }
-    cpu.setTrap(TrapType::Syscall, static_cast<Word>(syscallID));
+
+    Word oldValue = 0;
+    if (!cpu.csrRead(csr, oldValue))
+    {
+        cpu.raiseIllegal(instr);
+        return;
+    }
+
+    if (writes)
+    {
+        Word newValue = operand;
+        if (op == CsrOp::Set) newValue = oldValue | operand;
+        else if (op == CsrOp::Clear) newValue = oldValue & ~operand;
+        if (!cpu.csrWrite(csr, newValue))
+        {
+            cpu.raiseIllegal(instr);
+            return;
+        }
+    }
+    cpu.regs.write(rd, oldValue);
 }
 
-// void Executor::execEBREAK(CPU& cpu, Word instr) {}
-// void Executor::execSRET(CPU& cpu, Word instr) {}
-// void Executor::execURET(CPU& cpu, Word instr) {}
-// void Executor::execMRET(CPU& cpu, Word instr) {}
-// void Executor::execWFI(CPU& cpu, Word instr) {}
-// void Executor::execSFENCEVMA(CPU& cpu, Word instr) {}
+void Executor::execCSRRW(Machine& cpu, Word instr)
+{
+    Executor::accessCSR(cpu, instr, cpu.regs[Decoder::rs1(instr)], CsrOp::Write);
+}
+void Executor::execCSRRS(Machine& cpu, Word instr)
+{
+    Executor::accessCSR(cpu, instr, cpu.regs[Decoder::rs1(instr)], CsrOp::Set);
+}
+void Executor::execCSRRC(Machine& cpu, Word instr)
+{
+    Executor::accessCSR(cpu, instr, cpu.regs[Decoder::rs1(instr)], CsrOp::Clear);
+}
+void Executor::execCSRRWI(Machine& cpu, Word instr)
+{
+    // the rs1 field is a 5 bit unsigned immediate
+    Executor::accessCSR(cpu, instr, Decoder::rs1(instr), CsrOp::Write);
+}
+void Executor::execCSRRSI(Machine& cpu, Word instr)
+{
+    Executor::accessCSR(cpu, instr, Decoder::rs1(instr), CsrOp::Set);
+}
+void Executor::execCSRRCI(Machine& cpu, Word instr)
+{
+    Executor::accessCSR(cpu, instr, Decoder::rs1(instr), CsrOp::Clear);
+}
+
+// System
+void Executor::execECALL(Machine& cpu)
+{
+    // only traps, the kernel reads the syscall id from a7
+    Word cause = (cpu.mode == PrivilegeMode::User) ? CAUSE_ECALL_FROM_U : CAUSE_ECALL_FROM_M;
+    cpu.raiseTrap(cause, 0);
+}
+
+void Executor::execEBREAK(Machine& cpu, Word)
+{
+    cpu.raiseTrap(CAUSE_BREAKPOINT, cpu.pc);
+}
+
+void Executor::execMRET(Machine& cpu, Word instr)
+{
+    if (cpu.mode != PrivilegeMode::Machine)
+    {
+        cpu.raiseIllegal(instr);
+        return;
+    }
+    cpu.nextPC = cpu.doMret();
+}
+
+void Executor::execWFI(Machine& cpu, Word instr)
+{
+    // U-mode may not stall the hart
+    if (cpu.mode != PrivilegeMode::Machine)
+    {
+        cpu.raiseIllegal(instr);
+        return;
+    }
+    // no interrupt can arrive while one instruction executes, so waiting is a nop
+}
 
 // Load
 void Executor::execLB(Machine& cpu, Word instr)
 {
+    // x0 still performs the access so it can fault
     Word rd = Decoder::rd(instr);
-    if (rd == 0) return;
     Word rs1 = Decoder::rs1(instr);
     Word imm = Decoder::immI(instr);
     Addr addr = cpu.regs[rs1] + imm;
 
-    Word val = cpu.loadVirtualMemory(addr, 1);
+    Word val = cpu.loadMemory(addr, 1);
     if (cpu.hasTrap()) return;
 
     int32_t signedVal = static_cast<int32_t>(static_cast<int8_t>(val));
@@ -308,13 +373,13 @@ void Executor::execLB(Machine& cpu, Word instr)
 }
 void Executor::execLH(Machine& cpu, Word instr)
 {
+    // x0 still performs the access so it can fault
     Word rd = Decoder::rd(instr);
-    if (rd == 0) return;
     Word rs1 = Decoder::rs1(instr);
     Word imm = Decoder::immI(instr);
     Addr addr = cpu.regs[rs1] + imm;
 
-    Word val = cpu.loadVirtualMemory(addr, 2);
+    Word val = cpu.loadMemory(addr, 2);
     if (cpu.hasTrap()) return;
     int32_t signedVal = static_cast<int32_t>(static_cast<int16_t>(val));
     cpu.regs.write(rd, signedVal);
@@ -322,37 +387,37 @@ void Executor::execLH(Machine& cpu, Word instr)
 
 void Executor::execLW(Machine& cpu, Word instr)
 {
+    // x0 still performs the access so it can fault
     Word rd = Decoder::rd(instr);
-    if (rd == 0) return;
     Word rs1 = Decoder::rs1(instr);
     Word imm = Decoder::immI(instr);
     Addr addr = cpu.regs[rs1] + imm;
 
-    Word val = cpu.loadVirtualMemory(addr, 4);
+    Word val = cpu.loadMemory(addr, 4);
     if (cpu.hasTrap()) return;
     cpu.regs.write(rd, val);
 }
 void Executor::execLBU(Machine& cpu, Word instr)
 {
+    // x0 still performs the access so it can fault
     Word rd = Decoder::rd(instr);
-    if (rd == 0) return;
     Word rs1 = Decoder::rs1(instr);
     Word imm = Decoder::immI(instr);
     Addr addr = cpu.regs[rs1] + imm;
 
-    Word val = cpu.loadVirtualMemory(addr, 1);
+    Word val = cpu.loadMemory(addr, 1);
     if (cpu.hasTrap()) return;
     cpu.regs.write(rd, val & 0xFF);
 }
 void Executor::execLHU(Machine& cpu, Word instr)
 {
+    // x0 still performs the access so it can fault
     Word rd = Decoder::rd(instr);
-    if (rd == 0) return;
     Word rs1 = Decoder::rs1(instr);
     Word imm = Decoder::immI(instr);
     Addr addr = cpu.regs[rs1] + imm;
 
-    Word val = cpu.loadVirtualMemory(addr, 2);
+    Word val = cpu.loadMemory(addr, 2);
     if (cpu.hasTrap()) return;
     cpu.regs.write(rd, val & 0xFFFF);
 }
@@ -366,7 +431,7 @@ void Executor::execSB(Machine& cpu, Word instr)
 
     Addr addr = cpu.regs[rs1] + imm;
     Word val = cpu.regs[rs2];
-    cpu.storeVirtualMemory(addr, 1, val);
+    cpu.storeMemory(addr, 1, val);
 }
 void Executor::execSH(Machine& cpu, Word instr)
 {
@@ -376,7 +441,7 @@ void Executor::execSH(Machine& cpu, Word instr)
 
     Addr addr = cpu.regs[rs1] + imm;
     Word val = cpu.regs[rs2];
-    cpu.storeVirtualMemory(addr, 2, val);
+    cpu.storeMemory(addr, 2, val);
 }
 void Executor::execSW(Machine& cpu, Word instr)
 {
@@ -386,7 +451,7 @@ void Executor::execSW(Machine& cpu, Word instr)
 
     Addr addr = cpu.regs[rs1] + imm;
     Word val = cpu.regs[rs2];
-    cpu.storeVirtualMemory(addr, 4, val);
+    cpu.storeMemory(addr, 4, val);
 }
 
 // Jump
@@ -396,12 +461,10 @@ void Executor::execJAL(Machine& cpu, Word instr)
     Word imm = Decoder::immJ(instr);
 
     Addr returnAddrPC = cpu.pc + 4;
-    Addr currentPC = cpu.pc;
 
+    // a misaligned target traps before rd is written
+    if (!cpu.jumpTo(cpu.pc + imm)) return;
     if (rd != 0) cpu.regs.write(rd, returnAddrPC);
-
-    Addr nextPC = currentPC + imm - 4;
-    cpu.pc = nextPC;
 }
 
 void Executor::execJALR(Machine& cpu, Word instr)
@@ -414,9 +477,9 @@ void Executor::execJALR(Machine& cpu, Word instr)
 
     Addr returnAddrPC = cpu.pc + 4;
 
+    // target uses rs1 before rd is written (rd may be rs1)
+    if (!cpu.jumpTo((val1 + imm) & ~1u)) return;
     if (rd != 0) cpu.regs.write(rd, returnAddrPC);
-    Addr nextPC = ((val1 + imm) & ~1) - 4;
-    cpu.pc = nextPC;
 }
 
 // Branch
@@ -428,12 +491,7 @@ void Executor::execBEQ(Machine& cpu, Word instr)
     Word val1 = cpu.regs[rs1];
     Word val2 = cpu.regs[rs2];
 
-    // current PC already + 4, need to - 4 back
-    if (val1 == val2)
-    {
-        Addr nextPC = (cpu.pc - 4) + imm;
-        cpu.pc = nextPC;
-    }
+    if (val1 == val2) cpu.jumpTo(cpu.pc + imm);
 }
 void Executor::execBNE(Machine& cpu, Word instr)
 {
@@ -443,12 +501,7 @@ void Executor::execBNE(Machine& cpu, Word instr)
     Word val1 = cpu.regs[rs1];
     Word val2 = cpu.regs[rs2];
 
-    // current PC already + 4, need to - 4 back
-    if (val1 != val2)
-    {
-        Addr nextPC = (cpu.pc - 4) + imm;
-        cpu.pc = nextPC;
-    }
+    if (val1 != val2) cpu.jumpTo(cpu.pc + imm);
 }
 void Executor::execBLT(Machine& cpu, Word instr)
 {
@@ -459,12 +512,7 @@ void Executor::execBLT(Machine& cpu, Word instr)
     int32_t val1 = static_cast<int32_t>(cpu.regs[rs1]);
     int32_t val2 = static_cast<int32_t>(cpu.regs[rs2]);
 
-    // current PC already + 4, need to - 4 back
-    if (val1 < val2)
-    {
-        Addr nextPC = (cpu.pc - 4) + imm;
-        cpu.pc = nextPC;
-    }
+    if (val1 < val2) cpu.jumpTo(cpu.pc + imm);
 }
 void Executor::execBGE(Machine& cpu, Word instr)
 {
@@ -475,12 +523,7 @@ void Executor::execBGE(Machine& cpu, Word instr)
     int32_t val1 = static_cast<int32_t>(cpu.regs[rs1]);
     int32_t val2 = static_cast<int32_t>(cpu.regs[rs2]);
 
-    // current PC already + 4, need to - 4 back
-    if (val1 >= val2)
-    {
-        Addr nextPC = (cpu.pc - 4) + imm;
-        cpu.pc = nextPC;
-    }
+    if (val1 >= val2) cpu.jumpTo(cpu.pc + imm);
 }
 void Executor::execBLTU(Machine& cpu, Word instr)
 {
@@ -490,12 +533,7 @@ void Executor::execBLTU(Machine& cpu, Word instr)
     Word val1 = cpu.regs[rs1];
     Word val2 = cpu.regs[rs2];
 
-    // current PC already + 4, need to - 4 back
-    if (val1 < val2)
-    {
-        Addr nextPC = (cpu.pc - 4) + imm;
-        cpu.pc = nextPC;
-    }
+    if (val1 < val2) cpu.jumpTo(cpu.pc + imm);
 }
 void Executor::execBGEU(Machine& cpu, Word instr)
 {
@@ -505,12 +543,7 @@ void Executor::execBGEU(Machine& cpu, Word instr)
     Word val1 = cpu.regs[rs1];
     Word val2 = cpu.regs[rs2];
 
-    // current PC already + 4, need to - 4 back
-    if (val1 >= val2)
-    {
-        Addr nextPC = (cpu.pc - 4) + imm;
-        cpu.pc = nextPC;
-    }
+    if (val1 >= val2) cpu.jumpTo(cpu.pc + imm);
 }
 
 // M Extension

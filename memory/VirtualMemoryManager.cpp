@@ -1,4 +1,5 @@
 #include "VirtualMemoryManager.hpp"
+#include "HAL.hpp"
 #include "KernelAlias.hpp"
 #include "KernelPanic.hpp"
 #include "Logger.hpp"
@@ -175,9 +176,9 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn)
     for (Addr i = 0; i < KERNEL_PAGE_SIZE; i += 4)
         K_PMM->store(info.paddr + i, 4, 0);
 
-    Addr ppn = info.paddr >> 12;
-    K_PMM->registerFrameOwner(ppn, vpn, pid);
-    K_PRP->onAllocate(ppn);
+    std::size_t index = K_PMM->getFrameIndex(info.paddr);
+    K_PMM->registerFrameOwner(index, vpn, pid);
+    K_PRP->onAllocate(index);
     STATS.incAllocatedFrames();
     return info.paddr;
 }
@@ -189,13 +190,16 @@ void VirtualMemoryManager::evictPage()
     // cannot find victim frame, something wrong
     if (found == -1) PANIC("OOM and no victim frame found!");
 
-    Addr victimPPN = static_cast<Addr>(found);
-    const FrameInfo& info = K_PMM->getFrameTable()[victimPPN];
+    std::size_t victimIndex = static_cast<std::size_t>(found);
+    const FrameInfo& info = K_PMM->getFrameTable()[victimIndex];
     Process* process = K_PROC_MANAGER->processList[info.ownerPid];
     auto it = process->getPageTable()->find(info.vpn);
     if (it == process->getPageTable()->end()) PANIC("Victim frame has no page table entry!");
     PTE& pte = it->second;
-    Addr paddr = victimPPN * KERNEL_PAGE_SIZE;
+    Addr paddr = K_PMM->getFrameAddr(victimIndex);
+
+    // the owner must not reach the frame through a stale translation
+    this->flushTlbPage(info.ownerPid, info.vpn);
 
     // read only section or clean page, load from file
     if (!pte.canWrite || (!pte.dirty && !pte.swapped))
@@ -205,7 +209,7 @@ void VirtualMemoryManager::evictPage()
         pte.swapped = false;
         pte.ppn = 0;
         K_PMM->freeFrame(paddr);
-        K_PRP->onFree(victimPPN);
+        K_PRP->onFree(victimIndex);
         return;
     }
 
@@ -226,5 +230,37 @@ void VirtualMemoryManager::evictPage()
     pte.ppn = slot;
     pte.dirty = false;
     K_PMM->freeFrame(paddr);
-    K_PRP->onFree(victimPPN);
+    K_PRP->onFree(victimIndex);
+}
+
+void VirtualMemoryManager::refillTlb(Addr vpn, PTE& pte)
+{
+    pte.referenced = true;
+
+    Word data = (pte.ppn << 12) | TLB_V;
+    if (pte.canRead) data |= TLB_R;
+    if (pte.canWrite && pte.dirty) data |= TLB_W;
+    if (pte.canExecute) data |= TLB_X;
+
+    CPU_HAL->writeCSR(CSR_MTLBVPN, vpn);
+    CPU_HAL->writeCSR(CSR_MTLBDATA, data);
+    CPU_HAL->writeCSR(CSR_MTLBCMD, TLB_CMD_WRITE);
+}
+
+void VirtualMemoryManager::flushTlbPage(int pid, Addr vpn)
+{
+    // borrow masid for the owner, then restore the running process
+    Word currentAsid = CPU_HAL->readCSR(CSR_MASID);
+    CPU_HAL->writeCSR(CSR_MASID, static_cast<Word>(pid));
+    CPU_HAL->writeCSR(CSR_MTLBVPN, vpn);
+    CPU_HAL->writeCSR(CSR_MTLBCMD, TLB_CMD_FLUSH_PAGE);
+    CPU_HAL->writeCSR(CSR_MASID, currentAsid);
+}
+
+void VirtualMemoryManager::flushTlbAsid(int pid)
+{
+    Word currentAsid = CPU_HAL->readCSR(CSR_MASID);
+    CPU_HAL->writeCSR(CSR_MASID, static_cast<Word>(pid));
+    CPU_HAL->writeCSR(CSR_MTLBCMD, TLB_CMD_FLUSH_ASID);
+    CPU_HAL->writeCSR(CSR_MASID, currentAsid);
 }

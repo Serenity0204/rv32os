@@ -3,7 +3,10 @@
 #include "KernelAlias.hpp"
 #include "KernelPanic.hpp"
 #include "KernelService.hpp"
+#include "Logger.hpp"
+#include "Stats.hpp"
 #include "SystemConfig.hpp"
+#include "Utils.hpp"
 
 void Kernel::initKernelSubsystem(Kernel* kernel, HAL* hal)
 {
@@ -71,8 +74,9 @@ void Kernel::handleSyscall(SyscallID id)
     if (result.hasReturnValue)
         CPU_HAL->writeReg(10, result.returnValue);
 
+    // step over the ecall, the trap return resumes at mepc
     if (result.advancePC)
-        CPU_HAL->advancePC();
+        CPU_HAL->writeCSR(CSR_MEPC, CPU_HAL->readCSR(CSR_MEPC) + 4);
 
     if (result.error)
     {
@@ -85,50 +89,97 @@ void Kernel::handleSyscall(SyscallID id)
     // quantum expiry to decide when to call Scheduler::preempt().
 }
 
-void Kernel::handlePageFault(Addr faultAddr)
+void Kernel::killCurrentProcess()
 {
-    bool handled = K_VMM->handlePageFault(faultAddr);
-    if (!handled)
-    {
-        bool killed = K_PROC_MANAGER->killProcess(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPid());
-        if (!killed) PANIC("KERNEL PANIC: Failed to kill process after Segfault!");
-    }
-    // Retry same PC on success (no advance); main loop continues.
-    // On failure the process threads are TERMINATED; main loop schedules.
+    bool killed = K_PROC_MANAGER->killProcess(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPid());
+    if (!killed) PANIC("KERNEL PANIC: Failed to kill process after fatal trap!");
 }
 
-bool Kernel::resolveGuestFault()
+PTE* Kernel::resolvePage(Addr addr, AccessType access)
 {
-    if (!CPU_HAL->hasTrap()) return true;
-    Trap trap = CPU_HAL->getTrap();
-    CPU_HAL->clearTrap();
-    if (trap.type != TrapType::PageFault) return false;
-    Kernel::handlePageFault(trap.value);
-    return K_PROC_MANAGER->getCurrentThread()->getState() != ThreadState::TERMINATED;
+    Thread* current = K_PROC_MANAGER->getCurrentThread();
+    PageTable* pageTable = current->getProcess()->getPageTable();
+    Addr vpn = addr >> 12;
+
+    // not resident: demand paging (swap in, stack/heap growth, lazy load) or segfault
+    auto it = pageTable->find(vpn);
+    if (it == pageTable->end() || !it->second.valid)
+    {
+        if (!K_VMM->handlePageFault(addr))
+        {
+            Kernel::killCurrentProcess();
+            return nullptr;
+        }
+        it = pageTable->find(vpn);
+    }
+
+    PTE& pte = it->second;
+    bool allowed = pte.canRead;
+    if (access == AccessType::Write) allowed = pte.canWrite;
+    else if (access == AccessType::Execute) allowed = pte.canExecute;
+    if (!allowed)
+    {
+        LOG(KERNEL, ERROR, "Protection Fault: Thread " + std::to_string(current->getTid()) + " tried to access protected " + Utils::toHex(addr));
+        Kernel::killCurrentProcess();
+        return nullptr;
+    }
+
+    // first write marks the page dirty
+    if (access == AccessType::Write) pte.dirty = true;
+    return &pte;
+}
+
+void Kernel::handlePageFault(Addr faultAddr, AccessType access)
+{
+    // classify before resolving, demand paging is counted by the VMM as a page fault
+    PageTable* pageTable = K_PROC_MANAGER->getCurrentThread()->getProcess()->getPageTable();
+    auto it = pageTable->find(faultAddr >> 12);
+    bool resident = it != pageTable->end() && it->second.valid;
+    bool wasDirty = resident && it->second.dirty;
+
+    // On failure the process threads are TERMINATED; main loop schedules.
+    PTE* pte = Kernel::resolvePage(faultAddr, access);
+    if (pte == nullptr) return;
+
+    // first write sets dirty and re-installs W, anything else resident is a plain refill
+    if (resident && access == AccessType::Write && !wasDirty) STATS.incDirtyFaults();
+    else if (resident) STATS.incTlbMisses();
+
+    // Retry same PC (mepc) with the translation in the TLB.
+    K_VMM->refillTlb(faultAddr >> 12, *pte);
+}
+
+void Kernel::handleFatalTrap(Word cause, Word tval)
+{
+    Thread* current = K_PROC_MANAGER->getCurrentThread();
+    LOG(KERNEL, ERROR, "Thread " + std::to_string(current->getTid()) + " (PID " + std::to_string(current->getProcess()->getPid()) + ") trapped with cause " + std::to_string(cause) + " at " + Utils::toHex(CPU_HAL->readCSR(CSR_MEPC)) + " (tval " + Utils::toHex(tval) + ")");
+    Kernel::killCurrentProcess();
+}
+
+bool Kernel::translateGuest(Addr addr, AccessType access, Addr& paddr)
+{
+    PTE* pte = Kernel::resolvePage(addr, access);
+    if (pte == nullptr) return false;
+    pte->referenced = true;
+    paddr = (pte->ppn << 12) | (addr & 0xFFF);
+    return true;
 }
 
 bool Kernel::loadGuestByte(Addr addr, Byte& out)
 {
-    for (int attempt = 0; attempt < 2; ++attempt)
-    {
-        out = static_cast<Byte>(CPU_HAL->loadVirtualMemory(addr, 1));
-        if (!CPU_HAL->hasTrap()) return true;
-        if (!Kernel::resolveGuestFault()) return false;
-    }
-    return false;
+    Addr paddr = 0;
+    if (!Kernel::translateGuest(addr, AccessType::Read, paddr)) return false;
+    out = static_cast<Byte>(K_PMM->load(paddr, 1));
+    return true;
 }
 
 bool Kernel::storeGuestByte(Addr addr, Byte value)
 {
-    for (int attempt = 0; attempt < 2; ++attempt)
-    {
-        CPU_HAL->storeVirtualMemory(addr, 1, static_cast<Word>(value));
-        if (!CPU_HAL->hasTrap()) return true;
-        if (!Kernel::resolveGuestFault()) return false;
-    }
-    return false;
+    Addr paddr = 0;
+    if (!Kernel::translateGuest(addr, AccessType::Write, paddr)) return false;
+    K_PMM->store(paddr, 1, static_cast<Word>(value));
+    return true;
 }
-
 bool Kernel::storeGuestWord(Addr addr, Word value)
 {
     for (int i = 0; i < 4; ++i)

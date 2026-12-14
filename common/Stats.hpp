@@ -26,6 +26,8 @@ public:
     inline void incInstructions() { this->totalInstructions++; }
     inline void incContextSwitches() { this->totalContextSwitches++; }
     inline void incPageFaults() { this->totalPageFaults++; }
+    inline void incTlbMisses() { this->totalTlbMisses++; }
+    inline void incDirtyFaults() { this->totalDirtyFaults++; }
     inline void incSyscalls() { this->totalSyscalls++; }
     inline void incDiskReads() { this->totalDiskReads++; }
     inline void incDiskWrites() { this->totalDiskWrites++; }
@@ -45,6 +47,8 @@ public:
         printMetric("Total Instructions", this->totalInstructions);
         printMetric("Total Syscalls", this->totalSyscalls);
         printMetric("Total Page Faults", this->totalPageFaults);
+        printMetric("TLB Misses", this->totalTlbMisses);
+        printMetric("Dirty Faults", this->totalDirtyFaults);
         printMetric("Total Page Swap Ins", this->totalSwapIns);
         printMetric("Total Page Swap Outs", this->totalSwapOuts);
         printMetric("Context Switches", this->totalContextSwitches);
@@ -68,6 +72,8 @@ public:
         this->totalInstructions = 0;
         this->totalContextSwitches = 0;
         this->totalPageFaults = 0;
+        this->totalTlbMisses = 0;
+        this->totalDirtyFaults = 0;
         this->totalSyscalls = 0;
         this->totalDiskReads = 0;
         this->totalDiskWrites = 0;
@@ -82,6 +88,10 @@ private:
     uint64_t totalInstructions = 0;
     uint64_t totalContextSwitches = 0;
     uint64_t totalPageFaults = 0;
+    // refills of a resident page with no permission change
+    uint64_t totalTlbMisses = 0;
+    // first-write faults that set the dirty bit and re-install W
+    uint64_t totalDirtyFaults = 0;
     uint64_t totalSyscalls = 0;
     uint64_t totalDiskReads = 0;
     uint64_t totalDiskWrites = 0;

@@ -42,22 +42,19 @@ public:
     static void execFENCE(Machine& cpu, Word instr);
     static void execFENCEI(Machine& cpu, Word instr);
 
-    // // CSR
-    // static void execCSRRW(CPU& cpu, Word instr);
-    // static void execCSRRS(CPU& cpu, Word instr);
-    // static void execCSRRC(CPU& cpu, Word instr);
-    // static void execCSRRWI(CPU& cpu, Word instr);
-    // static void execCSRRSI(CPU& cpu, Word instr);
-    // static void execCSRRCI(CPU& cpu, Word instr);
+    // CSR
+    static void execCSRRW(Machine& cpu, Word instr);
+    static void execCSRRS(Machine& cpu, Word instr);
+    static void execCSRRC(Machine& cpu, Word instr);
+    static void execCSRRWI(Machine& cpu, Word instr);
+    static void execCSRRSI(Machine& cpu, Word instr);
+    static void execCSRRCI(Machine& cpu, Word instr);
 
-    // // System
+    // System
     static void execECALL(Machine& cpu);
-    // static void execEBREAK(CPU& cpu, Word instr);
-    // static void execSRET(CPU& cpu, Word instr);
-    // static void execURET(CPU& cpu, Word instr);
-    // static void execMRET(CPU& cpu, Word instr);
-    // static void execWFI(CPU& cpu, Word instr);
-    // static void execSFENCEVMA(CPU& cpu, Word instr);
+    static void execEBREAK(Machine& cpu, Word instr);
+    static void execMRET(Machine& cpu, Word instr);
+    static void execWFI(Machine& cpu, Word instr);
 
     // Load
     static void execLB(Machine& cpu, Word instr);
@@ -92,4 +89,15 @@ public:
     static void execDIVU(Machine& cpu, Word instr);
     static void execREM(Machine& cpu, Word instr);
     static void execREMU(Machine& cpu, Word instr);
+
+private:
+    enum class CsrOp
+    {
+        Write,
+        Set,
+        Clear
+    };
+
+    // shared by the CSR instructions, operand is rs1 or the zero extended uimm
+    static void accessCSR(Machine& cpu, Word instr, Word operand, CsrOp op);
 };

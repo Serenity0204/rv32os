@@ -83,9 +83,9 @@ void Scheduler::contextSwitch(std::size_t nextIndex)
     CPU_HAL->setPC(nextThread->getPC());
     nextThread->setState(ThreadState::RUNNING);
 
-    // switch page table on process change (or first boot)
+    // switch address space on process change (or first boot): the TLB is tagged with masid = pid
     if (prevThread == nullptr || prevThread->getProcess()->getPid() != nextThread->getProcess()->getPid())
-        CPU_HAL->setPageTable(nextThread->getProcess()->getPageTable());
+        CPU_HAL->writeCSR(CSR_MASID, static_cast<Word>(nextThread->getProcess()->getPid()));
 
     K_PROC_MANAGER->currentThreadIndex = nextIndex;
 }

@@ -18,10 +18,20 @@ const Addr KERNEL_PAGE_SIZE = 4096;
 // Safety gap between stacks (4096)
 const Addr GUARD_PAGE_SIZE = KERNEL_PAGE_SIZE;
 
-// Currently 4 MB (raised from 64KB: Doom-size working sets thrashed swap)
-const std::size_t PHYSICAL_RAM_KB = 4096;
+// machine RAM on the bus: 8 MB at 0x8000_0000 (reset pc is the RAM base)
+const std::size_t PHYSICAL_RAM_KB = 8192;
 const Addr MEMORY_SIZE = PHYSICAL_RAM_KB * 1024;
-const Addr MEMORY_BASE = 0x00000000;
+const Addr MEMORY_BASE = 0x80000000;
+
+// user frame pool managed by the PMM: 4 MB at the top of RAM
+// (raised from 64KB: Doom-size working sets thrashed swap)
+const std::size_t FRAME_POOL_KB = 4096;
+const Addr FRAME_POOL_SIZE = FRAME_POOL_KB * 1024;
+const Addr FRAME_POOL_BASE = MEMORY_BASE + MEMORY_SIZE - FRAME_POOL_SIZE;
+
+// SysCon on the bus: writing a word powers the machine off with that exit code
+const Addr SYSCON_BASE = 0x00100000;
+const Addr SYSCON_SIZE = 0x1000;
 
 // Currently 64 MB Virtual Space
 const std::size_t VIRTUAL_RAM_MB = 64;
@@ -58,6 +68,14 @@ const std::size_t FD_TABLE_SIZE = 1024;
 
 // max file name length
 const std::size_t MAX_FILE_NAME_LENGTH = 128;
+
+// kind of memory access, decides the page fault cause and the permission checked
+enum class AccessType
+{
+    Read,
+    Write,
+    Execute
+};
 
 // FD
 enum FileDescriptor : int

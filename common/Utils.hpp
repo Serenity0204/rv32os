@@ -20,14 +20,6 @@ namespace Utils
         return (value >> start) & mask;
     }
 
-    [[noreturn]] inline void illegal(Word instr, const char* why)
-    {
-        std::cerr << "CPU: Illegal instruction: 0x"
-                  << std::hex << instr << std::dec
-                  << " (" << why << "), Kernel Crashed.\n";
-        std::exit(1);
-    }
-
     inline std::string toHex(uint32_t val)
     {
         std::stringstream ss;

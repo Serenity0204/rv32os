@@ -1,7 +1,5 @@
 #pragma once
 #include "Common.hpp"
-#include <string>
-#include <unordered_map>
 
 enum class SyscallID : int
 {
@@ -24,27 +22,6 @@ enum class SyscallID : int
     SYS_TELL = 16,
     SYS_TIME_MS = 17,
     SYS_UNKNOWN = -1,
-};
-
-inline const std::unordered_map<SyscallID, std::string> sysCallNameMap = {
-    {SyscallID::SYS_EXIT, "exit syscall"},
-    {SyscallID::SYS_WRITE, "write syscall"},
-    {SyscallID::SYS_READ, "read syscall"},
-    {SyscallID::SYS_THREAD_CREATE, "create thread syscall"},
-    {SyscallID::SYS_THREAD_EXIT, "exit thread syscall"},
-    {SyscallID::SYS_THREAD_JOIN, "join thread syscall"},
-    {SyscallID::SYS_MUTEX_CREATE, "mutex create syscall"},
-    {SyscallID::SYS_MUTEX_LOCK, "mutex lock syscall"},
-    {SyscallID::SYS_MUTEX_UNLOCK, "mutex unlock syscall"},
-    {SyscallID::SYS_OPEN, "open syscall"},
-    {SyscallID::SYS_CLOSE, "close syscall"},
-    {SyscallID::SYS_CREATE, "create syscall"},
-    {SyscallID::SYS_SBRK, "sbrk syscall"},
-    {SyscallID::SYS_CREATE_PROCESS, "create process syscall"},
-    {SyscallID::SYS_JOIN_PROCESS, "join process syscall"},
-    {SyscallID::SYS_SEEK, "seek syscall"},
-    {SyscallID::SYS_TELL, "tell syscall"},
-    {SyscallID::SYS_TIME_MS, "time ms syscall"},
 };
 
 struct SyscallContext

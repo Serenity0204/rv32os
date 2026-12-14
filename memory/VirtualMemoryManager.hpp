@@ -10,6 +10,12 @@ public:
     // Returns true if fault was handled, false if it was fatal
     bool handlePageFault(Addr faultAddr);
 
+    // TLB maintenance through the TLB CSRs, the asid is the pid
+    // W is only installed once the page is dirty, so the first store faults and marks it
+    void refillTlb(Addr vpn, PTE& pte);
+    void flushTlbPage(int pid, Addr vpn);
+    void flushTlbAsid(int pid);
+
 private:
     bool handleSwapIn(Process* proc, Addr vpn);
     bool handleStackGrowth(Process* proc, Addr faultAddr, Addr vpn);

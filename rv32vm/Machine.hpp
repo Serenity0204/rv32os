@@ -1,23 +1,19 @@
 #pragma once
 
+#include "Bus.hpp"
 #include "Common.hpp"
+#include "Csr.hpp"
 #include "Device.hpp"
-#include "MMU.hpp"
 #include "RegFile.hpp"
+#include "Tlb.hpp"
 
 class Executor;
 
-enum class TrapType
-{
-    None,
-    Syscall,
-    PageFault
-};
-
-// value holds syscallID or fault address
+// exception or interrupt raised by the last step, value goes to mtval
 struct Trap
 {
-    TrapType type = TrapType::None;
+    bool pending = false;
+    Word cause = 0;
     Word value = 0;
 };
 
@@ -34,65 +30,88 @@ public:
 
     // PC
     inline Addr getPC() { return this->pc; }
-    inline void advancePC() { this->pc += 4; }
     inline void setPC(Addr newPc) { this->pc = newPc; }
 
-    // Trap handling
-    inline void setTrap(TrapType type, Word value)
-    {
-        this->trap.type = type;
-        this->trap.value = value;
-    }
-    inline bool hasTrap() const { return this->trap.type != TrapType::None; }
+    // trap taken by the last step (mepc/mcause/mtval are already updated)
+    inline bool hasTrap() const { return this->trap.pending; }
     inline Trap getTrap() const { return this->trap; }
     inline void clearTrap()
     {
-        this->trap.type = TrapType::None;
+        this->trap.pending = false;
+        this->trap.cause = 0;
         this->trap.value = 0;
     }
 
-    // memory
-    inline Word loadVirtualMemory(Addr vaddr, std::size_t size)
-    {
-        Word val = this->mmu.loadVirtualMemory(vaddr, size);
-        if (this->mmu.hasFault())
-        {
-            this->setTrap(TrapType::PageFault, this->mmu.getFaultAddr());
-            this->mmu.clearFault();
-        }
-        return val;
-    }
-    inline void storeVirtualMemory(Addr vaddr, std::size_t size, Word value)
-    {
-        this->mmu.storeVirtualMemory(vaddr, size, value);
-        if (this->mmu.hasFault())
-        {
-            this->setTrap(TrapType::PageFault, this->mmu.getFaultAddr());
-            this->mmu.clearFault();
-        }
-    }
-    inline Word loadPhysicalMemory(Addr paddr, std::size_t size) { return this->mmu.loadPhysicalMemory(paddr, size); }
-    inline void storePhysicalMemory(Addr paddr, std::size_t size, Word value) { this->mmu.storePhysicalMemory(paddr, size, value); }
+    // transitional host mode (removed in M4): a trap updates the CSRs but does not jump to mtvec,
+    // step() returns and the host kernel finishes the trap with trapReturn()
+    inline void setExternalTrapHandling(bool enabled) { this->externalTrapHandling = enabled; }
+    // same as mret: pc = mepc, mode = mstatus.MPP
+    void trapReturn();
+
+    // host side CSR access, no privilege checks (unknown CSRs read 0 and ignore writes)
+    Word readCSR(Word csr);
+    void writeCSR(Word csr, Word value);
+    inline PrivilegeMode getMode() const { return this->mode; }
+
+    // interrupt lines of devices, bit is a mip bit (MIP_MTIP / MIP_MEIP)
+    void setInterruptPending(Word bit, bool pending);
 
     // reg
     inline Word readReg(std::size_t index) { return this->regs[index]; }
     inline void writeReg(std::size_t index, Word value) { this->regs.write(index, value); }
     inline RegFile& getRegs() { return this->regs; }
 
-    // VM Control
-    inline void setPageTable(PageTable* table) { this->mmu.setPageTable(table); }
-    inline void enableVM(bool enabled) { this->mmu.enableVM(enabled); }
-    inline void setMemory(Memory* memPtr) { this->mmu.setMemory(memPtr); }
+    // physical address space
+    inline Bus& getBus() { return this->bus; }
 
     DeviceType getType() const override;
 
 private:
-    // kernel related
     RegFile regs;
-    MMU mmu;
+    Bus bus;
+    Tlb tlb;
     Addr pc;
+    // set by branches and jumps, step() moves pc to it when the instruction retires
+    Addr nextPC;
+    PrivilegeMode mode;
     Trap trap;
+    bool externalTrapHandling = false;
+
+    // CSRs
+    Word mstatus;
+    Word mtvec;
+    Word mepc;
+    Word mcause;
+    Word mtval;
+    Word mscratch;
+    Word mie;
+    Word mip;
+    Word tlbVpn;
+    Word tlbData;
+    Word asid;
+    uint64_t cycle;
+    uint64_t instret;
 
     Word fetch();
     void execute(Word instr);
+
+    // memory access for the current mode (M = physical, U = through the TLB), faults raise a trap
+    bool translate(Addr vaddr, AccessType access, Addr& paddr);
+    Word loadMemory(Addr vaddr, std::size_t size);
+    void storeMemory(Addr vaddr, std::size_t size, Word value);
+
+    // traps
+    void raiseTrap(Word cause, Word value);
+    inline void raiseIllegal(Word instr) { this->raiseTrap(CAUSE_ILLEGAL_INSTR, instr); }
+    void enterTrap();
+    bool checkInterrupts();
+    Addr doMret();
+
+    // return false (and raise a misaligned trap) when the target is not 4 byte aligned
+    bool jumpTo(Addr target);
+
+    // return false when the CSR does not exist (or is read-only for writes)
+    bool csrRead(Word csr, Word& value);
+    bool csrWrite(Word csr, Word value);
+    void tlbCommand(Word cmd);
 };

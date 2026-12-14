@@ -4,6 +4,7 @@
 #include "KernelService.hpp"
 #include "Logger.hpp"
 #include "Stats.hpp"
+#include "SysCon.hpp"
 #include "SystemConfig.hpp"
 
 Kernel* RV32UMOS::kernel = nullptr;
@@ -15,13 +16,17 @@ void RV32UMOS::initMachine()
     // preemption is driven synchronously by instruction quantum)
     hal = new HAL();
     Memory* memory = new Memory();
+    SysCon* sysCon = new SysCon();
     Machine* cpu = new Machine();
     DiskInterface* disk = new DiskImpl(NUM_DISK_BLOCKS);
 
-    cpu->setMemory(memory);
+    // physical address map
+    cpu->getBus().map(MEMORY_BASE, MEMORY_SIZE, memory);
+    cpu->getBus().map(SYSCON_BASE, SYSCON_SIZE, sysCon);
 
     // register devices to HAL device map
     hal->registerDevice(memory);
+    hal->registerDevice(sysCon);
     hal->registerDevice(cpu);
     hal->registerDevice(disk);
 }
@@ -60,7 +65,11 @@ void RV32UMOS::start()
         return;
     }
 
-    CPU_HAL->enableVM(true);
+    // transitional host mode: the host kernel handles every trap instead of mtvec code,
+    // user threads run in U-mode (mret with MPP = U, the scheduler sets the pc)
+    CPU_HAL->setExternalTrapHandling(true);
+    CPU_HAL->writeCSR(CSR_MSTATUS, CPU_HAL->readCSR(CSR_MSTATUS) & ~MSTATUS_MPP);
+    CPU_HAL->trapReturn();
 
     LOG(KERNEL, INFO, "rv32umos Booting...");
     LOG(KERNEL, INFO, "Simulation started...");
@@ -86,26 +95,41 @@ void RV32UMOS::start()
         Thread* self = K_PROC_MANAGER->getCurrentThread();
         self->getProcess()->incrementInstruction();
         STATS.incInstructions();
+        // a retired instruction advances the pc by itself
         CPU_HAL->step();
         ticks++;
 
-        // traps
+        // traps: the CPU is in M-mode with mepc/mcause/mtval set
         if (CPU_HAL->hasTrap())
         {
-            Trap trap = CPU_HAL->getTrap();
             CPU_HAL->clearTrap();
+            Word cause = CPU_HAL->readCSR(CSR_MCAUSE);
+            Word tval = CPU_HAL->readCSR(CSR_MTVAL);
 
-            if (trap.type == TrapType::Syscall)
+            switch (cause)
             {
-                RV32UMOS::kernel->handleSyscall(static_cast<SyscallID>(trap.value));
-                // Syscall handler already advanced PC as needed.
+            case CAUSE_ECALL_FROM_U:
+                // Syscall handler advances mepc as needed.
+                RV32UMOS::kernel->handleSyscall(static_cast<SyscallID>(CPU_HAL->readReg(17)));
+                break;
+            case CAUSE_INSTR_PAGE_FAULT:
+                RV32UMOS::kernel->handlePageFault(tval, AccessType::Execute);
+                break;
+            case CAUSE_LOAD_PAGE_FAULT:
+                RV32UMOS::kernel->handlePageFault(tval, AccessType::Read);
+                break;
+            case CAUSE_STORE_PAGE_FAULT:
+                RV32UMOS::kernel->handlePageFault(tval, AccessType::Write);
+                break;
+            default:
+                // illegal instruction, misaligned, access fault, ebreak: the process dies, not the simulator
+                RV32UMOS::kernel->handleFatalTrap(cause, tval);
+                break;
             }
-            else if (trap.type == TrapType::PageFault)
-            {
-                RV32UMOS::kernel->handlePageFault(trap.value);
-                // On success retry same PC (no advance); on failure
-                // the process was killed (TERMINATED).
-            }
+
+            // back to U-mode at mepc: retries a faulting instruction, or the instruction after an ecall.
+            // a killed or blocked thread is switched away below, its saved pc is mepc
+            CPU_HAL->trapReturn();
 
             if (self->getState() != ThreadState::RUNNING)
                 K_SCHEDULER->preempt();
@@ -114,8 +138,6 @@ void RV32UMOS::start()
             continue;
         }
 
-        // instruction succeeded, advance PC
-        CPU_HAL->advancePC();
         if (ticks % SCHED_QUANTUM_INSTRUCTIONS == 0) K_SCHEDULER->preempt();
     }
 }

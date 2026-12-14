@@ -147,13 +147,16 @@ Addr Process::sbrk(int increment)
 
 void Process::wipeMemory()
 {
+    // no translation of this pid may survive, the pid (asid) gets reused
+    K_VMM->flushTlbAsid(this->pcb->pid);
+
     for (auto const& [vpn, pte] : *this->pcb->pageTable)
     {
         if (pte.valid)
         {
             Addr paddr = pte.ppn * KERNEL_PAGE_SIZE;
             K_PMM->freeFrame(paddr);
-            K_PRP->onFree(pte.ppn);
+            K_PRP->onFree(K_PMM->getFrameIndex(paddr));
         }
         // swapped out page, ppn holds the swap slot
         else if (pte.swapped)
