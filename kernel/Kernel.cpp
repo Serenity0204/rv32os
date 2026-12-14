@@ -8,6 +8,7 @@
 #include "PhysMem.hpp"
 #include "Stats.hpp"
 #include "SystemConfig.hpp"
+#include "Trap.hpp"
 #include "Utility.hpp"
 
 Scheduler* Kernel::scheduler = nullptr;
@@ -19,6 +20,16 @@ SwapManager* Kernel::swap = nullptr;
 PageReplacementPolicy* Kernel::pageReplacementPolicy = nullptr;
 VFSInterface* Kernel::vfs = nullptr;
 HAL* Kernel::hal = nullptr;
+// called by trap.S
+extern "C" TrapFrame* trapHandler(uint64_t userExitInstret)
+{
+    return Kernel::handleTrap(userExitInstret);
+}
+
+extern "C" void kernelTrapHandler()
+{
+    Kernel::handleKernelTrap();
+}
 
 void Kernel::initKernelSubsystem(HAL* hal)
 {
@@ -42,27 +53,90 @@ void Kernel::initKernelSubsystem(HAL* hal)
     Kernel::swap = new SwapManager(DISK_HAL, NUM_DISK_BLOCKS, NUM_SWAP_BLOCKS);
 }
 
-void Kernel::destroyKernelSubsystem()
+TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
 {
-    delete Kernel::swap;
-    delete Kernel::vfs;
-    delete Kernel::pageReplacementPolicy;
+    // CPU usage: the instructions retired in U-mode since the last trap return belong to the thread that ran them
+    // (trap.S takes both instret samples, without its own instructions)
+    uint64_t userInstructions = userExitInstret - userEntryInstret;
+    Thread* self = K_PROC_MANAGER->getCurrentThread();
+    self->getProcess()->addInstructions(userInstructions);
+    STATS.addInstructions(userInstructions);
 
-    delete Kernel::vmm;
-    delete Kernel::syscalls;
-    delete Kernel::scheduler;
-    delete Kernel::procManager;
-    delete Kernel::pmm;
+    // the CPU is in M-mode with mcause/mtval set, mepc is in the trap frame
+    Word cause = CsrAccess::read<CSR_MCAUSE>();
+    Word tval = CsrAccess::read<CSR_MTVAL>();
+    switch (cause)
+    {
+    case CAUSE_MACHINE_TIMER_INT:
+        // end of the quantum, the trap frame's pc is the next instruction to run
+        break;
+    case CAUSE_ECALL_FROM_U:
+        // Syscall handler advances the trap frame's pc as needed.
+        Kernel::handleSyscall(static_cast<SyscallID>(self->getTrapFrame().regs[17])); // a7
+        break;
+    case CAUSE_INSTR_PAGE_FAULT:
+        Kernel::handlePageFault(tval, AccessType::Execute);
+        break;
+    case CAUSE_LOAD_PAGE_FAULT:
+        Kernel::handlePageFault(tval, AccessType::Read);
+        break;
+    case CAUSE_STORE_PAGE_FAULT:
+        Kernel::handlePageFault(tval, AccessType::Write);
+        break;
+    default:
+        // illegal instruction, misaligned, access fault, ebreak: the process dies, not the machine
+        Kernel::handleFatalTrap(cause, tval);
+        break;
+    }
 
-    Kernel::swap = nullptr;
-    Kernel::vfs = nullptr;
-    Kernel::pageReplacementPolicy = nullptr;
-    Kernel::vmm = nullptr;
-    Kernel::syscalls = nullptr;
-    Kernel::scheduler = nullptr;
-    Kernel::procManager = nullptr;
-    Kernel::pmm = nullptr;
-    Kernel::hal = nullptr;
+    // mtime counts kernel instructions too: the quantum may also run out while the kernel works for the thread
+    bool timerExpired = cause == CAUSE_MACHINE_TIMER_INT || (CsrAccess::read<CSR_MIP>() & MIP_MTIP);
+
+    // back to U-mode at the trap frame's pc: retries a faulting instruction, or the instruction after an ecall.
+    // a killed or blocked thread is switched away, its trap frame keeps where it stopped
+    if (self->getState() != ThreadState::RUNNING || timerExpired) K_SCHEDULER->preempt();
+    return Kernel::enterUser(timerExpired);
+}
+
+void Kernel::handleKernelTrap()
+{
+    PANIC(klib::format("Trap in the kernel: mcause %s mepc %s mtval %s", klib::toHex(CsrAccess::read<CSR_MCAUSE>()).c_str(), klib::toHex(CsrAccess::read<CSR_MEPC>()).c_str(), klib::toHex(CsrAccess::read<CSR_MTVAL>()).c_str()));
+}
+
+TrapFrame* Kernel::enterUser(bool newQuantum)
+{
+    TrapFrame* frame = Kernel::resumeFrame();
+    if (frame == nullptr) Kernel::shutdown();
+
+    // the next quantum starts as late as possible, or the trap return could already find the timer pending
+    if (newQuantum) Kernel::handleTimerInterrupt();
+    return frame;
+}
+
+TrapFrame* Kernel::resumeFrame()
+{
+    if (K_SCHEDULER->checkAllTerminated()) return nullptr;
+
+    if (K_PROC_MANAGER->currentThreadIndex == -1 ||
+        K_PROC_MANAGER->getCurrentThread()->getState() != ThreadState::RUNNING)
+    {
+        K_SCHEDULER->preempt();
+        if (K_SCHEDULER->checkAllTerminated()) return nullptr;
+        if (K_PROC_MANAGER->currentThreadIndex == -1 ||
+            K_PROC_MANAGER->getCurrentThread()->getState() != ThreadState::RUNNING)
+        {
+            LOG(SCHEDULER, ERROR, "Stall: current thread not runnable and no READY thread.");
+            return nullptr;
+        }
+    }
+    return &K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
+}
+
+void Kernel::shutdown()
+{
+    // stats on the debug port, then the machine stops
+    STATS.printSummary();
+    SYSCON_HAL->halt(0);
 }
 
 void Kernel::handleSyscall(SyscallID id)
@@ -103,7 +177,7 @@ void Kernel::killCurrentProcess()
 
 void Kernel::handleTimerInterrupt()
 {
-    // next quantum, the trap return path preempts the current thread
+    // next quantum (also clears the pending interrupt)
     CLINT_HAL->armTimer(SCHED_QUANTUM_INSTRUCTIONS);
 }
 

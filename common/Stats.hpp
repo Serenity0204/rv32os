@@ -47,7 +47,8 @@ public:
         out += "            MACHINE STATISTICS              \n";
         out += "============================================\n";
 
-        printMetric(out, "Total Instructions", this->totalInstructions);
+        // U-mode only, the simulator adds the total and the kernel's share
+        printMetric(out, "User Instructions", this->totalInstructions);
         printMetric(out, "Total Syscalls", this->totalSyscalls);
         printMetric(out, "Total Page Faults", this->totalPageFaults);
         printMetric(out, "TLB Misses", this->totalTlbMisses);

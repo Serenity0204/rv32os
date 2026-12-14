@@ -42,15 +42,7 @@ public:
         this->trap.value = 0;
     }
 
-    // transitional host mode (removed in M4): a trap updates the CSRs but does not jump to mtvec,
-    // step() returns and the host kernel finishes the trap with trapReturn()
-    inline void setExternalTrapHandling(bool enabled) { this->externalTrapHandling = enabled; }
-    // same as mret: pc = mepc, mode = mstatus.MPP
-    void trapReturn();
-
-    // host side CSR access, no privilege checks (unknown CSRs read 0 and ignore writes)
-    Word readCSR(Word csr);
-    void writeCSR(Word csr, Word value);
+    // current privilege mode
     inline PrivilegeMode getMode() const { return this->mode; }
 
     // interrupt lines of devices, bit is a mip bit (MIP_MTIP / MIP_MEIP)
@@ -59,6 +51,8 @@ public:
     // the CLINT derives mtime from instret and is told when an instruction retires
     inline void attachClint(Clint* timer) { this->clint = timer; }
     inline uint64_t getInstret() const { return this->instret; }
+    // instructions retired in M-mode (the kernel), the rest of instret ran in U-mode
+    inline uint64_t getMachineInstret() const { return this->machineInstret; }
 
     // reg
     inline Word readReg(std::size_t index) { return this->regs[index]; }
@@ -77,7 +71,6 @@ private:
     Addr nextPC;
     PrivilegeMode mode;
     Trap trap;
-    bool externalTrapHandling = false;
     Clint* clint = nullptr;
 
     // CSRs
@@ -94,6 +87,7 @@ private:
     Word asid;
     uint64_t cycle;
     uint64_t instret;
+    uint64_t machineInstret;
 
     Word fetch();
     void execute(Word instr);

@@ -3,13 +3,12 @@
 #include "Clint.hpp"
 #include "DebugPort.hpp"
 #include "DiskImage.hpp"
-#include "HostTrapGlue.hpp"
 #include "Machine.hpp"
 #include "Memory.hpp"
-#include "RV32UMOS.hpp"
 #include "Rtc.hpp"
 #include "SysCon.hpp"
 #include "Uart.hpp"
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <elf.h>
@@ -27,6 +26,11 @@ static const uint64_t RAW_MAX_INSTRUCTIONS = 50000000;
 #define DISK_IMAGE_PATH "build/disk.img"
 #endif
 
+// the guest kernel, linked by scripts/compile_kernel.sh (path set by CMake)
+#ifndef KERNEL_IMAGE_PATH
+#define KERNEL_IMAGE_PATH "build/kernel.elf"
+#endif
+
 // the machine: RAM and devices on the bus
 struct Board
 {
@@ -42,6 +46,8 @@ struct Board
 
 static Board* board = nullptr;
 static bool printLogs = false;
+// the kernel booted: the summary gets the machine's instruction counts
+static bool kernelBooted = false;
 // -persist: the disk goes back to the image file at exit
 static bool persistDisk = false;
 
@@ -62,6 +68,23 @@ static void buildBoard(std::vector<Byte> diskImage)
     bus.map(RTC_BASE, RTC_SIZE, &board->rtc);
 }
 
+// counted by the hart, not the kernel: every retired instruction and the share retired in M-mode
+static void printMachineSummary()
+{
+    uint64_t total = board->cpu.getInstret();
+    uint64_t kernel = board->cpu.getMachineInstret();
+    char line[128];
+    std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Total Instructions", static_cast<unsigned long long>(total));
+    std::cout << line;
+    std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Kernel Instructions", static_cast<unsigned long long>(kernel));
+    std::cout << line;
+    // kernel / total with 2 decimals, rounded
+    uint64_t share = (total == 0) ? 0 : (kernel * 10000 + total / 2) / total;
+    std::snprintf(line, sizeof(line), " Kernel Share: %llu.%02llu%% (Kernel/Total)\n", static_cast<unsigned long long>(share / 100), static_cast<unsigned long long>(share % 100));
+    std::cout << line;
+    std::cout << "============================================\n";
+}
+
 // at exit, also when the kernel halts the machine: console output, logs (-logs only),
 // the stats summary and a panic message, then process_stats.txt
 static void flushBoard()
@@ -76,6 +99,7 @@ static void flushBoard()
         std::cout << port.getChannel(DEBUG_CHANNEL_LOG);
     }
     std::cout << port.getChannel(DEBUG_CHANNEL_SUMMARY);
+    if (kernelBooted && !port.getChannel(DEBUG_CHANNEL_SUMMARY).empty()) printMachineSummary();
     std::cout.flush();
     std::cerr << port.getChannel(DEBUG_CHANNEL_PANIC);
 
@@ -221,6 +245,28 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
     return true;
 }
 
+// boots the guest kernel like firmware would: M-mode at its entry, a0 = hart id, a1 = &BootInfo,
+// then runs until the kernel powers the machine off
+static int runKernel()
+{
+    Machine& cpu = board->cpu;
+    SysCon& sysCon = board->sysCon;
+
+    Addr entry = loadRawElf(KERNEL_IMAGE_PATH, cpu.getBus());
+    if (entry == 0)
+    {
+        std::cerr << "Loading the kernel " << KERNEL_IMAGE_PATH << " failed." << std::endl;
+        return 1;
+    }
+    cpu.setPC(entry);
+    cpu.writeReg(10, 0);
+    cpu.writeReg(11, BOOTINFO_ADDR);
+    kernelBooted = true;
+
+    while (!sysCon.isPoweredOff()) cpu.step();
+    return static_cast<int>(sysCon.getExitCode());
+}
+
 int main(int argc, char* argv[])
 {
     if (argc < 2)
@@ -230,7 +276,7 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    // the devices print what they collected however the machine stops (a kernel panic exits)
+    // the devices print what they collected however the machine stops (poweroff, kernel panic, early return)
     std::atexit(flushBoard);
 
     if (std::string(argv[1]) == "-raw")
@@ -262,10 +308,5 @@ int main(int argc, char* argv[])
     buildBoard(std::move(image.getData()));
     if (!writeBootInfo(filenames)) return 1;
 
-    // host stage: the kernel runs on the host, the trap glue connects it to the hart and the RAM
-    HostTrapGlue::attach(&board->cpu, board->memory.data());
-    RV32UMOS::init();
-    if (RV32UMOS::loadBootPrograms()) RV32UMOS::start();
-    RV32UMOS::destroy();
-    return static_cast<int>(board->sysCon.getExitCode());
+    return runKernel();
 }

@@ -2,38 +2,24 @@
 #include "BootInfo.hpp"
 #include "Kernel.hpp"
 #include "String.hpp"
-#include "TrapFrame.hpp"
 
+// the kernel's boot path: kmain (boot.S) -> init -> loadBootPrograms -> start, which enters U-mode for good.
+// from then on the kernel only runs in Kernel::handleTrap
 class RV32UMOS
 {
 private:
     static BootInfo bootInfo;
     static void initMachine();
-    static void readBootInfo();
-    static void shutdown();
+    static void readBootInfo(Addr bootInfoAddr);
 
 public:
-    RV32UMOS() = default;
-    ~RV32UMOS() = default;
-    RV32UMOS(const RV32UMOS&) = delete;
-    RV32UMOS& operator=(const RV32UMOS&) = delete;
+    RV32UMOS() = delete;
 
-    // the OS lifecycle (host stage: HostTrapGlue::attach connects the HAL to the machine first)
-    static void init();
-    static void destroy();
-    static void reset();
+    // drivers, BootInfo (copied before any frame is handed out), kernel subsystems and the mounted filesystem
+    static void init(Addr bootInfoAddr);
     static bool loadApplication(const klib::String& filename);
     // the programs named in BootInfo; on failure the machine is powered off with exit code 1
-    static bool loadBootPrograms();
-    static void start();
-
-    // trap from U-mode, the current thread's trap frame holds its registers and pc (mepc).
-    // userSteps: instructions stepped in U-mode since the last trap return, the trapping one included.
-    // returns the trap frame to resume, nullptr once every thread terminated (or nothing can run)
-    static TrapFrame* handleTrap(uint64_t userSteps);
-
-private:
-    // trap frame of the RUNNING thread to resume, switching away from a thread that cannot run;
-    // nullptr when every thread terminated or nothing can run
-    static TrapFrame* resumeFrame();
+    static void loadBootPrograms();
+    // arms the timer and returns to U-mode in the first thread, never comes back
+    [[noreturn]] static void start();
 };

@@ -38,7 +38,6 @@ public:
     Kernel() = delete;
 
     static void initKernelSubsystem(HAL* hal);
-    static void destroyKernelSubsystem();
 
     static inline HAL* getHal() { return Kernel::hal; }
     static inline Scheduler* getScheduler() { return Kernel::scheduler; }
@@ -50,12 +49,24 @@ public:
     static inline PageReplacementPolicy* getPageReplacementPolicy() { return Kernel::pageReplacementPolicy; }
     static inline VFSInterface* getVfs() { return Kernel::vfs; }
 
+    // trap from U-mode (trap.S saved the registers and mepc in the current thread's trap frame,
+    // userExitInstret is instret when U-mode stopped): dispatches on mcause and returns the trap frame
+    // to resume; powers off once nothing is left to run
+    static TrapFrame* handleTrap(uint64_t userExitInstret);
+    // trap taken in M-mode: a kernel bug, panics with mcause/mepc/mtval
+    [[noreturn]] static void handleKernelTrap();
+    // trap frame of the thread to run next in U-mode (with newQuantum the timer is re-armed);
+    // shuts down when every thread terminated or nothing can run
+    static TrapFrame* enterUser(bool newQuantum);
+    // stats on the debug port, then the machine powers off with exit code 0
+    [[noreturn]] static void shutdown();
+
     static void handleSyscall(SyscallID id);
     // page fault trap: refill the TLB, demand page through the VMM first when the page is not resident
     static void handlePageFault(Addr faultAddr, AccessType access);
     // illegal instruction, misaligned, access fault, ebreak from U-mode: kill the process
     static void handleFatalTrap(Word cause, Word tval);
-    // CLINT timer: re-arm for the next quantum
+    // CLINT timer: re-arm for the next quantum (right before the trap return, after the scheduler ran)
     static void handleTimerInterrupt();
 
     // Fault-aware guest memory access for syscall handlers.
@@ -76,6 +87,10 @@ public:
     static bool storeThreadWord(Thread* thread, Addr addr, Word value);
 
 private:
+    // trap frame of the RUNNING thread to resume, switching away from a thread that cannot run;
+    // nullptr when every thread terminated or nothing can run
+    static TrapFrame* resumeFrame();
+
     // makes the page of addr resident in the thread's process with the access allowed and returns its PTE,
     // nullptr when the access is invalid (the caller decides whether to kill)
     static PTE* resolvePage(Thread* thread, Addr addr, AccessType access);

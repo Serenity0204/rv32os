@@ -11,7 +11,7 @@ public:
 
     // THR never fills up on this machine, no THRE polling
     void putChar(char c);
-    // next received byte, -1 at end of input (host stage: polling LSR blocks until a byte arrives)
+    // next received byte, -1 at end of input (polled for now: the simulator blocks on host stdin until a byte arrives)
     int getChar();
 
     // up to size bytes, stops after a newline; 0 at end of input

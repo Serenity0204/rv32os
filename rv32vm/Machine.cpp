@@ -32,6 +32,7 @@ void Machine::reset()
     this->asid = 0;
     this->cycle = 0;
     this->instret = 0;
+    this->machineInstret = 0;
 }
 
 Word Machine::fetch()
@@ -403,6 +404,8 @@ void Machine::step()
     // an enabled pending interrupt is taken before the next instruction
     if ((this->mip & this->mie) != 0 && this->checkInterrupts()) return;
 
+    // the mode the instruction runs in (mret leaves M-mode but retires as a kernel instruction)
+    PrivilegeMode executingMode = this->mode;
     Word instr = this->fetch();
 
     // a faulting fetch does not execute
@@ -421,6 +424,7 @@ void Machine::step()
 
     this->pc = this->nextPC;
     this->instret++;
+    if (executingMode == PrivilegeMode::Machine) this->machineInstret++;
 
     // mtime advanced, the CLINT compares it with mtimecmp
     if (this->clint != nullptr) this->clint->tick(this->instret);
@@ -446,9 +450,7 @@ void Machine::enterTrap()
     this->mstatus &= ~(MSTATUS_MIE | MSTATUS_MPIE | MSTATUS_MPP);
     this->mstatus |= previousMie | (static_cast<Word>(this->mode) << MSTATUS_MPP_SHIFT);
     this->mode = PrivilegeMode::Machine;
-
-    // with external trap handling the host kernel takes over, pc stays on the trapping instruction
-    if (!this->externalTrapHandling) this->pc = this->mtvec;
+    this->pc = this->mtvec;
 }
 
 bool Machine::checkInterrupts()
@@ -488,11 +490,6 @@ void Machine::waitForInterrupt()
 
     // no device can raise anything else while the hart sleeps, without MTIE wfi is a nop
     if (this->clint != nullptr && (this->mie & MIP_MTIP)) this->clint->idleUntilDeadline(this->instret);
-}
-
-void Machine::trapReturn()
-{
-    this->pc = this->doMret();
 }
 
 bool Machine::jumpTo(Addr target)
@@ -750,18 +747,6 @@ void Machine::tlbCommand(Word cmd)
         // unknown commands are ignored
         break;
     }
-}
-
-Word Machine::readCSR(Word csr)
-{
-    Word value = 0;
-    this->csrRead(csr, value);
-    return value;
-}
-
-void Machine::writeCSR(Word csr, Word value)
-{
-    this->csrWrite(csr, value);
 }
 
 void Machine::dumpRegisters()

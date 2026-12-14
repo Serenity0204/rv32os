@@ -134,6 +134,12 @@ namespace klib
         {
             this->shrinkTo(newCount);
             if (newCount > this->capacity) this->grow(newCount);
+            // plain bytes and structs: value initialized means zeroed, one memset (block buffers are 4KB)
+            if (__is_trivial(T) && newCount > this->count)
+            {
+                __builtin_memset(static_cast<void*>(this->items + this->count), 0, (newCount - this->count) * sizeof(T));
+                this->count = newCount;
+            }
             for (; this->count < newCount; ++this->count) new (&this->items[this->count]) T();
         }
 

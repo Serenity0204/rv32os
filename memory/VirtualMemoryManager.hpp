@@ -23,6 +23,6 @@ private:
     bool handleHeapGrowth(Process* proc, Addr faultAddr, Addr vpn);
     bool handleLazyLoading(Process* proc, Addr faultAddr, Addr vpn);
 
-    Addr allocateFrame(int pid, Addr vpn);
+    Addr allocateFrame(int pid, Addr vpn, bool zero = true);
     void evictPage();
 };

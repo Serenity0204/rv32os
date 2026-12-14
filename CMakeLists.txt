@@ -12,48 +12,25 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_compile_options(-Wall -Wextra)
 
+# the host side: the simulator and the disk tools (the kernel is a guest program, built below)
+# common/ holds the machine constants and BootInfo, filesystem/ the on-disk layout mkdisk writes
 include_directories(
-    .
     rv32vm
     rv32vm/devices
-    hal
     common
-    disk
     filesystem
-    kernel
-    kernel/arch
-    klib
-    memory
-    process
-    scheduler
-    sync
-    syscall
-    thread
     tools
 )
 
 file(GLOB_RECURSE SOURCES 
-    "RV32UMOS.cpp"
     "main.cpp"
-    "common/*.cpp"
-    "disk/*.cpp"
-    "filesystem/*.cpp"
-    "hal/*.cpp"
-    "kernel/*.cpp"
-    "klib/*.cpp"
-    "memory/*.cpp"
-    "process/*.cpp"
-    "scheduler/*.cpp"
-    "sync/*.cpp"
-    "syscall/*.cpp"
-    "thread/*.cpp"
     "rv32vm/*.cpp"
     "tools/DiskImage.cpp"
 )
 
 add_executable(rv32umos ${SOURCES})
-# the disk image mkdisk packs below
-target_compile_definitions(rv32umos PRIVATE DISK_IMAGE_PATH="${CMAKE_BINARY_DIR}/disk.img")
+# the disk image mkdisk packs and the kernel compile_kernel.sh links below
+target_compile_definitions(rv32umos PRIVATE DISK_IMAGE_PATH="${CMAKE_BINARY_DIR}/disk.img" KERNEL_IMAGE_PATH="${CMAKE_BINARY_DIR}/kernel.elf")
 
 # host tool: packs the program ELFs into the disk image, stays in the build dir
 add_executable(mkdisk tools/mkdisk.cpp tools/DiskImage.cpp)
@@ -93,4 +70,20 @@ add_custom_command(
 )
 
 add_custom_target(programs ALL DEPENDS ${PROGRAM_BINS} ${DISK_IMAGE})
-set_directory_properties(PROPERTIES ADDITIONAL_CLEAN_FILES "${PROGRAM_BINS};${DISK_IMAGE}")
+
+# the guest kernel: freestanding RV32, relinked when any kernel or klib file changes
+set(KERNEL_IMAGE "${CMAKE_BINARY_DIR}/kernel.elf")
+file(GLOB_RECURSE KERNEL_FILES
+    "RV32UMOS.cpp" "RV32UMOS.hpp"
+    "common/*.hpp" "disk/*" "filesystem/*" "hal/*" "kernel/*" "klib/*"
+    "memory/*" "process/*" "scheduler/*" "sync/*" "syscall/*" "thread/*"
+)
+add_custom_command(
+    OUTPUT ${KERNEL_IMAGE}
+    COMMAND ${CMAKE_SOURCE_DIR}/scripts/compile_kernel.sh ${KERNEL_IMAGE}
+    DEPENDS ${KERNEL_FILES} ${CMAKE_SOURCE_DIR}/scripts/compile_kernel.sh
+    COMMENT "[KERNEL] Building kernel.elf"
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
+add_custom_target(kernel ALL DEPENDS ${KERNEL_IMAGE})
+set_directory_properties(PROPERTIES ADDITIONAL_CLEAN_FILES "${PROGRAM_BINS};${DISK_IMAGE};${KERNEL_IMAGE}")

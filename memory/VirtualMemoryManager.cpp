@@ -51,7 +51,7 @@ bool VirtualMemoryManager::handleSwapIn(Process* proc, Addr vpn)
     if (pte.swapped && !pte.valid)
     {
         LOG(MMU, INFO, "Swap-In VPN " + klib::toHex(vpn));
-        Addr newPAddr = this->allocateFrame(proc->getPid(), vpn);
+        Addr newPAddr = this->allocateFrame(proc->getPid(), vpn, false);
         int slot = static_cast<int>(pte.ppn);
         // DMA the swap block straight into the frame
         K_SWAP->swapIn(newPAddr, slot);
@@ -173,7 +173,7 @@ bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr
     return true;
 }
 
-Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn)
+Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
 {
     FrameAllocInfo info = K_PMM->allocateFrame();
 
@@ -186,8 +186,8 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn)
         if (!info.status) PANIC("Out of memory after eviction!");
     }
 
-    // zero every fresh frame so no stale data of other processes leaks
-    PhysMem::zero(info.paddr, KERNEL_PAGE_SIZE);
+    // zero every fresh frame so no stale data of other processes leaks (swap-in overwrites the whole frame)
+    if (zero) PhysMem::zero(info.paddr, KERNEL_PAGE_SIZE);
 
     size_t index = K_PMM->getFrameIndex(info.paddr);
     K_PMM->registerFrameOwner(index, vpn, pid);

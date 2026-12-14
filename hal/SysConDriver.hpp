@@ -9,7 +9,7 @@ public:
     explicit SysConDriver(Addr base);
     ~SysConDriver() = default;
 
-    // the machine stops with exit code (host build: the simulator stops once the kernel returns)
+    // the machine stops with exit code
     void powerOff(Word code);
     // power off and never return, for panics deep inside the kernel
     [[noreturn]] void halt(Word code);

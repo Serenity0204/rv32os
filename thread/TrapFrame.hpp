@@ -2,7 +2,7 @@
 #include "Common.hpp"
 
 // user context of a thread, owned by the kernel: saved on trap entry, restored on trap return
-// (host stage: kernel/arch/HostTrapGlue.cpp copies it to and from the simulated hart)
+// (kernel/arch/trap.S: mscratch points at the current one in U-mode, the offsets below are fixed there)
 struct TrapFrame
 {
     // x0 .. x31, x0 is never restored

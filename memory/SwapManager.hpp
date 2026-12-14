@@ -17,4 +17,6 @@ private:
     size_t swapStartBlock;
     size_t swapSize;
     klib::Vector<bool> allocationMap;
+    // next-free search starts here; every slot below it is in use
+    size_t nextFree = 0;
 };

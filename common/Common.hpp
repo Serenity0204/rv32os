@@ -23,6 +23,7 @@ const size_t PHYSICAL_RAM_KB = 8192;
 const Addr MEMORY_SIZE = PHYSICAL_RAM_KB * 1024;
 const Addr MEMORY_BASE = 0x80000000;
 
+// the kernel (image, heap, stack: kernel/arch/kernel.ld) lives in RAM below the frame pool
 // user frame pool managed by the PMM: 4 MB at the top of RAM
 // (raised from 64KB: Doom-size working sets thrashed swap)
 const size_t FRAME_POOL_KB = 4096;
@@ -83,9 +84,6 @@ const Addr RTC_BASE = 0x10003000;
 const Addr RTC_SIZE = 0x1000;
 const Addr RTC_TIME_MS = 0x0;
 
-// physical page the block driver DMAs through (host stage: RAM below the frame pool is unused)
-const Addr DMA_BUFFER_BASE = FRAME_POOL_BASE - 4096;
-
 // Currently 64 MB Virtual Space
 const size_t VIRTUAL_RAM_MB = 64;
 const Addr VIRTUAL_MEMORY_SIZE = VIRTUAL_RAM_MB * 1024 * 1024;
@@ -108,8 +106,10 @@ const Addr THREAD_STACK_SIZE = ((VIRTUAL_MEMORY_SIZE / 4) / (MAX_THREADS - 1)) -
 const Addr HEAP_START = VIRTUAL_MEMORY_SIZE / 4;
 const Addr HEAP_MAX_LIMIT = STACK_REGION_BOTTOM;
 
-// for preemptive scheduling: instructions per quantum (CLINT timer interrupt)
-const int SCHED_QUANTUM_INSTRUCTIONS = 100;
+// for preemptive scheduling: instructions per quantum (CLINT timer interrupt). mtime counts every retired
+// instruction, the kernel's included; a timer trap costs ~300 kernel instructions. 5000 was measured to give
+// ~6% scheduling overhead while the interleaving tests still switch often
+const int SCHED_QUANTUM_INSTRUCTIONS = 5000;
 
 // for disk
 const size_t BLOCK_SIZE = 4096;
