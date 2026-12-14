@@ -25,8 +25,3 @@ void Memory::store(Addr offset, std::size_t size, Word value)
         this->memory[offset + i] = word;
     }
 }
-
-DeviceType Memory::getType() const
-{
-    return DeviceType::Memory;
-}

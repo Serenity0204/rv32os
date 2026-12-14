@@ -27,6 +27,7 @@ include_directories(
     sync
     syscall
     thread
+    tools
 )
 
 file(GLOB_RECURSE SOURCES 
@@ -35,6 +36,7 @@ file(GLOB_RECURSE SOURCES
     "common/*.cpp"
     "disk/*.cpp"
     "filesystem/*.cpp"
+    "hal/*.cpp"
     "kernel/*.cpp"
     "memory/*.cpp"
     "process/*.cpp"
@@ -43,14 +45,23 @@ file(GLOB_RECURSE SOURCES
     "syscall/*.cpp"
     "thread/*.cpp"
     "rv32vm/*.cpp"
+    "tools/DiskImage.cpp"
 )
 
 add_executable(rv32umos ${SOURCES})
+# the disk image mkdisk packs below
+target_compile_definitions(rv32umos PRIVATE DISK_IMAGE_PATH="${CMAKE_BINARY_DIR}/disk.img")
+
+# host tool: packs the program ELFs into the disk image, stays in the build dir
+add_executable(mkdisk tools/mkdisk.cpp tools/DiskImage.cpp)
+set_target_properties(mkdisk PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 file(GLOB PROGRAM_SOURCES "user/programs/*.c")
 # every program links the user lib, relink when any lib file changes
 file(GLOB_RECURSE USER_LIB_FILES "user/lib/*.c" "user/lib/*.S" "user/lib/*.h")
 set(PROGRAM_BINS "")
+# disk names of the programs, relative to the source dir (programs/<name>.elf)
+set(PROGRAM_DISK_NAMES "")
 
 foreach(SOURCE_FILE ${PROGRAM_SOURCES})
     get_filename_component(NAME_WE ${SOURCE_FILE} NAME_WE)
@@ -65,7 +76,18 @@ foreach(SOURCE_FILE ${PROGRAM_SOURCES})
     )
     
     list(APPEND PROGRAM_BINS ${OUTPUT_FILE})
+    list(APPEND PROGRAM_DISK_NAMES "programs/${NAME_WE}.elf")
 endforeach()
 
-add_custom_target(programs ALL DEPENDS ${PROGRAM_BINS})
-set_directory_properties(PROPERTIES ADDITIONAL_CLEAN_FILES "${PROGRAM_BINS}")
+# every program on one disk image, stored as programs/<name>.elf
+set(DISK_IMAGE "${CMAKE_BINARY_DIR}/disk.img")
+add_custom_command(
+    OUTPUT ${DISK_IMAGE}
+    COMMAND mkdisk ${DISK_IMAGE} ${PROGRAM_DISK_NAMES}
+    DEPENDS mkdisk ${PROGRAM_BINS}
+    COMMENT "[DISK] Packing programs into disk.img"
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
+
+add_custom_target(programs ALL DEPENDS ${PROGRAM_BINS} ${DISK_IMAGE})
+set_directory_properties(PROPERTIES ADDITIONAL_CLEAN_FILES "${PROGRAM_BINS};${DISK_IMAGE}")

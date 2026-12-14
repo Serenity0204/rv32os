@@ -30,6 +30,8 @@ private:
         RegFile regs;
         Process* parent;
         Addr stackTop;
+        // where join_process stores the exit code when this thread is woken up
+        Addr joinStatusAddr;
 
         TCB(int id, Process* p, Addr entryPC, Addr stackPtr) : joiner(nullptr),
                                                                hasBeenJoined(false),
@@ -39,7 +41,8 @@ private:
                                                                pc(entryPC),
                                                                regs(),
                                                                parent(p),
-                                                               stackTop(stackPtr)
+                                                               stackTop(stackPtr),
+                                                               joinStatusAddr(0)
         {
             this->regs.reset();
             this->regs.write(2, stackPtr);
@@ -66,6 +69,9 @@ public:
 
     inline void setHasBeenJoined(bool status) { this->tcb->hasBeenJoined = status; }
     inline bool getHasBeenJoined() const { return this->tcb->hasBeenJoined; }
+
+    inline void setJoinStatusAddr(Addr addr) { this->tcb->joinStatusAddr = addr; }
+    inline Addr getJoinStatusAddr() const { return this->tcb->joinStatusAddr; }
 
     inline void setExitCode(int code) { this->tcb->exitCode = code; }
     inline int getExitCode() const { return this->tcb->exitCode; }

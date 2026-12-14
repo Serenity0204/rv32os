@@ -186,6 +186,14 @@ run_test test18 30 "" "programs/test18.elf" \
     "-FAILURE" \
     "-Thread Creation Failed"
 
+run_test test19 10 "" "programs/test19.elf" \
+    "+[Holder] Locked the mutex, exiting without unlocking." \
+    "+[Waiter] Got the mutex." \
+    "+[Main] Got the mutex." \
+    "+[Main] SUCCESS: mutex released by the dying thread." \
+    "-FAILURE" \
+    "+terminated with code 0"
+
 SUITE_END=$(date +%s.%N)
 TOTAL=$(awk -v s="$SUITE_START" -v e="$SUITE_END" 'BEGIN { printf "%.2f", e - s }')
 

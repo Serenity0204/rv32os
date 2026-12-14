@@ -1,5 +1,9 @@
 #include "VFSInterface.hpp"
 
+bool VFSInterface::mount()
+{
+    return this->mountImpl();
+}
 FileHandleInterface* VFSInterface::open(const std::string& filename)
 {
     return this->openImpl(filename);

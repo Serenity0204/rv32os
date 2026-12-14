@@ -2,7 +2,6 @@
 #include "Common.hpp"
 #include <cstdint>
 #include <cstdlib>
-#include <iostream>
 #include <sstream>
 
 namespace Utils

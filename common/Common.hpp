@@ -33,6 +33,59 @@ const Addr FRAME_POOL_BASE = MEMORY_BASE + MEMORY_SIZE - FRAME_POOL_SIZE;
 const Addr SYSCON_BASE = 0x00100000;
 const Addr SYSCON_SIZE = 0x1000;
 
+// ============================================================================
+// MMIO DEVICES (register offsets are shared by the simulator devices and the kernel drivers)
+// ============================================================================
+// CLINT: mtime = retired instructions, MTIP is pending while mtime >= mtimecmp (64 bit, lo word first)
+const Addr CLINT_BASE = 0x02000000;
+const Addr CLINT_SIZE = 0x10000;
+const Addr CLINT_MTIMECMP = 0x4000;
+const Addr CLINT_MTIMECMPH = 0x4004;
+const Addr CLINT_MTIME = 0xBFF8;
+const Addr CLINT_MTIMEH = 0xBFFC;
+
+// UART (16550 subset): THR on write / RBR on read at 0, LSR at 5
+const Addr UART_BASE = 0x10000000;
+const Addr UART_SIZE = 0x100;
+const Addr UART_THR = 0x0;
+const Addr UART_RBR = 0x0;
+const Addr UART_LSR = 0x5;
+const Word UART_LSR_DR = 1u << 0;
+const Word UART_LSR_THRE = 1u << 5;
+const Word UART_LSR_TEMT = 1u << 6;
+
+// block device: one 4KB block per command, DMA to or from physical RAM, completes synchronously
+const Addr BLOCKDEV_BASE = 0x10001000;
+const Addr BLOCKDEV_SIZE = 0x1000;
+const Addr BLOCKDEV_BLOCK = 0x00;
+const Addr BLOCKDEV_PADDR = 0x04;
+const Addr BLOCKDEV_CMD = 0x08;
+const Addr BLOCKDEV_STATUS = 0x0C;
+const Addr BLOCKDEV_NUM_BLOCKS = 0x10;
+const Word BLOCKDEV_CMD_READ = 1;
+const Word BLOCKDEV_CMD_WRITE = 2;
+const Word BLOCKDEV_STATUS_OK = 0;
+const Word BLOCKDEV_STATUS_ERROR = 1;
+
+// debug port: select a channel, then write bytes to it; the simulator prints them at exit
+const Addr DEBUGPORT_BASE = 0x10002000;
+const Addr DEBUGPORT_SIZE = 0x1000;
+const Addr DEBUGPORT_CHANNEL = 0x0;
+const Addr DEBUGPORT_DATA = 0x4;
+const Word DEBUG_CHANNEL_LOG = 0;
+const Word DEBUG_CHANNEL_PROCESS_STATS = 1;
+const Word DEBUG_CHANNEL_SUMMARY = 2;
+const Word DEBUG_CHANNEL_PANIC = 3;
+const Word DEBUG_NUM_CHANNELS = 4;
+
+// RTC: host monotonic milliseconds, low 32 bits
+const Addr RTC_BASE = 0x10003000;
+const Addr RTC_SIZE = 0x1000;
+const Addr RTC_TIME_MS = 0x0;
+
+// physical page the block driver DMAs through (host stage: RAM below the frame pool is unused)
+const Addr DMA_BUFFER_BASE = FRAME_POOL_BASE - 4096;
+
 // Currently 64 MB Virtual Space
 const std::size_t VIRTUAL_RAM_MB = 64;
 const Addr VIRTUAL_MEMORY_SIZE = VIRTUAL_RAM_MB * 1024 * 1024;
@@ -55,7 +108,7 @@ const Addr THREAD_STACK_SIZE = ((VIRTUAL_MEMORY_SIZE / 4) / (MAX_THREADS - 1)) -
 const Addr HEAP_START = VIRTUAL_MEMORY_SIZE / 4;
 const Addr HEAP_MAX_LIMIT = STACK_REGION_BOTTOM;
 
-// for preemptive scheduling: instructions per quantum (ticks in main loop)
+// for preemptive scheduling: instructions per quantum (CLINT timer interrupt)
 const int SCHED_QUANTUM_INSTRUCTIONS = 100;
 
 // for disk

@@ -1,8 +1,8 @@
 #pragma once
+#include "DebugPortDriver.hpp"
 #include <cstdint>
-#include <fstream>
 #include <iomanip>
-#include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -38,32 +38,37 @@ public:
     // CPU usage per process
     inline void recordProcessStats(int pid, const std::string& name, std::size_t instr) { this->processStats.push_back({pid, name, instr}); }
 
+    // the summary and the process_stats.txt contents go to their debug port channels
+    inline void attach(DebugPortDriver* debugPort) { this->port = debugPort; }
+
     inline void printSummary()
     {
-        std::cout << "\n============================================\n";
-        std::cout << "            MACHINE STATISTICS              \n";
-        std::cout << "============================================\n";
+        std::ostringstream out;
+        out << "\n============================================\n";
+        out << "            MACHINE STATISTICS              \n";
+        out << "============================================\n";
 
-        printMetric("Total Instructions", this->totalInstructions);
-        printMetric("Total Syscalls", this->totalSyscalls);
-        printMetric("Total Page Faults", this->totalPageFaults);
-        printMetric("TLB Misses", this->totalTlbMisses);
-        printMetric("Dirty Faults", this->totalDirtyFaults);
-        printMetric("Total Page Swap Ins", this->totalSwapIns);
-        printMetric("Total Page Swap Outs", this->totalSwapOuts);
-        printMetric("Context Switches", this->totalContextSwitches);
-        printMetric("Disk Reads (4KB)", this->totalDiskReads);
-        printMetric("Disk Writes (4KB)", this->totalDiskWrites);
-        printMetric("Physical Frames Used", this->totalAllocatedFrames);
+        printMetric(out, "Total Instructions", this->totalInstructions);
+        printMetric(out, "Total Syscalls", this->totalSyscalls);
+        printMetric(out, "Total Page Faults", this->totalPageFaults);
+        printMetric(out, "TLB Misses", this->totalTlbMisses);
+        printMetric(out, "Dirty Faults", this->totalDirtyFaults);
+        printMetric(out, "Total Page Swap Ins", this->totalSwapIns);
+        printMetric(out, "Total Page Swap Outs", this->totalSwapOuts);
+        printMetric(out, "Context Switches", this->totalContextSwitches);
+        printMetric(out, "Disk Reads (4KB)", this->totalDiskReads);
+        printMetric(out, "Disk Writes (4KB)", this->totalDiskWrites);
+        printMetric(out, "Physical Frames Used", this->totalAllocatedFrames);
 
-        std::cout << "--------------------------------------------\n";
+        out << "--------------------------------------------\n";
 
         double pagingRate = (this->totalInstructions > 0) ? (double)this->totalPageFaults / this->totalInstructions * 100.0 : 0.0;
 
-        std::cout << " Paging Rate: " << std::fixed << std::setprecision(4)
-                  << pagingRate << "% (Faults/Instr)\n";
+        out << " Paging Rate: " << std::fixed << std::setprecision(4)
+            << pagingRate << "% (Faults/Instr)\n";
 
-        std::cout << "============================================\n";
+        out << "============================================\n";
+        if (this->port != nullptr) this->port->write(DEBUG_CHANNEL_SUMMARY, out.str());
         this->generateProcessData();
     }
 
@@ -99,15 +104,18 @@ private:
     uint64_t totalSwapIns = 0;
     uint64_t totalSwapOuts = 0;
 
-    inline void printMetric(const std::string& label, uint64_t value)
+    DebugPortDriver* port = nullptr;
+
+    inline void printMetric(std::ostringstream& out, const std::string& label, uint64_t value)
     {
-        std::cout << std::left << std::setw(25) << label
+        out << std::left << std::setw(25) << label
                   << ": " << std::right << std::setw(10) << value << "\n";
     }
 
     inline void generateProcessData()
     {
-        std::ofstream outFile("process_stats.txt");
+        // one line per process: pid name cpu%
+        std::ostringstream outFile;
 
         for (ProcessStat& p : this->processStats)
         {
@@ -119,7 +127,7 @@ private:
 
             outFile << pid << " " << name << " " << std::fixed << std::setprecision(2) << percent << "\n";
         }
-        outFile.close();
+        if (this->port != nullptr) this->port->write(DEBUG_CHANNEL_PROCESS_STATS, outFile.str());
     }
     std::vector<Stats::ProcessStat> processStats;
 };

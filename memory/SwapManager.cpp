@@ -6,14 +6,14 @@ SwapManager::SwapManager(DiskInterface* disk, std::size_t diskNumBlocks, std::si
     this->allocationMap.resize(this->swapSize, false);
 }
 
-int SwapManager::swapOut(const std::vector<Byte>& buffer)
+int SwapManager::swapOut(Addr paddr)
 {
     for (std::size_t i = 0; i < this->allocationMap.size(); ++i)
     {
         if (!this->allocationMap[i])
         {
             std::size_t realBlockIndex = this->swapStartBlock + i;
-            this->disk->writeBlock(realBlockIndex, buffer);
+            this->disk->writeBlockFromPhys(realBlockIndex, paddr);
             this->allocationMap[i] = true;
             return static_cast<int>(i);
         }
@@ -21,11 +21,11 @@ int SwapManager::swapOut(const std::vector<Byte>& buffer)
     return -1;
 }
 
-void SwapManager::swapIn(std::vector<Byte>& buffer, int slot)
+void SwapManager::swapIn(Addr paddr, int slot)
 {
     if (slot < 0 || static_cast<std::size_t>(slot) >= this->swapSize) return;
     std::size_t realBlockIndex = this->swapStartBlock + static_cast<std::size_t>(slot);
-    this->disk->readBlock(realBlockIndex, buffer);
+    this->disk->readBlockToPhys(realBlockIndex, paddr);
     this->allocationMap[slot] = false;
 }
 

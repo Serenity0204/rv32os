@@ -1,9 +1,9 @@
 #include "PhysicalMemoryManager.hpp"
 #include "KernelPanic.hpp"
 
-void PhysicalMemoryManager::init(Memory* memory)
+void PhysicalMemoryManager::init()
 {
-    this->memory = memory;
+    // frame contents are reached through PhysMem
     for (Addr frame = FRAME_POOL_BASE; frame < FRAME_POOL_BASE + FRAME_POOL_SIZE; frame += KERNEL_PAGE_SIZE)
         this->freeFrames.push_back(frame);
 
@@ -43,15 +43,4 @@ void PhysicalMemoryManager::registerFrameOwner(std::size_t index, Addr vpn, int 
     this->frameTable[index].allocated = true;
     this->frameTable[index].ownerPid = ownerPid;
     this->frameTable[index].vpn = vpn;
-}
-
-Word PhysicalMemoryManager::load(Addr paddr, std::size_t size)
-{
-    // RAM is a bus device addressed by offset
-    return this->memory->load(paddr - MEMORY_BASE, size);
-}
-
-void PhysicalMemoryManager::store(Addr paddr, std::size_t size, Word value)
-{
-    this->memory->store(paddr - MEMORY_BASE, size, value);
 }

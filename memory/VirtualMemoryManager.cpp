@@ -1,16 +1,17 @@
 #include "VirtualMemoryManager.hpp"
 #include "HAL.hpp"
 #include "KernelAlias.hpp"
+#include "CsrAccess.hpp"
 #include "KernelPanic.hpp"
 #include "Logger.hpp"
+#include "PhysMem.hpp"
 #include "Stats.hpp"
 #include "Utils.hpp"
-#include <fstream>
+#include <algorithm>
 
-bool VirtualMemoryManager::handlePageFault(Addr faultAddr)
+bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr)
 {
     STATS.incPageFaults();
-    Thread* currentThread = K_PROC_MANAGER->getCurrentThread();
 
     Process* process = currentThread->getProcess();
     Addr vpn = faultAddr >> 12;
@@ -50,13 +51,9 @@ bool VirtualMemoryManager::handleSwapIn(Process* proc, Addr vpn)
     {
         LOG(MMU, INFO, "Swap-In VPN " + Utils::toHex(vpn));
         Addr newPAddr = this->allocateFrame(proc->getPid(), vpn);
-        std::vector<Byte> buffer(KERNEL_PAGE_SIZE);
         int slot = static_cast<int>(pte.ppn);
-        K_SWAP->swapIn(buffer, slot);
-
-        // store the swap data back to physical memory
-        for (Addr i = 0; i < KERNEL_PAGE_SIZE; ++i)
-            K_PMM->store(newPAddr + i, 1, buffer[i]);
+        // DMA the swap block straight into the frame
+        K_SWAP->swapIn(newPAddr, slot);
 
         STATS.incSwapIns();
 
@@ -117,46 +114,62 @@ bool VirtualMemoryManager::handleHeapGrowth(Process* proc, Addr faultAddr, Addr 
 
 bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr vpn)
 {
+    // only a fault inside a segment loads its page
+    bool inSegment = false;
     for (const Segment& seg : proc->getSegments())
     {
-        // if fault within this segment
-        if (faultAddr >= seg.vaddr && faultAddr < seg.vaddr + seg.memSize)
+        if (faultAddr >= seg.vaddr && faultAddr - seg.vaddr < seg.memSize)
         {
-            Addr paddr = this->allocateFrame(proc->getPid(), vpn);
-            // Calculate offsets
-            Addr pageStartVAddr = vpn * KERNEL_PAGE_SIZE;
-            size_t offsetInSegment = pageStartVAddr - seg.vaddr;
-            size_t filePos = seg.fileOffset + offsetInSegment;
-
-            std::vector<char> buffer(KERNEL_PAGE_SIZE, 0);
-            // Logic: Read from file if within fileSize; otherwise 0 (BSS)
-            if (offsetInSegment < seg.fileSize)
-            {
-                size_t bytesToRead = std::min((size_t)KERNEL_PAGE_SIZE, seg.fileSize - offsetInSegment);
-                std::ifstream file(proc->getName(), std::ios::binary);
-
-                file.seekg(filePos);
-                file.read(buffer.data(), bytesToRead);
-                STATS.incDiskReads();
-            }
-
-            // Write directly to Physical RAM
-            for (size_t i = 0; i < KERNEL_PAGE_SIZE; i++)
-                K_PMM->store(paddr + i, 1, static_cast<Word>(buffer[i]));
-
-            // Update PTE Struct
-            PTE& pte = (*proc->getPageTable())[vpn];
-            pte.ppn = paddr >> 12;
-            pte.valid = true;
-            pte.referenced = true;
-            // Set R/W/X permissions
-            PTE::setPTEFlagsFromElf(pte, seg.flags);
-
-            LOG(MMU, DEBUG, "Segment Page Loaded: " + Utils::toHex(pageStartVAddr));
-            return true;
+            inSegment = true;
+            break;
         }
     }
-    return false;
+    if (!inSegment) return false;
+
+    Addr paddr = this->allocateFrame(proc->getPid(), vpn);
+    Addr pageStartVAddr = vpn * KERNEL_PAGE_SIZE;
+    PTE& pte = (*proc->getPageTable())[vpn];
+
+    // segments need not be page aligned and several may share this page:
+    // copy the file bytes of each one into place, the rest stays zero (BSS, gaps)
+    std::vector<Byte> buffer;
+    for (const Segment& seg : proc->getSegments())
+    {
+        uint64_t segStart = seg.vaddr;
+        uint64_t segEnd = segStart + seg.memSize;
+        uint64_t pageStart = pageStartVAddr;
+        uint64_t pageEnd = pageStart + KERNEL_PAGE_SIZE;
+        if (seg.memSize == 0 || segEnd <= pageStart || segStart >= pageEnd) continue;
+
+        // permissions of every segment on the page
+        if (seg.flags & PF_R) pte.canRead = true;
+        if (seg.flags & PF_W) pte.canWrite = true;
+        if (seg.flags & PF_X) pte.canExecute = true;
+
+        // file backed part of the segment inside this page
+        uint64_t fileEnd = std::min(segStart + seg.fileSize, segEnd);
+        uint64_t from = std::max(segStart, pageStart);
+        uint64_t to = std::min(fileEnd, pageEnd);
+        if (from >= to) continue;
+
+        std::size_t count = static_cast<std::size_t>(to - from);
+        FileHandleInterface* file = proc->getExecutable();
+        int filePos = static_cast<int>(seg.fileOffset + (from - segStart));
+        if (file == nullptr || file->seekTo(filePos, 0) != filePos || file->read(buffer, count) != static_cast<int>(count))
+        {
+            LOG(MMU, ERROR, "Lazy load failed to read " + proc->getName() + " at offset " + std::to_string(filePos));
+            continue;
+        }
+        PhysMem::copyIn(paddr + static_cast<Addr>(from - pageStart), buffer.data(), count);
+    }
+
+    // Update PTE Struct
+    pte.ppn = paddr >> 12;
+    pte.valid = true;
+    pte.referenced = true;
+
+    LOG(MMU, DEBUG, "Segment Page Loaded: " + Utils::toHex(pageStartVAddr));
+    return true;
 }
 
 Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn)
@@ -173,8 +186,7 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn)
     }
 
     // zero every fresh frame so no stale data of other processes leaks
-    for (Addr i = 0; i < KERNEL_PAGE_SIZE; i += 4)
-        K_PMM->store(info.paddr + i, 4, 0);
+    PhysMem::zero(info.paddr, KERNEL_PAGE_SIZE);
 
     std::size_t index = K_PMM->getFrameIndex(info.paddr);
     K_PMM->registerFrameOwner(index, vpn, pid);
@@ -215,13 +227,9 @@ void VirtualMemoryManager::evictPage()
 
     // data, stack
     LOG(MMU, INFO, "Evicting DATA page (Swapping) VPN " + Utils::toHex(info.vpn));
-    std::vector<Byte> buffer(KERNEL_PAGE_SIZE);
 
-    // load the memory to buffer, and store it in swap
-    for (size_t i = 0; i < KERNEL_PAGE_SIZE; ++i)
-        buffer[i] = static_cast<Byte>(K_PMM->load(paddr + i, 1));
-
-    int slot = K_SWAP->swapOut(buffer);
+    // DMA the frame to a swap slot
+    int slot = K_SWAP->swapOut(paddr);
     STATS.incSwapOuts();
     if (slot == -1) PANIC("Swap Full!");
 
@@ -242,25 +250,25 @@ void VirtualMemoryManager::refillTlb(Addr vpn, PTE& pte)
     if (pte.canWrite && pte.dirty) data |= TLB_W;
     if (pte.canExecute) data |= TLB_X;
 
-    CPU_HAL->writeCSR(CSR_MTLBVPN, vpn);
-    CPU_HAL->writeCSR(CSR_MTLBDATA, data);
-    CPU_HAL->writeCSR(CSR_MTLBCMD, TLB_CMD_WRITE);
+    CsrAccess::write<CSR_MTLBVPN>(vpn);
+    CsrAccess::write<CSR_MTLBDATA>(data);
+    CsrAccess::write<CSR_MTLBCMD>(TLB_CMD_WRITE);
 }
 
 void VirtualMemoryManager::flushTlbPage(int pid, Addr vpn)
 {
     // borrow masid for the owner, then restore the running process
-    Word currentAsid = CPU_HAL->readCSR(CSR_MASID);
-    CPU_HAL->writeCSR(CSR_MASID, static_cast<Word>(pid));
-    CPU_HAL->writeCSR(CSR_MTLBVPN, vpn);
-    CPU_HAL->writeCSR(CSR_MTLBCMD, TLB_CMD_FLUSH_PAGE);
-    CPU_HAL->writeCSR(CSR_MASID, currentAsid);
+    Word currentAsid = CsrAccess::read<CSR_MASID>();
+    CsrAccess::write<CSR_MASID>(static_cast<Word>(pid));
+    CsrAccess::write<CSR_MTLBVPN>(vpn);
+    CsrAccess::write<CSR_MTLBCMD>(TLB_CMD_FLUSH_PAGE);
+    CsrAccess::write<CSR_MASID>(currentAsid);
 }
 
 void VirtualMemoryManager::flushTlbAsid(int pid)
 {
-    Word currentAsid = CPU_HAL->readCSR(CSR_MASID);
-    CPU_HAL->writeCSR(CSR_MASID, static_cast<Word>(pid));
-    CPU_HAL->writeCSR(CSR_MTLBCMD, TLB_CMD_FLUSH_ASID);
-    CPU_HAL->writeCSR(CSR_MASID, currentAsid);
+    Word currentAsid = CsrAccess::read<CSR_MASID>();
+    CsrAccess::write<CSR_MASID>(static_cast<Word>(pid));
+    CsrAccess::write<CSR_MTLBCMD>(TLB_CMD_FLUSH_ASID);
+    CsrAccess::write<CSR_MASID>(currentAsid);
 }

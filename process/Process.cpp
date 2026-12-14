@@ -97,6 +97,12 @@ Mutex* Process::getMutex(int id)
     return this->pcb->mutexList[id];
 }
 
+void Process::releaseMutexes(Thread* thread)
+{
+    // release only succeeds for the owner and skips waiters that are no longer blocked
+    for (Mutex* mutex : this->pcb->mutexList) mutex->release(thread);
+}
+
 int Process::addFileHandle(FileHandleInterface* handle)
 {
     if (handle == nullptr) return -1;
@@ -169,7 +175,7 @@ void Process::wipeMemory()
     this->pcb->pageTable->clear();
 }
 
-void Process::recycle(std::string newName)
+void Process::recycle(std::string newName, FileHandleInterface* executable)
 {
     // give back physical mem
     this->wipeMemory();
@@ -202,6 +208,14 @@ void Process::recycle(std::string newName)
     // reset VM pointers and proc name
     this->pcb->programBreak = HEAP_START;
     this->pcb->name = newName;
+
+    // swap the executable
+    if (this->pcb->executable != nullptr)
+    {
+        this->pcb->executable->close();
+        delete this->pcb->executable;
+    }
+    this->pcb->executable = executable;
 
     // set the process to be active
     this->pcb->active = true;

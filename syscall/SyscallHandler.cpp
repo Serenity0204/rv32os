@@ -1,5 +1,6 @@
 #include "SyscallHandler.hpp"
 #include "Common.hpp"
+#include "HAL.hpp"
 #include "KernelAlias.hpp"
 #include "KernelPanic.hpp"
 #include "Loader.hpp"
@@ -7,9 +8,6 @@
 #include "Stats.hpp"
 #include "Utils.hpp"
 #include <algorithm>
-#include <chrono>
-#include <iostream>
-#include <unistd.h>
 #include <vector>
 
 SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
@@ -145,6 +143,9 @@ SyscallResult SyscallHandler::handleThreadExit(const SyscallContext& ctx)
     current->setExitCode(exitCode);
     Process* proc = current->getProcess();
     LOG(KERNEL, INFO, "Thread " + std::to_string(current->getTid()) + " (PID " + std::to_string(proc->getPid()) + ")" + " exited code " + std::to_string(exitCode));
+
+    // locks it still holds go to their next waiter
+    proc->releaseMutexes(current);
 
     // check for joiner, only a blocked one is still waiting
     Thread* joiner = current->getJoiner();
@@ -412,9 +413,8 @@ SyscallResult SyscallHandler::handleTimeMs(const SyscallContext&)
 {
     SyscallResult result;
 
-    auto now = std::chrono::steady_clock::now();
-    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
-    result.returnValue = static_cast<Word>(ms & 0xFFFFFFFF);
+    // milliseconds from the RTC
+    result.returnValue = RTC_HAL->nowMs();
     return result;
 }
 
@@ -611,13 +611,15 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
 
     // if process still running
     K_PROC_MANAGER->processWaiters[targetPid].push_back(current);
+    current->setJoinStatusAddr(statusPtr);
     current->setState(ThreadState::BLOCKED);
 
     result.advancePC = false;
     result.hasReturnValue = false;
 
     LOG(SYSCALL, INFO, "Thread " + std::to_string(current->getTid()) + " BLOCKED waiting for PID " + std::to_string(targetPid));
-    // PC is NOT advanced. When woken up, it will re-execute and hit Fast Path.
+    // PC is NOT advanced: the exiting process finishes this syscall for us (status, a0 = 1, pc + 4),
+    // so a recycled PID can never be joined by mistake. an unwritable status pointer then returns -1
     return result;
 }
 

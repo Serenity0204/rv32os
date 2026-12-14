@@ -3,18 +3,39 @@
 #include "Logger.hpp"
 #include "Segment.hpp"
 #include "Utils.hpp"
+#include <cstring>
 #include <elf.h>
-#include <fstream>
 #include <vector>
+
+// exactly size bytes at offset of the file
+static bool readAt(FileHandleInterface* file, int offset, void* out, std::size_t size)
+{
+    std::vector<Byte> buffer;
+    if (file->seekTo(offset, 0) != offset) return false;
+    if (file->read(buffer, size) != static_cast<int>(size)) return false;
+    std::memcpy(out, buffer.data(), size);
+    return true;
+}
 
 int Loader::loadELF(const std::string& filename)
 {
-    std::ifstream file(filename, std::ios::binary);
-    if (!file) return -1;
+    // the executable comes from the filesystem, the process keeps it open for lazy loading
+    FileHandleInterface* file = K_VFS->open(filename);
+    if (file == nullptr) return -1;
+    int pid = Loader::loadFromFile(filename, file);
+    if (file != nullptr)
+    {
+        file->close();
+        delete file;
+    }
+    return pid;
+}
 
+int Loader::loadFromFile(const std::string& filename, FileHandleInterface*& file)
+{
     // elf header
     Elf32_Ehdr ehdr;
-    if (!file.read(reinterpret_cast<char*>(&ehdr), sizeof(ehdr))) return -1;
+    if (!readAt(file, 0, &ehdr, sizeof(ehdr))) return -1;
 
     // Verify Magic: 0x7F 'E' 'L' 'F'
     if (ehdr.e_ident[EI_MAG0] != ELFMAG0 || ehdr.e_ident[EI_MAG1] != ELFMAG1 ||
@@ -34,11 +55,11 @@ int Loader::loadELF(const std::string& filename)
 
     // Parse Program Headers (Segments) before touching any process slot
     std::vector<Segment> segments;
-    file.seekg(ehdr.e_phoff);
     for (int i = 0; i < ehdr.e_phnum; ++i)
     {
         Elf32_Phdr phdr;
-        if (!file.read(reinterpret_cast<char*>(&phdr), sizeof(phdr)))
+        int offset = static_cast<int>(ehdr.e_phoff + i * sizeof(Elf32_Phdr));
+        if (!readAt(file, offset, &phdr, sizeof(phdr)))
         {
             LOG(LOADER, ERROR, "Failed to read program headers: " + filename);
             return -1;
@@ -62,7 +83,8 @@ int Loader::loadELF(const std::string& filename)
         // slot holds a non active process
         if (!p->isActive())
         {
-            p->recycle(filename);
+            p->recycle(filename, file);
+            file = nullptr;
             newPid = static_cast<int>(i);
             break;
         }

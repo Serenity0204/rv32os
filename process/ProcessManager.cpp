@@ -1,5 +1,6 @@
 #include "ProcessManager.hpp"
 #include "Common.hpp"
+#include "Kernel.hpp"
 #include "KernelPanic.hpp"
 #include "Loader.hpp"
 #include "Logger.hpp"
@@ -59,6 +60,10 @@ bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
     for (Thread* thread : process->getThreads())
         thread->setState(ThreadState::TERMINATED);
 
+    // release their locks, every waiter of this process is terminated now so the locks just unlock
+    for (Thread* thread : process->getThreads())
+        process->releaseMutexes(thread);
+
     // threads of this process must not stay in other processes' wait lists
     for (auto& entry : this->processWaiters)
     {
@@ -71,13 +76,23 @@ bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
     // cache exit code for any joiners, kept until this slot is recycled
     this->exitCodes[pid] = exitCode;
 
-    // wake up threads blocked waiting for this process, they retry the join and hit the cached code
+    // wake up threads blocked waiting for this process and finish their join_process right here:
+    // status through the waiter's page table, a0 = 1, step over the ecall (like a thread join wake-up)
     auto it = this->processWaiters.find(pid);
     if (it != this->processWaiters.end())
     {
         for (Thread* waiter : it->second)
         {
-            if (waiter->getState() == ThreadState::BLOCKED) waiter->setState(ThreadState::READY);
+            if (waiter->getState() != ThreadState::BLOCKED) continue;
+
+            Word ret = 1;
+            Addr statusAddr = waiter->getJoinStatusAddr();
+            if (statusAddr != 0 && !Kernel::storeThreadWord(waiter, statusAddr, static_cast<Word>(exitCode)))
+                ret = static_cast<Word>(-1);
+            waiter->setJoinStatusAddr(0);
+            waiter->getRegs().write(10, ret);
+            waiter->setPC(waiter->getPC() + 4);
+            waiter->setState(ThreadState::READY);
         }
         this->processWaiters.erase(it);
     }

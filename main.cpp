@@ -1,17 +1,100 @@
-#include "Logger.hpp"
+#include "BlockDevice.hpp"
+#include "BootInfo.hpp"
+#include "Clint.hpp"
+#include "DebugPort.hpp"
+#include "DiskImage.hpp"
 #include "Machine.hpp"
 #include "Memory.hpp"
 #include "RV32UMOS.hpp"
-#include "Stats.hpp"
+#include "Rtc.hpp"
 #include "SysCon.hpp"
+#include "Uart.hpp"
+#include <cstdlib>
+#include <cstring>
 #include <elf.h>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
 // raw mode stops a machine that never powers off
 static const uint64_t RAW_MAX_INSTRUCTIONS = 50000000;
+
+// packed by mkdisk at build time (path set by CMake)
+#ifndef DISK_IMAGE_PATH
+#define DISK_IMAGE_PATH "build/disk.img"
+#endif
+
+// the machine: RAM and devices on the bus
+struct Board
+{
+    Memory memory;
+    SysCon sysCon;
+    Machine cpu;
+    Clint clint{&cpu};
+    Uart uart;
+    DebugPort debugPort;
+    Rtc rtc;
+    std::unique_ptr<BlockDevice> disk;
+};
+
+static Board* board = nullptr;
+static bool printLogs = false;
+// -persist: the disk goes back to the image file at exit
+static bool persistDisk = false;
+
+static void buildBoard(std::vector<Byte> diskImage)
+{
+    board = new Board();
+    board->disk.reset(new BlockDevice(&board->cpu.getBus(), std::move(diskImage)));
+    board->cpu.attachClint(&board->clint);
+
+    // physical address map
+    Bus& bus = board->cpu.getBus();
+    bus.map(MEMORY_BASE, MEMORY_SIZE, &board->memory);
+    bus.map(SYSCON_BASE, SYSCON_SIZE, &board->sysCon);
+    bus.map(CLINT_BASE, CLINT_SIZE, &board->clint);
+    bus.map(UART_BASE, UART_SIZE, &board->uart);
+    bus.map(BLOCKDEV_BASE, BLOCKDEV_SIZE, board->disk.get());
+    bus.map(DEBUGPORT_BASE, DEBUGPORT_SIZE, &board->debugPort);
+    bus.map(RTC_BASE, RTC_SIZE, &board->rtc);
+}
+
+// at exit, also when the kernel halts the machine: console output, logs (-logs only),
+// the stats summary and a panic message, then process_stats.txt
+static void flushBoard()
+{
+    if (board == nullptr) return;
+    board->uart.flush();
+
+    const DebugPort& port = board->debugPort;
+    if (printLogs)
+    {
+        std::cout << "\nLogs:=======================================\n";
+        std::cout << port.getChannel(DEBUG_CHANNEL_LOG);
+    }
+    std::cout << port.getChannel(DEBUG_CHANNEL_SUMMARY);
+    std::cout.flush();
+    std::cerr << port.getChannel(DEBUG_CHANNEL_PANIC);
+
+    if (persistDisk && board->disk)
+    {
+        const std::vector<Byte>& blocks = board->disk->getData();
+        std::ofstream imageFile(DISK_IMAGE_PATH, std::ios::binary | std::ios::trunc);
+        imageFile.write(reinterpret_cast<const char*>(blocks.data()), static_cast<std::streamsize>(blocks.size()));
+        if (!imageFile) std::cerr << "Warning: cannot write the disk image back to " << DISK_IMAGE_PATH << std::endl;
+    }
+
+    if (!port.getChannel(DEBUG_CHANNEL_SUMMARY).empty())
+    {
+        std::ofstream outFile("process_stats.txt");
+        outFile << port.getChannel(DEBUG_CHANNEL_PROCESS_STATS);
+    }
+
+    delete board;
+    board = nullptr;
+}
 
 static std::vector<std::string> parseArgs(int argc, char* argv[])
 {
@@ -25,6 +108,16 @@ static bool parseEnableLogs(const std::vector<std::string>& args)
     for (const std::string& arg : args)
     {
         if (arg == "-logs")
+            return true;
+    }
+    return false;
+}
+
+static bool parseEnablePersist(const std::vector<std::string>& args)
+{
+    for (const std::string& arg : args)
+    {
+        if (arg == "-persist")
             return true;
     }
     return false;
@@ -78,11 +171,10 @@ static Addr loadRawElf(const std::string& filename, Bus& bus)
 // bare-metal run: no kernel, M-mode at the ELF entry, traps go to mtvec, the exit code comes from SysCon
 static int runRaw(const std::string& filename)
 {
-    Memory memory;
-    SysCon sysCon;
-    Machine cpu;
-    cpu.getBus().map(MEMORY_BASE, MEMORY_SIZE, &memory);
-    cpu.getBus().map(SYSCON_BASE, SYSCON_SIZE, &sysCon);
+    DiskImage image;
+    buildBoard(image.getData());
+    Machine& cpu = board->cpu;
+    SysCon& sysCon = board->sysCon;
 
     Addr entry = loadRawElf(filename, cpu.getBus());
     if (entry == 0)
@@ -102,14 +194,43 @@ static int runRaw(const std::string& filename)
     return static_cast<int>(sysCon.getExitCode());
 }
 
+// BootInfo at the top of RAM: what the kernel should launch
+static bool writeBootInfo(const std::vector<std::string>& filenames)
+{
+    BootInfo info;
+    std::memset(&info, 0, sizeof(info));
+    info.magic = BOOTINFO_MAGIC;
+    info.ramBase = MEMORY_BASE;
+    info.ramSize = MEMORY_SIZE;
+    info.flags = printLogs ? BOOTINFO_FLAG_LOGS : 0;
+
+    for (const std::string& filename : filenames)
+    {
+        // no room in BootInfo, same message as a failed load
+        if (info.numPrograms == static_cast<uint32_t>(MAX_PROCESS) || filename.size() >= MAX_FILE_NAME_LENGTH)
+        {
+            std::cout << "Create Process with filename: " << filename << " failed." << std::endl;
+            return false;
+        }
+        std::memcpy(info.names[info.numPrograms], filename.c_str(), filename.size());
+        info.numPrograms++;
+    }
+
+    std::memcpy(board->memory.data() + (BOOTINFO_ADDR - MEMORY_BASE), &info, sizeof(info));
+    return true;
+}
+
 int main(int argc, char* argv[])
 {
     if (argc < 2)
     {
-        std::cout << "Usage: ./rv32umos <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs>\n";
+        std::cout << "Usage: ./rv32umos <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist>\n";
         std::cout << "       ./rv32umos -raw <bare-metal elf>\n";
         return 1;
     }
+
+    // the devices print what they collected however the machine stops (a kernel panic exits)
+    std::atexit(flushBoard);
 
     if (std::string(argv[1]) == "-raw")
     {
@@ -118,27 +239,31 @@ int main(int argc, char* argv[])
     }
 
     std::vector<std::string> args = parseArgs(argc, argv);
-    bool printLogs = parseEnableLogs(args);
+    printLogs = parseEnableLogs(args);
+    persistDisk = parseEnablePersist(args);
     std::vector<std::string> filenames = parseElfFiles(args);
 
-    // logs are only collected with -logs
-    Logger::getInstance().setEnabled(printLogs);
-    RV32UMOS::init();
-
+    // the disk: the build's image, every program from the command line (re)written from the host file
+    // so a rebuilt ELF replaces a stale copy (guest writes stay in memory unless -persist)
+    DiskImage image;
+    if (!image.load(DISK_IMAGE_PATH))
+    {
+        std::cerr << "Warning: no disk image at " << DISK_IMAGE_PATH << ", starting with an empty disk." << std::endl;
+        image.format();
+    }
     for (const std::string& filename : filenames)
     {
-        bool ok = RV32UMOS::loadApplication(filename);
-        if (!ok)
-        {
-            std::cout << "Create Process with filename: " << filename << " failed." << std::endl;
-            RV32UMOS::destroy();
-            return 1;
-        }
+        // a missing host file keeps the image's copy
+        if (!std::ifstream(filename)) continue;
+        image.removeFile(filename);
+        image.addHostFile(filename, filename);
     }
+    buildBoard(std::move(image.getData()));
+    if (!writeBootInfo(filenames)) return 1;
 
-    RV32UMOS::start();
-    if (printLogs) SHOW_LOGS();
-    STATS.printSummary();
+    // host stage: the kernel runs on the host and drives the hart directly
+    RV32UMOS::init(&board->cpu, board->memory.data());
+    if (RV32UMOS::loadBootPrograms()) RV32UMOS::start();
     RV32UMOS::destroy();
-    return 0;
+    return static_cast<int>(board->sysCon.getExitCode());
 }

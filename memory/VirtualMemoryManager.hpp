@@ -8,7 +8,8 @@ public:
     ~VirtualMemoryManager() = default;
 
     // Returns true if fault was handled, false if it was fatal
-    bool handlePageFault(Addr faultAddr);
+    // (thread is the one touching the page, not necessarily the running one)
+    bool handlePageFault(Thread* thread, Addr faultAddr);
 
     // TLB maintenance through the TLB CSRs, the asid is the pid
     // W is only installed once the page is dirty, so the first store faults and marks it

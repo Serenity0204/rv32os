@@ -7,7 +7,6 @@
 #include "RegFile.hpp"
 #include "Segment.hpp"
 #include "Thread.hpp"
-#include <iostream>
 #include <string>
 #include <vector>
 
@@ -27,6 +26,8 @@ private:
         std::vector<Thread*> threads;
         std::vector<Mutex*> mutexList;
         std::vector<FileHandleInterface*> fdTable;
+        // open executable, lazy loading reads the segments from it
+        FileHandleInterface* executable;
         Addr programBreak;
 
         // for stats
@@ -38,6 +39,7 @@ private:
             this->pageTable = new PageTable();
             this->programBreak = HEAP_START;
             this->active = false;
+            this->executable = nullptr;
 
             this->fdTable.resize(FD_TABLE_SIZE);
             this->fdTable[0] = new ConsoleHandle(FileDescriptor::STDIN);
@@ -64,6 +66,8 @@ private:
 
             this->fdTable.clear();
             this->mutexList.clear();
+
+            if (this->executable != nullptr) delete this->executable;
         }
     };
 
@@ -75,7 +79,8 @@ public:
 
     // core memory and lifecycle management
     void wipeMemory();
-    void recycle(std::string newName);
+    // takes ownership of the opened executable
+    void recycle(std::string newName, FileHandleInterface* executable);
 
 public:
     // getters and setters
@@ -86,6 +91,7 @@ public:
     inline PageTable* getPageTable() { return this->pcb->pageTable; }
     inline std::vector<Segment>& getSegments() { return this->pcb->segments; }
     inline std::vector<Thread*>& getThreads() { return this->pcb->threads; }
+    inline FileHandleInterface* getExecutable() const { return this->pcb->executable; }
 
     inline void setActive(bool val) { this->pcb->active = val; }
     inline bool isActive() const { return this->pcb->active; }
@@ -99,6 +105,8 @@ public:
     // mutex related
     int createMutex();
     Mutex* getMutex(int id);
+    // a dying thread hands every lock it owns to the next waiter
+    void releaseMutexes(Thread* thread);
 
 public:
     // file related

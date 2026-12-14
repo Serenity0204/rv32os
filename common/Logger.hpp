@@ -1,7 +1,6 @@
 #pragma once
-#include <iostream>
+#include "DebugPortDriver.hpp"
 #include <string>
-#include <vector>
 
 enum class LogLevel
 {
@@ -62,40 +61,29 @@ public:
             break;
         }
 
+        // one line per message on the log channel, the simulator prints them at exit
+        if (this->port == nullptr) return;
         if (level == LogLevel::ERROR)
         {
-            std::string msg = sourceStr + " ERROR: " + message;
-            this->messages.push_back(msg);
+            this->port->write(DEBUG_CHANNEL_LOG, sourceStr + " ERROR: " + message + "\n");
             return;
         }
         if (level == LogLevel::WARNING)
         {
-            std::string msg = sourceStr + " WARN: " + message;
-            this->messages.push_back(msg);
+            this->port->write(DEBUG_CHANNEL_LOG, sourceStr + " WARN: " + message + "\n");
             return;
         }
-        std::string msg = sourceStr + " " + message;
-        this->messages.push_back(msg);
-    }
-    void printAll()
-    {
-        std::cout << "\nLogs:=======================================\n";
-        for (std::size_t i = 0; i < this->messages.size(); ++i)
-            std::cout << this->messages[i] << std::endl;
-    }
-
-    void clear()
-    {
-        this->messages.clear();
+        this->port->write(DEBUG_CHANNEL_LOG, sourceStr + " " + message + "\n");
     }
 
     inline void setEnabled(bool val) { this->enabled = val; }
     inline bool isEnabled() const { return this->enabled; }
+    inline void attach(DebugPortDriver* debugPort) { this->port = debugPort; }
 
 private:
     Logger() = default;
     ~Logger() = default;
-    std::vector<std::string> messages;
+    DebugPortDriver* port = nullptr;
     bool enabled = false;
 };
 
@@ -106,5 +94,3 @@ private:
         if (Logger::getInstance().isEnabled())                                        \
             Logger::getInstance().log(LogSource::source, LogLevel::level, msg);       \
     } while (0)
-#define SHOW_LOGS() Logger::getInstance().printAll()
-#define CLEAR_LOGS() Logger::getInstance().clear()

@@ -353,7 +353,8 @@ void Executor::execWFI(Machine& cpu, Word instr)
         cpu.raiseIllegal(instr);
         return;
     }
-    // no interrupt can arrive while one instruction executes, so waiting is a nop
+    // time passes until an interrupt is pending, it is taken (if enabled) before the next instruction
+    cpu.waitForInterrupt();
 }
 
 // Load

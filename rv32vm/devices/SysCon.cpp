@@ -11,8 +11,3 @@ void SysCon::store(Addr offset, std::size_t, Word value)
     this->poweredOff = true;
     this->exitCode = value;
 }
-
-DeviceType SysCon::getType() const
-{
-    return DeviceType::SysCon;
-}

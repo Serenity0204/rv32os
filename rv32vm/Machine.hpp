@@ -3,10 +3,10 @@
 #include "Bus.hpp"
 #include "Common.hpp"
 #include "Csr.hpp"
-#include "Device.hpp"
 #include "RegFile.hpp"
 #include "Tlb.hpp"
 
+class Clint;
 class Executor;
 
 // exception or interrupt raised by the last step, value goes to mtval
@@ -17,7 +17,7 @@ struct Trap
     Word value = 0;
 };
 
-class Machine : public Device
+class Machine
 {
 public:
     friend class Executor;
@@ -56,6 +56,10 @@ public:
     // interrupt lines of devices, bit is a mip bit (MIP_MTIP / MIP_MEIP)
     void setInterruptPending(Word bit, bool pending);
 
+    // the CLINT derives mtime from instret and is told when an instruction retires
+    inline void attachClint(Clint* timer) { this->clint = timer; }
+    inline uint64_t getInstret() const { return this->instret; }
+
     // reg
     inline Word readReg(std::size_t index) { return this->regs[index]; }
     inline void writeReg(std::size_t index, Word value) { this->regs.write(index, value); }
@@ -63,8 +67,6 @@ public:
 
     // physical address space
     inline Bus& getBus() { return this->bus; }
-
-    DeviceType getType() const override;
 
 private:
     RegFile regs;
@@ -76,6 +78,7 @@ private:
     PrivilegeMode mode;
     Trap trap;
     bool externalTrapHandling = false;
+    Clint* clint = nullptr;
 
     // CSRs
     Word mstatus;
@@ -106,6 +109,8 @@ private:
     void enterTrap();
     bool checkInterrupts();
     Addr doMret();
+    // wfi: with nothing pending the hart idles until the timer fires (when it is enabled)
+    void waitForInterrupt();
 
     // return false (and raise a misaligned trap) when the target is not 4 byte aligned
     bool jumpTo(Addr target);

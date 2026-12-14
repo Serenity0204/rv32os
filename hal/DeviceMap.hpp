@@ -1,32 +1,35 @@
 #pragma once
 #include "Device.hpp"
-#include <unordered_map>
 
 class DeviceMap
 {
 private:
-    std::unordered_map<DeviceType, Device*> devices;
+    // indexed by DeviceType, owns the drivers
+    Device* devices[NUM_DEVICE_TYPES] = {};
 
 public:
     DeviceMap() = default;
     ~DeviceMap()
     {
-        for (auto& [type, device] : this->devices) delete device;
-        this->devices.clear();
+        for (Device*& device : this->devices)
+        {
+            delete device;
+            device = nullptr;
+        }
     }
 
     // device tree
     inline void registerDevice(Device* dev)
     {
-        if (dev != nullptr) this->devices[dev->getType()] = dev;
+        if (dev == nullptr) return;
+        Device*& slot = this->devices[static_cast<std::size_t>(dev->getType())];
+        if (slot != dev) delete slot;
+        slot = dev;
     }
 
     template <typename T>
     inline T* getDevice(DeviceType type) const
     {
-        auto it = this->devices.find(type);
-        if (it != this->devices.end())
-            return static_cast<T*>(it->second);
-        return nullptr;
+        return static_cast<T*>(this->devices[static_cast<std::size_t>(type)]);
     }
 };

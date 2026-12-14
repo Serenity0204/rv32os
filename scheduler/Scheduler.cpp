@@ -1,4 +1,5 @@
 #include "Scheduler.hpp"
+#include "CsrAccess.hpp"
 #include "HAL.hpp"
 #include "KernelAlias.hpp"
 #include "Logger.hpp"
@@ -85,7 +86,7 @@ void Scheduler::contextSwitch(std::size_t nextIndex)
 
     // switch address space on process change (or first boot): the TLB is tagged with masid = pid
     if (prevThread == nullptr || prevThread->getProcess()->getPid() != nextThread->getProcess()->getPid())
-        CPU_HAL->writeCSR(CSR_MASID, static_cast<Word>(nextThread->getProcess()->getPid()));
+        CsrAccess::write<CSR_MASID>(static_cast<Word>(nextThread->getProcess()->getPid()));
 
     K_PROC_MANAGER->currentThreadIndex = nextIndex;
 }

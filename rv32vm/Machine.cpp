@@ -1,4 +1,5 @@
 #include "Machine.hpp"
+#include "Clint.hpp"
 #include "Decoder.hpp"
 #include "Executor.hpp"
 #include <iostream>
@@ -420,6 +421,9 @@ void Machine::step()
 
     this->pc = this->nextPC;
     this->instret++;
+
+    // mtime advanced, the CLINT compares it with mtimecmp
+    if (this->clint != nullptr) this->clint->tick(this->instret);
 }
 
 void Machine::raiseTrap(Word cause, Word value)
@@ -475,6 +479,15 @@ Addr Machine::doMret()
     this->mstatus &= ~(MSTATUS_MIE | MSTATUS_MPP);
     this->mstatus |= restoredMie | MSTATUS_MPIE;
     return this->mepc;
+}
+
+void Machine::waitForInterrupt()
+{
+    // an interrupt is already pending (enabled or not, it wakes wfi): nothing to wait for
+    if ((this->mip & this->mie) != 0) return;
+
+    // no device can raise anything else while the hart sleeps, without MTIE wfi is a nop
+    if (this->clint != nullptr && (this->mie & MIP_MTIP)) this->clint->idleUntilDeadline(this->instret);
 }
 
 void Machine::trapReturn()
@@ -758,9 +771,4 @@ void Machine::dumpRegisters()
     {
         std::cout << "x" << std::dec << i << ": " << std::hex << this->regs[i] << "\n";
     }
-}
-
-DeviceType Machine::getType() const
-{
-    return DeviceType::CPU;
 }
