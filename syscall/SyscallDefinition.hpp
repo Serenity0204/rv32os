@@ -26,6 +26,9 @@ enum class SyscallID : int
     SYS_SBRK = 12,
     SYS_CREATE_PROCESS = 13,
     SYS_JOIN_PROCESS = 14,
+    SYS_SEEK = 15,
+    SYS_TELL = 16,
+    SYS_TIME_MS = 17,
     SYS_UNKNOWN = -1,
 };
 
@@ -45,6 +48,9 @@ inline const std::unordered_map<SyscallID, std::string> sysCallNameMap = {
     {SyscallID::SYS_SBRK, "sbrk syscall"},
     {SyscallID::SYS_CREATE_PROCESS, "create process syscall"},
     {SyscallID::SYS_JOIN_PROCESS, "join process syscall"},
+    {SyscallID::SYS_SEEK, "seek syscall"},
+    {SyscallID::SYS_TELL, "tell syscall"},
+    {SyscallID::SYS_TIME_MS, "time ms syscall"},
 };
 
 struct SyscallContext

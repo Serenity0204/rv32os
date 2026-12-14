@@ -96,3 +96,78 @@ void Kernel::handlePageFault(Addr faultAddr)
     // Retry same PC on success (no advance); main loop continues.
     // On failure the process threads are TERMINATED; main loop schedules.
 }
+
+bool Kernel::resolveGuestFault()
+{
+    if (!CPU_HAL->hasTrap()) return true;
+    Trap trap = CPU_HAL->getTrap();
+    CPU_HAL->clearTrap();
+    if (trap.type != TrapType::PageFault) return false;
+    Kernel::handlePageFault(trap.value);
+    return K_PROC_MANAGER->getCurrentThread()->getState() != ThreadState::TERMINATED;
+}
+
+bool Kernel::loadGuestByte(Addr addr, Byte& out)
+{
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        out = static_cast<Byte>(CPU_HAL->loadVirtualMemory(addr, 1));
+        if (!CPU_HAL->hasTrap()) return true;
+        if (!Kernel::resolveGuestFault()) return false;
+    }
+    return false;
+}
+
+bool Kernel::storeGuestByte(Addr addr, Byte value)
+{
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        CPU_HAL->storeVirtualMemory(addr, 1, static_cast<Word>(value));
+        if (!CPU_HAL->hasTrap()) return true;
+        if (!Kernel::resolveGuestFault()) return false;
+    }
+    return false;
+}
+
+bool Kernel::storeGuestWord(Addr addr, Word value)
+{
+    for (int i = 0; i < 4; ++i)
+    {
+        Byte b = static_cast<Byte>((value >> (i * 8)) & 0xFF);
+        if (!Kernel::storeGuestByte(addr + static_cast<Addr>(i), b)) return false;
+    }
+    return true;
+}
+
+bool Kernel::copyFromGuest(Addr addr, std::vector<Byte>& out, std::size_t n)
+{
+    out.resize(n);
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        if (!Kernel::loadGuestByte(addr + static_cast<Addr>(i), out[i])) return false;
+    }
+    return true;
+}
+
+bool Kernel::copyToGuest(Addr addr, const std::vector<Byte>& in)
+{
+    for (std::size_t i = 0; i < in.size(); ++i)
+    {
+        if (!Kernel::storeGuestByte(addr + static_cast<Addr>(i), in[i])) return false;
+    }
+    return true;
+}
+
+bool Kernel::readGuestString(Addr addr, std::string& out, std::size_t maxLen)
+{
+    out.clear();
+    for (std::size_t offset = 0; offset <= maxLen; ++offset)
+    {
+        Byte b;
+        if (!Kernel::loadGuestByte(addr + static_cast<Addr>(offset), b)) return false;
+        char c = static_cast<char>(b);
+        if (c == 0) return true;
+        out += c;
+    }
+    return true;
+}

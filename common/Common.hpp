@@ -18,8 +18,8 @@ const Addr KERNEL_PAGE_SIZE = 4096;
 // Safety gap between stacks (4096)
 const Addr GUARD_PAGE_SIZE = KERNEL_PAGE_SIZE;
 
-// Currently 64 KB
-const std::size_t PHYSICAL_RAM_KB = 64;
+// Currently 4 MB (raised from 64KB: Doom-size working sets thrashed swap)
+const std::size_t PHYSICAL_RAM_KB = 4096;
 const Addr MEMORY_SIZE = PHYSICAL_RAM_KB * 1024;
 const Addr MEMORY_BASE = 0x00000000;
 

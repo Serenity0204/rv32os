@@ -68,7 +68,25 @@ int DiskFileHandle::write(const std::vector<Byte>& buffer, std::size_t size)
 
 int DiskFileHandle::seek(int offset)
 {
-    this->cursor += offset;
+    return this->seekTo(offset, 1);
+}
+
+int DiskFileHandle::seekTo(int offset, int whence)
+{
+    long base;
+    if (whence == 0) base = 0;
+    else if (whence == 2) base = static_cast<long>(this->fileSize);
+    else base = static_cast<long>(this->cursor);
+
+    long pos = base + static_cast<long>(offset);
+    if (pos < 0) pos = 0;
+    if (pos > static_cast<long>(this->fileSize)) pos = static_cast<long>(this->fileSize);
+    this->cursor = static_cast<Addr>(pos);
+    return static_cast<int>(this->cursor);
+}
+
+int DiskFileHandle::tell()
+{
     return static_cast<int>(this->cursor);
 }
 

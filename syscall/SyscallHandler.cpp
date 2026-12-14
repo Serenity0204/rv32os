@@ -6,6 +6,7 @@
 #include "Logger.hpp"
 #include "Stats.hpp"
 #include "Utils.hpp"
+#include <chrono>
 #include <iostream>
 #include <unistd.h>
 #include <vector>
@@ -46,6 +47,12 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleCreateProcess(ctx);
     case SyscallID::SYS_JOIN_PROCESS:
         return this->handleJoinProcess(ctx);
+    case SyscallID::SYS_SEEK:
+        return this->handleSeek(ctx);
+    case SyscallID::SYS_TELL:
+        return this->handleTell(ctx);
+    case SyscallID::SYS_TIME_MS:
+        return this->handleTimeMs(ctx);
     default:
         PANIC("Unimplemented syscall id: " + std::to_string((int)ctx.id));
         SyscallResult result;
@@ -204,11 +211,11 @@ SyscallResult SyscallHandler::handleWrite(const SyscallContext& ctx)
         return result;
     }
 
-    std::vector<Byte> buffer(count);
-    for (Word i = 0; i < count; ++i)
+    std::vector<Byte> buffer;
+    if (!Kernel::copyFromGuest(addr, buffer, count))
     {
-        char c = CPU_HAL->loadVirtualMemory(addr + static_cast<Addr>(i), 1);
-        buffer[i] = c;
+        result.returnValue = static_cast<Word>(-1);
+        return result;
     }
 
     // synchronous: IO completes instantly, never blocks
@@ -245,12 +252,12 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
     int bytesRead = handle->read(buffer, count);
     if (bytesRead > 0)
     {
-        // Copy back to User VM
-        for (int i = 0; i < bytesRead; ++i)
+        // Copy back to User VM (fault-aware: fresh heap pages fault here)
+        buffer.resize(static_cast<std::size_t>(bytesRead));
+        if (!Kernel::copyToGuest(addr, buffer))
         {
-            char rawChar = buffer[i];
-            Byte byte = static_cast<uint8_t>(rawChar);
-            CPU_HAL->storeVirtualMemory(addr + static_cast<Addr>(i), 1, static_cast<Word>(byte));
+            result.returnValue = static_cast<Word>(-1);
+            return result;
         }
     }
     result.returnValue = bytesRead;
@@ -264,15 +271,10 @@ SyscallResult SyscallHandler::handleOpen(const SyscallContext& ctx)
 
     Word pathAddr = ctx.arg0;
     std::string filename;
-    // read virtual memory string
-    std::size_t offset = 0;
-    while (true)
+    if (!Kernel::readGuestString(pathAddr, filename, MAX_FILE_NAME_LENGTH))
     {
-        char c = static_cast<char>(CPU_HAL->loadVirtualMemory(pathAddr + offset, 1));
-        if (c == 0) break;
-        filename += c;
-        ++offset;
-        if (offset > MAX_FILE_NAME_LENGTH) break;
+        result.returnValue = static_cast<Word>(-1);
+        return result;
     }
 
     FileHandleInterface* handle = K_VFS->open(filename);
@@ -310,6 +312,54 @@ SyscallResult SyscallHandler::handleClose(const SyscallContext& ctx)
     return result;
 }
 
+SyscallResult SyscallHandler::handleSeek(const SyscallContext& ctx)
+{
+    SyscallResult result;
+
+    int fd = static_cast<int>(ctx.arg0);
+    int offset = static_cast<int>(ctx.arg1);
+    int whence = static_cast<int>(ctx.arg2);
+
+    Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    FileHandleInterface* handle = current->getFileHandle(fd);
+    if (handle == nullptr || (whence != 0 && whence != 1 && whence != 2))
+    {
+        result.returnValue = static_cast<Word>(-1);
+        return result;
+    }
+
+    result.returnValue = static_cast<Word>(handle->seekTo(offset, whence));
+    return result;
+}
+
+SyscallResult SyscallHandler::handleTell(const SyscallContext& ctx)
+{
+    SyscallResult result;
+
+    int fd = static_cast<int>(ctx.arg0);
+
+    Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    FileHandleInterface* handle = current->getFileHandle(fd);
+    if (handle == nullptr)
+    {
+        result.returnValue = static_cast<Word>(-1);
+        return result;
+    }
+
+    result.returnValue = static_cast<Word>(handle->tell());
+    return result;
+}
+
+SyscallResult SyscallHandler::handleTimeMs(const SyscallContext&)
+{
+    SyscallResult result;
+
+    auto now = std::chrono::steady_clock::now();
+    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+    result.returnValue = static_cast<Word>(ms & 0xFFFFFFFF);
+    return result;
+}
+
 SyscallResult SyscallHandler::handleCreate(const SyscallContext& ctx)
 {
     SyscallResult result;
@@ -317,15 +367,10 @@ SyscallResult SyscallHandler::handleCreate(const SyscallContext& ctx)
     Word pathAddr = ctx.arg0;
     Word size = ctx.arg1;
     std::string filename;
-    // read virtual memory string
-    std::size_t offset = 0;
-    while (true)
+    if (!Kernel::readGuestString(pathAddr, filename, MAX_FILE_NAME_LENGTH))
     {
-        char c = static_cast<char>(CPU_HAL->loadVirtualMemory(pathAddr + offset, 1));
-        if (c == 0) break;
-        filename += c;
-        ++offset;
-        if (offset > MAX_FILE_NAME_LENGTH) break;
+        result.returnValue = static_cast<Word>(-1);
+        return result;
     }
 
     bool success = K_VFS->createFile(filename, size);
@@ -449,13 +494,10 @@ SyscallResult SyscallHandler::handleCreateProcess(const SyscallContext& ctx)
     // read virtual memory string for filename
     Word pathAddr = ctx.arg0;
     std::string filename;
-    std::size_t offset = 0;
-    while (true)
+    if (!Kernel::readGuestString(pathAddr, filename, MAX_FILE_NAME_LENGTH))
     {
-        char c = static_cast<char>(CPU_HAL->loadVirtualMemory(pathAddr + offset, 1));
-        if (c == 0) break;
-        filename += c;
-        if (++offset > MAX_FILE_NAME_LENGTH) break;
+        result.returnValue = static_cast<Word>(-1);
+        return result;
     }
 
     int createdPid = Loader::loadELF(filename);
@@ -480,8 +522,11 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
     if (K_PROC_MANAGER->exitCodes.count(targetPid))
     {
         int exitCode = K_PROC_MANAGER->exitCodes[targetPid];
-        if (statusPtr != 0)
-            CPU_HAL->storeVirtualMemory(statusPtr, 4, static_cast<Word>(exitCode));
+        if (statusPtr != 0 && !Kernel::storeGuestWord(statusPtr, static_cast<Word>(exitCode)))
+        {
+            result.returnValue = static_cast<Word>(-1);
+            return result;
+        }
 
         K_PROC_MANAGER->exitCodes.erase(targetPid);
         result.returnValue = 1;

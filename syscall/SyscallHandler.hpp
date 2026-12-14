@@ -29,4 +29,9 @@ private:
     SyscallResult handleMutexCreate(const SyscallContext& ctx);
     SyscallResult handleMutexLock(const SyscallContext& ctx);
     SyscallResult handleMutexUnlock(const SyscallContext& ctx);
+
+    // file positioning + wall-clock (synchronous, never blocks)
+    SyscallResult handleSeek(const SyscallContext& ctx);
+    SyscallResult handleTell(const SyscallContext& ctx);
+    SyscallResult handleTimeMs(const SyscallContext& ctx);
 };

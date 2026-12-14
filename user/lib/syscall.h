@@ -22,6 +22,14 @@
 #define SYS_CREATE_PROCESS 13
 #define SYS_JOIN_PROCESS 14
 
+#define SYS_SEEK 15
+#define SYS_TELL 16
+#define SYS_TIME_MS 17
+
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+
 // mutex id
 typedef int mutex_t;
 
@@ -42,6 +50,11 @@ void mutex_unlock(mutex_t* lock);
 int open(const char* filename);
 int close(int fd);
 int create(const char* filename, int sizeBytes);
+int seek(int fd, int offset, int whence);
+int tell(int fd);
+
+// wall clock (milliseconds, wraps roughly every 49 days)
+unsigned int time_ms();
 
 // heap memory related
 void* sbrk(int increment);

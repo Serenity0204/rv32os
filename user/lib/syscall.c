@@ -70,6 +70,21 @@ int create(const char* filename, int sizeBytes)
     return syscall(SYS_CREATE, (int)filename, sizeBytes);
 }
 
+int seek(int fd, int offset, int whence)
+{
+    return syscall(SYS_SEEK, fd, offset, whence);
+}
+
+int tell(int fd)
+{
+    return syscall(SYS_TELL, fd);
+}
+
+unsigned int time_ms()
+{
+    return (unsigned int)syscall(SYS_TIME_MS);
+}
+
 void* sbrk(int increment)
 {
     return (void*)syscall(SYS_SBRK, increment);
@@ -85,8 +100,9 @@ void* malloc(int size)
     return ((int)ptr == -1) ? NULL : ptr;
 }
 
-void free(void*)
+void free(void* p)
 {
+    (void)p;
 }
 
 int create_process(const char* filename)

@@ -15,6 +15,8 @@ public:
     FileHandleInterface::Type type() override { return FileHandleInterface::Type::DiskFile; }
 
     int seek(int offset);
+    int seekTo(int offset, int whence) override; // 0=SET, 1=CUR, 2=END; clamps to [0, size]
+    int tell() override;
     int reset();
     bool eof();
 
