@@ -1,7 +1,7 @@
 #pragma once
 #include "Common.hpp"
-#include <elf.h>
-#include <unordered_map>
+#include "ElfDefs.hpp"
+#include "HashMap.hpp"
 
 struct PTE
 {
@@ -20,10 +20,10 @@ public:
 public:
     static void setPTEFlagsFromElf(PTE& pte, uint32_t flags)
     {
-        pte.canRead = (flags & PF_R);
-        pte.canWrite = (flags & PF_W);
-        pte.canExecute = (flags & PF_X);
+        pte.canRead = (flags & ELF_PF_R);
+        pte.canWrite = (flags & ELF_PF_W);
+        pte.canExecute = (flags & ELF_PF_X);
     }
 };
 
-using PageTable = std::unordered_map<Addr, PTE>;
+using PageTable = klib::HashMap<Addr, PTE>;

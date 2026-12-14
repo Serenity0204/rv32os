@@ -1,6 +1,8 @@
 #pragma once
 #include "Common.hpp"
 
+// CSR numbers, bits and trap causes of the machine, shared by the simulator (rv32vm/) and the kernel
+
 // privilege modes, only M and U are implemented
 enum class PrivilegeMode : Word
 {

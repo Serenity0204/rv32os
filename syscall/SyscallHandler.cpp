@@ -1,14 +1,14 @@
 #include "SyscallHandler.hpp"
 #include "Common.hpp"
+#include "Format.hpp"
 #include "HAL.hpp"
 #include "KernelAlias.hpp"
 #include "KernelPanic.hpp"
 #include "Loader.hpp"
 #include "Logger.hpp"
 #include "Stats.hpp"
-#include "Utils.hpp"
-#include <algorithm>
-#include <vector>
+#include "Utility.hpp"
+#include "Vector.hpp"
 
 SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
 {
@@ -55,7 +55,7 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
     default:
     {
         // unknown syscall only fails the call, not the whole OS
-        LOG(SYSCALL, ERROR, "Unimplemented syscall id: " + std::to_string((int)ctx.id));
+        LOG(SYSCALL, ERROR, "Unimplemented syscall id: " + klib::toString((int)ctx.id));
         SyscallResult result;
         result.returnValue = (Word)-1;
         return result;
@@ -75,7 +75,7 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     Thread* targetThread = nullptr;
 
     // see if the target exist in the first place
-    std::vector<Thread*>& threads = process->getThreads();
+    klib::Vector<Thread*>& threads = process->getThreads();
     for (Thread* thread : threads)
     {
         if (thread->getTid() == targetThreadTid)
@@ -88,7 +88,7 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     // no need to reschedule, if the target does not exist in the first place
     if (targetThread == nullptr)
     {
-        LOG(SYSCALL, ERROR, "Thread Join Failed: Target Thread ID does not exist " + std::to_string(targetThreadTid));
+        LOG(SYSCALL, ERROR, "Thread Join Failed: Target Thread ID does not exist " + klib::toString(targetThreadTid));
         result.returnValue = -1;
         return result;
     }
@@ -104,7 +104,7 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     // has been joined
     if (targetThread->getHasBeenJoined())
     {
-        LOG(SYSCALL, ERROR, "Thread Join Failed: Target Thread with ID " + std::to_string(targetThreadTid) + " has been joined by other threads");
+        LOG(SYSCALL, ERROR, "Thread Join Failed: Target Thread with ID " + klib::toString(targetThreadTid) + " has been joined by other threads");
         result.returnValue = -1;
         return result;
     }
@@ -120,7 +120,7 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     }
 
     // target still running, block the current thread
-    LOG(SYSCALL, INFO, "Thread " + std::to_string(current->getTid()) + " blocking for Thread " + std::to_string(targetThreadTid));
+    LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTid()) + " blocking for Thread " + klib::toString(targetThreadTid));
 
     // set the id and block the current thread
     targetThread->setJoiner(current);
@@ -142,7 +142,7 @@ SyscallResult SyscallHandler::handleThreadExit(const SyscallContext& ctx)
     current->setState(ThreadState::TERMINATED);
     current->setExitCode(exitCode);
     Process* proc = current->getProcess();
-    LOG(KERNEL, INFO, "Thread " + std::to_string(current->getTid()) + " (PID " + std::to_string(proc->getPid()) + ")" + " exited code " + std::to_string(exitCode));
+    LOG(KERNEL, INFO, "Thread " + klib::toString(current->getTid()) + " (PID " + klib::toString(proc->getPid()) + ")" + " exited code " + klib::toString(exitCode));
 
     // locks it still holds go to their next waiter
     proc->releaseMutexes(current);
@@ -153,10 +153,10 @@ SyscallResult SyscallHandler::handleThreadExit(const SyscallContext& ctx)
     {
         joiner->setState(ThreadState::READY);
         // pass the exit code to joiner for their ecall
-        joiner->getRegs().write(10, exitCode);
+        joiner->getTrapFrame().regs[10] = exitCode; // a0
         // advance joiner PC
         joiner->setPC(joiner->getPC() + 4);
-        LOG(SYSCALL, INFO, "Thread " + std::to_string(current->getTid()) + " waking up Joiner " + std::to_string(joiner->getTid()));
+        LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTid()) + " waking up Joiner " + klib::toString(joiner->getTid()));
     }
 
     // the last live thread exiting ends the process with its exit code
@@ -172,7 +172,7 @@ SyscallResult SyscallHandler::handleThreadExit(const SyscallContext& ctx)
     if (lastThread)
     {
         bool ok = K_PROC_MANAGER->terminateProcess(proc->getPid(), static_cast<int>(exitCode), false);
-        if (!ok) PANIC("KERNEL PANIC: Failed to terminate process " + std::to_string(proc->getPid()));
+        if (!ok) PANIC("KERNEL PANIC: Failed to terminate process " + klib::toString(proc->getPid()));
     }
 
     // Signal to schedule
@@ -203,7 +203,7 @@ SyscallResult SyscallHandler::handleThreadCreate(const SyscallContext& ctx)
     newThread->setState(ThreadState::READY);
     K_PROC_MANAGER->activeThreads.push_back(newThread);
 
-    LOG(SYSCALL, INFO, "Created Thread " + std::to_string(newThread->getTid()) + " (PID " + std::to_string(proc->getPid()) + ")");
+    LOG(SYSCALL, INFO, "Created Thread " + klib::toString(newThread->getTid()) + " (PID " + klib::toString(proc->getPid()) + ")");
 
     result.returnValue = newThread->getTid();
     return result;
@@ -215,7 +215,7 @@ SyscallResult SyscallHandler::handleWrite(const SyscallContext& ctx)
     SyscallResult result;
 
     Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
-    LOG(SYSCALL, DEBUG, "Write called by PID " + std::to_string(current->getPid()));
+    LOG(SYSCALL, DEBUG, "Write called by PID " + klib::toString(current->getPid()));
 
     Word rawFD = ctx.arg0;
     Word addr = ctx.arg1;
@@ -232,11 +232,11 @@ SyscallResult SyscallHandler::handleWrite(const SyscallContext& ctx)
     }
 
     // copy in page sized chunks, count is user controlled
-    std::vector<Byte> buffer;
+    klib::Vector<Byte> buffer;
     Word total = 0;
     while (total < count)
     {
-        std::size_t chunk = std::min(static_cast<std::size_t>(count - total), static_cast<std::size_t>(KERNEL_PAGE_SIZE));
+        size_t chunk = klib::min(static_cast<size_t>(count - total), static_cast<size_t>(KERNEL_PAGE_SIZE));
         if (!Kernel::copyFromGuest(addr + total, buffer, chunk))
         {
             result.returnValue = static_cast<Word>(-1);
@@ -255,7 +255,7 @@ SyscallResult SyscallHandler::handleWrite(const SyscallContext& ctx)
             break;
         }
         total += static_cast<Word>(written);
-        if (static_cast<std::size_t>(written) < chunk) break;
+        if (static_cast<size_t>(written) < chunk) break;
     }
     result.returnValue = total;
 
@@ -269,7 +269,7 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
 
     Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
 
-    LOG(SYSCALL, DEBUG, "Read called by PID " + std::to_string(current->getPid()));
+    LOG(SYSCALL, DEBUG, "Read called by PID " + klib::toString(current->getPid()));
 
     Word rawFD = ctx.arg0;
     Word addr = ctx.arg1;
@@ -286,11 +286,11 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
     }
 
     // read in page sized chunks, count is user controlled
-    std::vector<Byte> buffer;
+    klib::Vector<Byte> buffer;
     Word total = 0;
     while (total < count)
     {
-        std::size_t chunk = std::min(static_cast<std::size_t>(count - total), static_cast<std::size_t>(KERNEL_PAGE_SIZE));
+        size_t chunk = klib::min(static_cast<size_t>(count - total), static_cast<size_t>(KERNEL_PAGE_SIZE));
         buffer.resize(chunk);
         int bytesRead = handle->read(buffer, chunk);
         if (bytesRead <= 0)
@@ -305,7 +305,7 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
         }
 
         // Copy back to User VM (fault-aware: fresh heap pages fault here)
-        buffer.resize(static_cast<std::size_t>(bytesRead));
+        buffer.resize(static_cast<size_t>(bytesRead));
         if (!Kernel::copyToGuest(addr + total, buffer))
         {
             result.returnValue = static_cast<Word>(-1);
@@ -314,7 +314,7 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
         total += static_cast<Word>(bytesRead);
 
         // short read (console line, end of file): do not block for more
-        if (static_cast<std::size_t>(bytesRead) < chunk) break;
+        if (static_cast<size_t>(bytesRead) < chunk) break;
     }
     result.returnValue = total;
 
@@ -326,7 +326,7 @@ SyscallResult SyscallHandler::handleOpen(const SyscallContext& ctx)
     SyscallResult result;
 
     Word pathAddr = ctx.arg0;
-    std::string filename;
+    klib::String filename;
     if (!Kernel::readGuestString(pathAddr, filename, MAX_FILE_NAME_LENGTH))
     {
         result.returnValue = static_cast<Word>(-1);
@@ -343,7 +343,7 @@ SyscallResult SyscallHandler::handleOpen(const SyscallContext& ctx)
     // file exists
     Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
     int fd = current->addFileHandle(handle);
-    LOG(SYSCALL, INFO, "Opened file: " + filename + " (FD " + std::to_string(fd) + ")");
+    LOG(SYSCALL, INFO, "Opened file: " + filename + " (FD " + klib::toString(fd) + ")");
 
     // fd table full, the handle is not owned by anyone
     if (fd == -1)
@@ -424,7 +424,7 @@ SyscallResult SyscallHandler::handleCreate(const SyscallContext& ctx)
 
     Word pathAddr = ctx.arg0;
     Word size = ctx.arg1;
-    std::string filename;
+    klib::String filename;
     if (!Kernel::readGuestString(pathAddr, filename, MAX_FILE_NAME_LENGTH))
     {
         result.returnValue = static_cast<Word>(-1);
@@ -439,7 +439,7 @@ SyscallResult SyscallHandler::handleCreate(const SyscallContext& ctx)
         return result;
     }
 
-    LOG(SYSCALL, INFO, "Created file: " + filename + " (Size: " + std::to_string(size) + ")");
+    LOG(SYSCALL, INFO, "Created file: " + filename + " (Size: " + klib::toString(size) + ")");
     result.returnValue = 0;
 
     return result;
@@ -462,7 +462,7 @@ SyscallResult SyscallHandler::handleSbrk(const SyscallContext& ctx)
         return result;
     }
 
-    LOG(SYSCALL, DEBUG, "Sbrk successful. New Break: " + Utils::toHex(current->getProgramBreak()));
+    LOG(SYSCALL, DEBUG, "Sbrk successful. New Break: " + klib::toHex(current->getProgramBreak()));
     result.returnValue = oldBreak;
     return result;
 }
@@ -550,7 +550,7 @@ SyscallResult SyscallHandler::handleCreateProcess(const SyscallContext& ctx)
 
     // read virtual memory string for filename
     Word pathAddr = ctx.arg0;
-    std::string filename;
+    klib::String filename;
     if (!Kernel::readGuestString(pathAddr, filename, MAX_FILE_NAME_LENGTH))
     {
         result.returnValue = static_cast<Word>(-1);
@@ -579,7 +579,7 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
     // joining yourself would never wake up
     if (targetPid == current->getProcess()->getPid())
     {
-        LOG(SYSCALL, ERROR, "Join failed: process cannot join itself " + std::to_string(targetPid));
+        LOG(SYSCALL, ERROR, "Join failed: process cannot join itself " + klib::toString(targetPid));
         result.returnValue = static_cast<Word>(-1);
         return result;
     }
@@ -595,7 +595,7 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
         }
 
         result.returnValue = 1;
-        LOG(SYSCALL, INFO, "Join instantly reaped cached Exit Code for PID " + std::to_string(targetPid));
+        LOG(SYSCALL, INFO, "Join instantly reaped cached Exit Code for PID " + klib::toString(targetPid));
         return result;
     }
 
@@ -604,7 +604,7 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
     // invalid PID
     if (!validPID)
     {
-        LOG(SYSCALL, ERROR, "Join failed: invalid or inactive PID " + std::to_string(targetPid));
+        LOG(SYSCALL, ERROR, "Join failed: invalid or inactive PID " + klib::toString(targetPid));
         result.returnValue = -1;
         return result;
     }
@@ -617,7 +617,7 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
     result.advancePC = false;
     result.hasReturnValue = false;
 
-    LOG(SYSCALL, INFO, "Thread " + std::to_string(current->getTid()) + " BLOCKED waiting for PID " + std::to_string(targetPid));
+    LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTid()) + " BLOCKED waiting for PID " + klib::toString(targetPid));
     // PC is NOT advanced: the exiting process finishes this syscall for us (status, a0 = 1, pc + 4),
     // so a recycled PID can never be joined by mistake. an unwritable status pointer then returns -1
     return result;
@@ -635,7 +635,7 @@ SyscallResult SyscallHandler::handleExit(const SyscallContext& ctx)
     int currentPid = proc->getPid();
 
     bool ok = K_PROC_MANAGER->terminateProcess(currentPid, static_cast<int>(exitCode), false);
-    if (!ok) PANIC("KERNEL PANIC: Failed to terminate process " + std::to_string(currentPid));
+    if (!ok) PANIC("KERNEL PANIC: Failed to terminate process " + klib::toString(currentPid));
 
     result.advancePC = false;
     result.hasReturnValue = false;

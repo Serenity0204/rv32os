@@ -10,6 +10,6 @@ public:
     bool checkAllTerminated();
 
 private:
-    void contextSwitch(std::size_t nextIndex);
+    void contextSwitch(size_t nextIndex);
     bool checkCurrentThreadRunnable();
 };

@@ -21,6 +21,8 @@ include_directories(
     disk
     filesystem
     kernel
+    kernel/arch
+    klib
     memory
     process
     scheduler
@@ -38,6 +40,7 @@ file(GLOB_RECURSE SOURCES
     "filesystem/*.cpp"
     "hal/*.cpp"
     "kernel/*.cpp"
+    "klib/*.cpp"
     "memory/*.cpp"
     "process/*.cpp"
     "scheduler/*.cpp"

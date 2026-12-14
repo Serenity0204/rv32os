@@ -31,7 +31,7 @@ bool Mutex::release(Thread* thread)
 
         // the waiter now owns the lock, finish its lock syscall: a0 = 0 and step over the ecall
         this->owner = t;
-        t->getRegs().write(10, 0);
+        t->getTrapFrame().regs[10] = 0; // a0
         t->setPC(t->getPC() + 4);
         t->setState(ThreadState::READY);
         return true;

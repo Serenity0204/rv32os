@@ -1,8 +1,7 @@
 #pragma once
 
 #include "Common.hpp"
-#include "RegFile.hpp"
-#include <string>
+#include "TrapFrame.hpp"
 
 class Process;
 
@@ -26,8 +25,8 @@ private:
         int exitCode;
 
         ThreadState state;
-        Addr pc;
-        RegFile regs;
+        // registers and pc while the thread is not on the hart
+        TrapFrame frame;
         Process* parent;
         Addr stackTop;
         // where join_process stores the exit code when this thread is woken up
@@ -38,14 +37,13 @@ private:
                                                                tid(id),
                                                                exitCode(0),
                                                                state(ThreadState::NEW),
-                                                               pc(entryPC),
-                                                               regs(),
+                                                               frame(),
                                                                parent(p),
                                                                stackTop(stackPtr),
                                                                joinStatusAddr(0)
         {
-            this->regs.reset();
-            this->regs.write(2, stackPtr);
+            this->frame.pc = entryPC;
+            this->frame.regs[2] = stackPtr; // sp
         }
     };
 
@@ -57,11 +55,11 @@ public:
     inline ThreadState getState() const { return this->tcb->state; }
     inline void setState(ThreadState s) { this->tcb->state = s; }
 
-    inline Addr getPC() const { return this->tcb->pc; }
-    inline void setPC(Addr pc) { this->tcb->pc = pc; }
+    inline Addr getPC() const { return this->tcb->frame.pc; }
+    inline void setPC(Addr pc) { this->tcb->frame.pc = pc; }
     inline Addr getStackTop() const { return this->tcb->stackTop; }
 
-    inline RegFile& getRegs() { return this->tcb->regs; }
+    inline TrapFrame& getTrapFrame() { return this->tcb->frame; }
     inline Process* getProcess() const { return this->tcb->parent; }
 
     inline Thread* getJoiner() const { return this->tcb->joiner; }

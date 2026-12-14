@@ -1,10 +1,9 @@
 #pragma once
 #include "DebugPortDriver.hpp"
+#include "Format.hpp"
+#include "String.hpp"
+#include "Vector.hpp"
 #include <cstdint>
-#include <iomanip>
-#include <sstream>
-#include <string>
-#include <vector>
 
 class Stats
 {
@@ -12,8 +11,8 @@ private:
     struct ProcessStat
     {
         int pid;
-        std::string name;
-        std::size_t instr;
+        klib::String name;
+        uint64_t instr;
     };
 
 public:
@@ -23,7 +22,7 @@ public:
         return instance;
     }
 
-    inline void incInstructions() { this->totalInstructions++; }
+    inline void addInstructions(uint64_t count) { this->totalInstructions += count; }
     inline void incContextSwitches() { this->totalContextSwitches++; }
     inline void incPageFaults() { this->totalPageFaults++; }
     inline void incTlbMisses() { this->totalTlbMisses++; }
@@ -36,17 +35,17 @@ public:
     inline void incSwapOuts() { this->totalSwapOuts++; }
 
     // CPU usage per process
-    inline void recordProcessStats(int pid, const std::string& name, std::size_t instr) { this->processStats.push_back({pid, name, instr}); }
+    inline void recordProcessStats(int pid, const klib::String& name, uint64_t instr) { this->processStats.push_back({pid, name, instr}); }
 
     // the summary and the process_stats.txt contents go to their debug port channels
     inline void attach(DebugPortDriver* debugPort) { this->port = debugPort; }
 
     inline void printSummary()
     {
-        std::ostringstream out;
-        out << "\n============================================\n";
-        out << "            MACHINE STATISTICS              \n";
-        out << "============================================\n";
+        klib::String out;
+        out += "\n============================================\n";
+        out += "            MACHINE STATISTICS              \n";
+        out += "============================================\n";
 
         printMetric(out, "Total Instructions", this->totalInstructions);
         printMetric(out, "Total Syscalls", this->totalSyscalls);
@@ -60,15 +59,14 @@ public:
         printMetric(out, "Disk Writes (4KB)", this->totalDiskWrites);
         printMetric(out, "Physical Frames Used", this->totalAllocatedFrames);
 
-        out << "--------------------------------------------\n";
+        out += "--------------------------------------------\n";
 
-        double pagingRate = (this->totalInstructions > 0) ? (double)this->totalPageFaults / this->totalInstructions * 100.0 : 0.0;
+        // faults per 100 instructions with 4 decimals, in units of 1/10000 percent
+        uint64_t pagingRate = Stats::scaledPercent(this->totalPageFaults, this->totalInstructions, 10000);
+        out += klib::format(" Paging Rate: %llu.%04llu%% (Faults/Instr)\n", static_cast<unsigned long long>(pagingRate / 10000), static_cast<unsigned long long>(pagingRate % 10000));
 
-        out << " Paging Rate: " << std::fixed << std::setprecision(4)
-            << pagingRate << "% (Faults/Instr)\n";
-
-        out << "============================================\n";
-        if (this->port != nullptr) this->port->write(DEBUG_CHANNEL_SUMMARY, out.str());
+        out += "============================================\n";
+        if (this->port != nullptr) this->port->write(DEBUG_CHANNEL_SUMMARY, out);
         this->generateProcessData();
     }
 
@@ -106,30 +104,47 @@ private:
 
     DebugPortDriver* port = nullptr;
 
-    inline void printMetric(std::ostringstream& out, const std::string& label, uint64_t value)
+    inline void printMetric(klib::String& out, const char* label, uint64_t value)
     {
-        out << std::left << std::setw(25) << label
-                  << ": " << std::right << std::setw(10) << value << "\n";
+        out += klib::format("%-25s: %10llu\n", label, static_cast<unsigned long long>(value));
+    }
+
+    // part / total * 100, in units of 1 / scale percent, rounded half up (no floating point in the kernel)
+    // scale must be a power of 10; long division one decimal digit at a time keeps 64-bit operands from overflowing
+    static inline uint64_t scaledPercent(uint64_t part, uint64_t total, uint64_t scale)
+    {
+        if (total == 0) return 0;
+        // keep rem * 10 in range (only drops low bits past ~1.8e18 instructions)
+        while (total > UINT64_MAX / 10)
+        {
+            part >>= 1;
+            total >>= 1;
+        }
+        uint64_t result = part / total;
+        uint64_t rem = part % total;
+        for (uint64_t digit = 1; digit < 100 * scale; digit *= 10)
+        {
+            rem *= 10;
+            result = result * 10 + rem / total;
+            rem %= total;
+        }
+        if (rem >= total - rem) result++;
+        return result;
     }
 
     inline void generateProcessData()
     {
-        // one line per process: pid name cpu%
-        std::ostringstream outFile;
+        // one line per process: pid name cpu% (2 decimals)
+        klib::String outFile;
 
         for (ProcessStat& p : this->processStats)
         {
-            int pid = p.pid;
-            std::string name = p.name;
-            std::size_t instr = p.instr;
-
-            double percent = (this->totalInstructions > 0) ? ((double)instr / this->totalInstructions) * 100.0 : 0.0;
-
-            outFile << pid << " " << name << " " << std::fixed << std::setprecision(2) << percent << "\n";
+            uint64_t percent = Stats::scaledPercent(p.instr, this->totalInstructions, 100);
+            outFile += klib::format("%d %s %llu.%02llu\n", p.pid, p.name.c_str(), static_cast<unsigned long long>(percent / 100), static_cast<unsigned long long>(percent % 100));
         }
-        if (this->port != nullptr) this->port->write(DEBUG_CHANNEL_PROCESS_STATS, outFile.str());
+        if (this->port != nullptr) this->port->write(DEBUG_CHANNEL_PROCESS_STATS, outFile);
     }
-    std::vector<Stats::ProcessStat> processStats;
+    klib::Vector<Stats::ProcessStat> processStats;
 };
 
 #define STATS Stats::getInstance()

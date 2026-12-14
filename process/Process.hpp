@@ -4,11 +4,10 @@
 #include "FileHandleInterface.hpp"
 #include "Mutex.hpp"
 #include "PTE.hpp"
-#include "RegFile.hpp"
 #include "Segment.hpp"
+#include "String.hpp"
 #include "Thread.hpp"
-#include <string>
-#include <vector>
+#include "Vector.hpp"
 
 class Process
 {
@@ -17,23 +16,23 @@ private:
     {
         // info
         int pid;
-        std::string name;
+        klib::String name;
         bool active;
 
         // shared info
         PageTable* pageTable;
-        std::vector<Segment> segments;
-        std::vector<Thread*> threads;
-        std::vector<Mutex*> mutexList;
-        std::vector<FileHandleInterface*> fdTable;
+        klib::Vector<Segment> segments;
+        klib::Vector<Thread*> threads;
+        klib::Vector<Mutex*> mutexList;
+        klib::Vector<FileHandleInterface*> fdTable;
         // open executable, lazy loading reads the segments from it
         FileHandleInterface* executable;
         Addr programBreak;
 
         // for stats
-        std::size_t instructionsExecuted;
+        uint64_t instructionsExecuted;
 
-        PCB(int id, std::string n) : pid(id), name(n)
+        PCB(int id, klib::String n) : pid(id), name(n)
         {
             this->instructionsExecuted = 0;
             this->pageTable = new PageTable();
@@ -45,7 +44,7 @@ private:
             this->fdTable[0] = new ConsoleHandle(FileDescriptor::STDIN);
             this->fdTable[1] = new ConsoleHandle(FileDescriptor::STDOUT);
             this->fdTable[2] = new ConsoleHandle(FileDescriptor::STDERR);
-            for (std::size_t i = 3; i < FD_TABLE_SIZE; ++i) this->fdTable[i] = nullptr;
+            for (size_t i = 3; i < FD_TABLE_SIZE; ++i) this->fdTable[i] = nullptr;
         }
 
         ~PCB()
@@ -72,7 +71,7 @@ private:
     };
 
 public:
-    Process(int id, std::string name);
+    Process(int id, klib::String name);
     ~Process();
 
     Thread* createThread(Addr entryPC, Word arg);
@@ -80,17 +79,17 @@ public:
     // core memory and lifecycle management
     void wipeMemory();
     // takes ownership of the opened executable
-    void recycle(std::string newName, FileHandleInterface* executable);
+    void recycle(klib::String newName, FileHandleInterface* executable);
 
 public:
     // getters and setters
     inline int getPid() const { return this->pcb->pid; }
-    inline std::string getName() const { return this->pcb->name; }
-    inline void setName(std::string n) { this->pcb->name = n; }
+    inline klib::String getName() const { return this->pcb->name; }
+    inline void setName(klib::String n) { this->pcb->name = n; }
 
     inline PageTable* getPageTable() { return this->pcb->pageTable; }
-    inline std::vector<Segment>& getSegments() { return this->pcb->segments; }
-    inline std::vector<Thread*>& getThreads() { return this->pcb->threads; }
+    inline klib::Vector<Segment>& getSegments() { return this->pcb->segments; }
+    inline klib::Vector<Thread*>& getThreads() { return this->pcb->threads; }
     inline FileHandleInterface* getExecutable() const { return this->pcb->executable; }
 
     inline void setActive(bool val) { this->pcb->active = val; }
@@ -98,8 +97,8 @@ public:
 
 public:
     // for stats
-    inline void incrementInstruction() { this->pcb->instructionsExecuted++; }
-    inline std::size_t getTotalInstructions() const { return this->pcb->instructionsExecuted; }
+    inline void addInstructions(uint64_t count) { this->pcb->instructionsExecuted += count; }
+    inline uint64_t getTotalInstructions() const { return this->pcb->instructionsExecuted; }
 
 public:
     // mutex related

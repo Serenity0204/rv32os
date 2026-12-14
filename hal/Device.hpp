@@ -13,7 +13,7 @@ enum class DeviceType
     Count
 };
 
-const std::size_t NUM_DEVICE_TYPES = static_cast<std::size_t>(DeviceType::Count);
+const size_t NUM_DEVICE_TYPES = static_cast<size_t>(DeviceType::Count);
 
 class Device
 {

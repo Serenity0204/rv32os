@@ -1,6 +1,6 @@
 #include "PageReplacementPolicy.hpp"
 
-void FIFOPolicy::init(std::size_t totalFrames)
+void FIFOPolicy::init(size_t totalFrames)
 {
     this->generation.assign(totalFrames, 0);
 }
@@ -12,18 +12,18 @@ void FIFOPolicy::onAllocate(size_t ppn)
     this->queue.push({ppn, this->generation[ppn]});
 }
 
-void FIFOPolicy::onFree(std::size_t ppn)
+void FIFOPolicy::onFree(size_t ppn)
 {
     // invalidate any queued entry of this frame
     if (ppn < this->generation.size()) this->generation[ppn]++;
 }
 
-int FIFOPolicy::findVictim(const std::vector<FrameInfo>& frameTable, const std::vector<Process*>&)
+int FIFOPolicy::findVictim(const klib::Vector<FrameInfo>& frameTable, const klib::Vector<Process*>&)
 {
     while (!this->queue.empty())
     {
-        std::size_t victim = this->queue.front().first;
-        std::size_t gen = this->queue.front().second;
+        size_t victim = this->queue.front().first;
+        size_t gen = this->queue.front().second;
         this->queue.pop();
 
         // skip stale entries (frame freed or re-queued since)

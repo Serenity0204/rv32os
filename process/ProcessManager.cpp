@@ -1,16 +1,16 @@
 #include "ProcessManager.hpp"
 #include "Common.hpp"
+#include "Format.hpp"
 #include "Kernel.hpp"
 #include "KernelPanic.hpp"
 #include "Loader.hpp"
 #include "Logger.hpp"
 #include "Stats.hpp"
-#include <algorithm>
 
 Thread* ProcessManager::getCurrentThread()
 {
     if (currentThreadIndex == -1) PANIC("Current thread index is -1");
-    if (static_cast<std::size_t>(currentThreadIndex) >= activeThreads.size()) PANIC("Current thread index out of bound");
+    if (static_cast<size_t>(currentThreadIndex) >= activeThreads.size()) PANIC("Current thread index out of bound");
     return this->activeThreads[this->currentThreadIndex];
 }
 
@@ -40,16 +40,16 @@ bool ProcessManager::killProcess(int pid)
 
 bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
 {
-    if (pid < 0 || static_cast<std::size_t>(pid) >= this->processList.size())
+    if (pid < 0 || static_cast<size_t>(pid) >= this->processList.size())
     {
-        LOG(KERNEL, ERROR, "Killing process with PID: " + std::to_string(pid) + " that does not exist.");
+        LOG(KERNEL, ERROR, "Killing process with PID: " + klib::toString(pid) + " that does not exist.");
         return false;
     }
 
     Process* process = this->processList[pid];
     if (!process->isActive())
     {
-        LOG(KERNEL, ERROR, "Killing process with PID: " + std::to_string(pid) + " that is not active.");
+        LOG(KERNEL, ERROR, "Killing process with PID: " + klib::toString(pid) + " that is not active.");
         return false;
     }
 
@@ -67,10 +67,9 @@ bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
     // threads of this process must not stay in other processes' wait lists
     for (auto& entry : this->processWaiters)
     {
-        std::vector<Thread*>& waiters = entry.second;
-        waiters.erase(std::remove_if(waiters.begin(), waiters.end(), [process](Thread* t)
-                                     { return t->getProcess() == process; }),
-                      waiters.end());
+        klib::Vector<Thread*>& waiters = entry.second;
+        waiters.removeIf([process](Thread* t)
+                         { return t->getProcess() == process; });
     }
 
     // cache exit code for any joiners, kept until this slot is recycled
@@ -90,7 +89,7 @@ bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
             if (statusAddr != 0 && !Kernel::storeThreadWord(waiter, statusAddr, static_cast<Word>(exitCode)))
                 ret = static_cast<Word>(-1);
             waiter->setJoinStatusAddr(0);
-            waiter->getRegs().write(10, ret);
+            waiter->getTrapFrame().regs[10] = ret; // a0
             waiter->setPC(waiter->getPC() + 4);
             waiter->setState(ThreadState::READY);
         }
@@ -105,21 +104,27 @@ bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
 
     if (crashed)
     {
-        LOG(KERNEL, INFO, "Killing Process " + std::to_string(pid) + " (CRASHED)");
+        LOG(KERNEL, INFO, "Killing Process " + klib::toString(pid) + " (CRASHED)");
         return true;
     }
-    LOG(KERNEL, INFO, "Process " + std::to_string(pid) + " (Group Exit) terminated with code " + std::to_string(exitCode));
+    LOG(KERNEL, INFO, "Process " + klib::toString(pid) + " (Group Exit) terminated with code " + klib::toString(exitCode));
 
     return true;
 }
 
 void ProcessManager::removeActiveThread(Thread* thread)
 {
-    auto it = std::find(this->activeThreads.begin(), this->activeThreads.end(), thread);
-    if (it == this->activeThreads.end()) return;
-
-    int index = static_cast<int>(it - this->activeThreads.begin());
-    this->activeThreads.erase(it);
+    int index = -1;
+    for (size_t i = 0; i < this->activeThreads.size(); ++i)
+    {
+        if (this->activeThreads[i] == thread)
+        {
+            index = static_cast<int>(i);
+            break;
+        }
+    }
+    if (index == -1) return;
+    this->activeThreads.erase(this->activeThreads.begin() + index);
 
     if (index == this->currentThreadIndex) this->currentThreadIndex = -1;
     else if (index < this->currentThreadIndex) this->currentThreadIndex--;
@@ -129,14 +134,13 @@ void ProcessManager::reapTerminatedThreads()
 {
     Thread* current = (this->currentThreadIndex == -1) ? nullptr : this->activeThreads[this->currentThreadIndex];
 
-    auto newEnd = std::remove_if(this->activeThreads.begin(), this->activeThreads.end(), [](Thread* t)
-                                 { return t->getState() == ThreadState::TERMINATED; });
-    if (newEnd == this->activeThreads.end()) return;
-    this->activeThreads.erase(newEnd, this->activeThreads.end());
+    size_t removed = this->activeThreads.removeIf([](Thread* t)
+                                                  { return t->getState() == ThreadState::TERMINATED; });
+    if (removed == 0) return;
 
     // the current thread may have moved or been removed
     this->currentThreadIndex = -1;
-    for (std::size_t i = 0; i < this->activeThreads.size(); ++i)
+    for (size_t i = 0; i < this->activeThreads.size(); ++i)
     {
         if (this->activeThreads[i] == current)
         {
@@ -146,7 +150,7 @@ void ProcessManager::reapTerminatedThreads()
     }
 }
 
-bool ProcessManager::createProcess(const std::string& filename)
+bool ProcessManager::createProcess(const klib::String& filename)
 {
     return Loader::loadELF(filename) != -1;
 }

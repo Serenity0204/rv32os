@@ -1,6 +1,6 @@
 #pragma once
+#include "Queue.hpp"
 #include "Thread.hpp"
-#include <queue>
 
 class Mutex
 {
@@ -14,6 +14,6 @@ public:
 
 private:
     Thread* owner;
-    std::queue<Thread*> waitQueue;
+    klib::Queue<Thread*> waitQueue;
     bool locked;
 };

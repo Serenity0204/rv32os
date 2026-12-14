@@ -6,39 +6,49 @@
 #include "PhysicalMemoryManager.hpp"
 #include "ProcessManager.hpp"
 #include "Scheduler.hpp"
+#include "String.hpp"
 #include "SwapManager.hpp"
 #include "SyscallHandler.hpp"
+#include "Vector.hpp"
 #include "VFSInterface.hpp"
 #include "VirtualMemoryManager.hpp"
-#include <string>
-#include <vector>
 
 class HAL;
 
 class Kernel
 {
 private:
+    // kernel services, typed static pointers reached through the K_XXX macros (KernelAlias.hpp)
     // kernel core components
-    Scheduler* scheduler = nullptr;
-    ProcessManager* procManager = nullptr;
-    PhysicalMemoryManager* pmm = nullptr;
-    SyscallHandler* syscalls = nullptr;
-    VirtualMemoryManager* vmm = nullptr;
-    SwapManager* swap = nullptr;
+    static Scheduler* scheduler;
+    static ProcessManager* procManager;
+    static PhysicalMemoryManager* pmm;
+    static SyscallHandler* syscalls;
+    static VirtualMemoryManager* vmm;
+    static SwapManager* swap;
 
     // filesystem related
-    PageReplacementPolicy* pageReplacementPolicy = nullptr;
-    VFSInterface* vfs = nullptr;
+    static PageReplacementPolicy* pageReplacementPolicy;
+    static VFSInterface* vfs;
 
     // hardware abstraction
-    HAL* hal = nullptr;
+    static HAL* hal;
 
 public:
-    Kernel() = default;
-    ~Kernel() = default;
+    Kernel() = delete;
 
-    static void initKernelSubsystem(Kernel* kernel, HAL* hal);
-    static void destroyKernelSubsystem(Kernel* kernel);
+    static void initKernelSubsystem(HAL* hal);
+    static void destroyKernelSubsystem();
+
+    static inline HAL* getHal() { return Kernel::hal; }
+    static inline Scheduler* getScheduler() { return Kernel::scheduler; }
+    static inline ProcessManager* getProcManager() { return Kernel::procManager; }
+    static inline PhysicalMemoryManager* getPmm() { return Kernel::pmm; }
+    static inline SyscallHandler* getSyscalls() { return Kernel::syscalls; }
+    static inline VirtualMemoryManager* getVmm() { return Kernel::vmm; }
+    static inline SwapManager* getSwap() { return Kernel::swap; }
+    static inline PageReplacementPolicy* getPageReplacementPolicy() { return Kernel::pageReplacementPolicy; }
+    static inline VFSInterface* getVfs() { return Kernel::vfs; }
 
     static void handleSyscall(SyscallID id);
     // page fault trap: refill the TLB, demand page through the VMM first when the page is not resident
@@ -57,10 +67,10 @@ public:
     static bool loadGuestByte(Addr addr, Byte& out);
     static bool storeGuestByte(Addr addr, Byte value);
     static bool storeGuestWord(Addr addr, Word value);
-    static bool copyFromGuest(Addr addr, std::vector<Byte>& out, std::size_t n);
-    static bool copyToGuest(Addr addr, const std::vector<Byte>& in);
+    static bool copyFromGuest(Addr addr, klib::Vector<Byte>& out, size_t n);
+    static bool copyToGuest(Addr addr, const klib::Vector<Byte>& in);
     // also returns false (process alive) when no terminator is found within maxLen
-    static bool readGuestString(Addr addr, std::string& out, std::size_t maxLen);
+    static bool readGuestString(Addr addr, klib::String& out, size_t maxLen);
     // same page walk for a thread that is not running (a waiter being woken up),
     // false on an invalid address, nobody is killed
     static bool storeThreadWord(Thread* thread, Addr addr, Word value);
@@ -72,6 +82,6 @@ private:
     // physical address of a guest byte, false when the access is invalid
     static bool translateGuest(Thread* thread, Addr addr, AccessType access, Addr& paddr);
     // n bytes between data and the thread's address space, page by page
-    static bool copyGuest(Thread* thread, Addr addr, Byte* data, std::size_t n, bool toGuest);
+    static bool copyGuest(Thread* thread, Addr addr, Byte* data, size_t n, bool toGuest);
     static void killCurrentProcess();
 };

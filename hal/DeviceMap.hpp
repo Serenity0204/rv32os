@@ -22,7 +22,7 @@ public:
     inline void registerDevice(Device* dev)
     {
         if (dev == nullptr) return;
-        Device*& slot = this->devices[static_cast<std::size_t>(dev->getType())];
+        Device*& slot = this->devices[static_cast<size_t>(dev->getType())];
         if (slot != dev) delete slot;
         slot = dev;
     }
@@ -30,6 +30,6 @@ public:
     template <typename T>
     inline T* getDevice(DeviceType type) const
     {
-        return static_cast<T*>(this->devices[static_cast<std::size_t>(type)]);
+        return static_cast<T*>(this->devices[static_cast<size_t>(type)]);
     }
 };

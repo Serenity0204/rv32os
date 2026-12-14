@@ -1,7 +1,7 @@
 #pragma once
 #include "Common.hpp"
 #include "FileHandleInterface.hpp"
-#include <vector>
+#include "Vector.hpp"
 
 class ConsoleHandle : public FileHandleInterface
 {
@@ -9,8 +9,8 @@ public:
     ConsoleHandle(int fd);
     ~ConsoleHandle() = default;
 
-    int read(std::vector<Byte>& buffer, std::size_t size) override;
-    int write(const std::vector<Byte>& buffer, std::size_t size) override;
+    int read(klib::Vector<Byte>& buffer, size_t size) override;
+    int write(const klib::Vector<Byte>& buffer, size_t size) override;
     FileHandleInterface::Type type() override { return FileHandleInterface::Type::Console; }
 
 private:

@@ -1,18 +1,17 @@
 #pragma once
 #include "Kernel.hpp"
-#include "KernelService.hpp"
 
 // hardware abstraction layer
-#define K_HAL KernelService::get<HAL>("hal")
+#define K_HAL Kernel::getHal()
 
 // core OS components
-#define K_PROC_MANAGER KernelService::get<ProcessManager>("procManager")
-#define K_SCHEDULER KernelService::get<Scheduler>("scheduler")
-#define K_SYSCALLS KernelService::get<SyscallHandler>("syscalls")
-#define K_VMM KernelService::get<VirtualMemoryManager>("vmm")
-#define K_SWAP KernelService::get<SwapManager>("swap")
-#define K_PMM KernelService::get<PhysicalMemoryManager>("pmm")
+#define K_PROC_MANAGER Kernel::getProcManager()
+#define K_SCHEDULER Kernel::getScheduler()
+#define K_SYSCALLS Kernel::getSyscalls()
+#define K_VMM Kernel::getVmm()
+#define K_SWAP Kernel::getSwap()
+#define K_PMM Kernel::getPmm()
 
 // filesystem related
-#define K_PRP KernelService::get<PageReplacementPolicy>("prp")
-#define K_VFS KernelService::get<VFSInterface>("vfs")
+#define K_PRP Kernel::getPageReplacementPolicy()
+#define K_VFS Kernel::getVfs()

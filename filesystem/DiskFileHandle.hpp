@@ -2,16 +2,16 @@
 #include "Common.hpp"
 #include "DiskInterface.hpp"
 #include "FileHandleInterface.hpp"
-#include <vector>
+#include "Vector.hpp"
 
 class DiskFileHandle : public FileHandleInterface
 {
 public:
-    DiskFileHandle(DiskInterface* disk, std::size_t startBlock, std::size_t sizeBytes);
+    DiskFileHandle(DiskInterface* disk, size_t startBlock, size_t sizeBytes);
     ~DiskFileHandle() = default;
 
-    int read(std::vector<Byte>& buffer, std::size_t size) override;
-    int write(const std::vector<Byte>& buffer, std::size_t size) override;
+    int read(klib::Vector<Byte>& buffer, size_t size) override;
+    int write(const klib::Vector<Byte>& buffer, size_t size) override;
     FileHandleInterface::Type type() override { return FileHandleInterface::Type::DiskFile; }
 
     int seek(int offset);
@@ -22,7 +22,7 @@ public:
 
 private:
     DiskInterface* disk;
-    std::size_t startBlockIndex;
-    std::size_t fileSize;
+    size_t startBlockIndex;
+    size_t fileSize;
     Addr cursor;
 };

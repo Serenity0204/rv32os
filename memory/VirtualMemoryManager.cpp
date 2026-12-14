@@ -1,13 +1,14 @@
 #include "VirtualMemoryManager.hpp"
+#include "CsrAccess.hpp"
+#include "Format.hpp"
 #include "HAL.hpp"
 #include "KernelAlias.hpp"
-#include "CsrAccess.hpp"
 #include "KernelPanic.hpp"
 #include "Logger.hpp"
 #include "PhysMem.hpp"
 #include "Stats.hpp"
-#include "Utils.hpp"
-#include <algorithm>
+#include "Utility.hpp"
+#include "Vector.hpp"
 
 bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr)
 {
@@ -21,7 +22,7 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     // faulting when the pte clearly still exists, it's a permission error
     if (it != pageTable->end() && it->second.valid)
     {
-        LOG(KERNEL, ERROR, "Protection Fault: Thread " + std::to_string(currentThread->getTid()) + " tried to access protected " + Utils::toHex(faultAddr));
+        LOG(KERNEL, ERROR, "Protection Fault: Thread " + klib::toString(currentThread->getTid()) + " tried to access protected " + klib::toHex(faultAddr));
         return false;
     }
 
@@ -37,7 +38,7 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     // Check if it's a valid heap access
     if (this->handleHeapGrowth(process, faultAddr, vpn)) return true;
     // If it's not stack, it's a real crash (SegFault), return false to let the handler handle it
-    LOG(KERNEL, ERROR, "Thread " + std::to_string(currentThread->getTid()) + " (PID " + std::to_string(process->getPid()) + ")" + " causes Segmentation Fault: Invalid access at " + Utils::toHex(faultAddr));
+    LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTid()) + " (PID " + klib::toString(process->getPid()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
     return false;
 }
 
@@ -49,7 +50,7 @@ bool VirtualMemoryManager::handleSwapIn(Process* proc, Addr vpn)
 
     if (pte.swapped && !pte.valid)
     {
-        LOG(MMU, INFO, "Swap-In VPN " + Utils::toHex(vpn));
+        LOG(MMU, INFO, "Swap-In VPN " + klib::toHex(vpn));
         Addr newPAddr = this->allocateFrame(proc->getPid(), vpn);
         int slot = static_cast<int>(pte.ppn);
         // DMA the swap block straight into the frame
@@ -86,12 +87,12 @@ bool VirtualMemoryManager::handleStackGrowth(Process* proc, Addr faultAddr, Addr
             pte.canRead = true;
             pte.canWrite = true;
             pte.referenced = true;
-            LOG(MMU, DEBUG, "Stack Page Allocated: " + Utils::toHex(faultAddr));
+            LOG(MMU, DEBUG, "Stack Page Allocated: " + klib::toHex(faultAddr));
             return true;
         }
     }
 
-    LOG(MMU, WARNING, "Stack Overflow / Guard Page Hit at " + Utils::toHex(faultAddr));
+    LOG(MMU, WARNING, "Stack Overflow / Guard Page Hit at " + klib::toHex(faultAddr));
     return false;
 }
 
@@ -106,7 +107,7 @@ bool VirtualMemoryManager::handleHeapGrowth(Process* proc, Addr faultAddr, Addr 
         pte.canRead = true;
         pte.canWrite = true;
         pte.referenced = true;
-        LOG(MMU, DEBUG, "Heap Page Allocated: " + Utils::toHex(faultAddr));
+        LOG(MMU, DEBUG, "Heap Page Allocated: " + klib::toHex(faultAddr));
         return true;
     }
     return false;
@@ -132,7 +133,7 @@ bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr
 
     // segments need not be page aligned and several may share this page:
     // copy the file bytes of each one into place, the rest stays zero (BSS, gaps)
-    std::vector<Byte> buffer;
+    klib::Vector<Byte> buffer;
     for (const Segment& seg : proc->getSegments())
     {
         uint64_t segStart = seg.vaddr;
@@ -142,22 +143,22 @@ bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr
         if (seg.memSize == 0 || segEnd <= pageStart || segStart >= pageEnd) continue;
 
         // permissions of every segment on the page
-        if (seg.flags & PF_R) pte.canRead = true;
-        if (seg.flags & PF_W) pte.canWrite = true;
-        if (seg.flags & PF_X) pte.canExecute = true;
+        if (seg.flags & ELF_PF_R) pte.canRead = true;
+        if (seg.flags & ELF_PF_W) pte.canWrite = true;
+        if (seg.flags & ELF_PF_X) pte.canExecute = true;
 
         // file backed part of the segment inside this page
-        uint64_t fileEnd = std::min(segStart + seg.fileSize, segEnd);
-        uint64_t from = std::max(segStart, pageStart);
-        uint64_t to = std::min(fileEnd, pageEnd);
+        uint64_t fileEnd = klib::min(segStart + seg.fileSize, segEnd);
+        uint64_t from = klib::max(segStart, pageStart);
+        uint64_t to = klib::min(fileEnd, pageEnd);
         if (from >= to) continue;
 
-        std::size_t count = static_cast<std::size_t>(to - from);
+        size_t count = static_cast<size_t>(to - from);
         FileHandleInterface* file = proc->getExecutable();
         int filePos = static_cast<int>(seg.fileOffset + (from - segStart));
         if (file == nullptr || file->seekTo(filePos, 0) != filePos || file->read(buffer, count) != static_cast<int>(count))
         {
-            LOG(MMU, ERROR, "Lazy load failed to read " + proc->getName() + " at offset " + std::to_string(filePos));
+            LOG(MMU, ERROR, "Lazy load failed to read " + proc->getName() + " at offset " + klib::toString(filePos));
             continue;
         }
         PhysMem::copyIn(paddr + static_cast<Addr>(from - pageStart), buffer.data(), count);
@@ -168,7 +169,7 @@ bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr
     pte.valid = true;
     pte.referenced = true;
 
-    LOG(MMU, DEBUG, "Segment Page Loaded: " + Utils::toHex(pageStartVAddr));
+    LOG(MMU, DEBUG, "Segment Page Loaded: " + klib::toHex(pageStartVAddr));
     return true;
 }
 
@@ -188,7 +189,7 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn)
     // zero every fresh frame so no stale data of other processes leaks
     PhysMem::zero(info.paddr, KERNEL_PAGE_SIZE);
 
-    std::size_t index = K_PMM->getFrameIndex(info.paddr);
+    size_t index = K_PMM->getFrameIndex(info.paddr);
     K_PMM->registerFrameOwner(index, vpn, pid);
     K_PRP->onAllocate(index);
     STATS.incAllocatedFrames();
@@ -202,7 +203,7 @@ void VirtualMemoryManager::evictPage()
     // cannot find victim frame, something wrong
     if (found == -1) PANIC("OOM and no victim frame found!");
 
-    std::size_t victimIndex = static_cast<std::size_t>(found);
+    size_t victimIndex = static_cast<size_t>(found);
     const FrameInfo& info = K_PMM->getFrameTable()[victimIndex];
     Process* process = K_PROC_MANAGER->processList[info.ownerPid];
     auto it = process->getPageTable()->find(info.vpn);
@@ -216,7 +217,7 @@ void VirtualMemoryManager::evictPage()
     // read only section or clean page, load from file
     if (!pte.canWrite || (!pte.dirty && !pte.swapped))
     {
-        LOG(MMU, INFO, "Evicting CLEAN(CODE) page (Dropping) VPN " + Utils::toHex(info.vpn));
+        LOG(MMU, INFO, "Evicting CLEAN(CODE) page (Dropping) VPN " + klib::toHex(info.vpn));
         pte.valid = false;
         pte.swapped = false;
         pte.ppn = 0;
@@ -226,7 +227,7 @@ void VirtualMemoryManager::evictPage()
     }
 
     // data, stack
-    LOG(MMU, INFO, "Evicting DATA page (Swapping) VPN " + Utils::toHex(info.vpn));
+    LOG(MMU, INFO, "Evicting DATA page (Swapping) VPN " + klib::toHex(info.vpn));
 
     // DMA the frame to a swap slot
     int slot = K_SWAP->swapOut(paddr);

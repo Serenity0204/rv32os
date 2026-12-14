@@ -1,6 +1,6 @@
 #pragma once
 #include "DebugPortDriver.hpp"
-#include <string>
+#include "String.hpp"
 
 enum class LogLevel
 {
@@ -31,9 +31,9 @@ public:
     }
 
     // Main Log Function
-    void log(LogSource source, LogLevel level, const std::string& message)
+    void log(LogSource source, LogLevel level, const klib::String& message)
     {
-        std::string sourceStr = "";
+        klib::String sourceStr = "";
 
         // Map Source to String
         switch (source)

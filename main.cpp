@@ -3,6 +3,7 @@
 #include "Clint.hpp"
 #include "DebugPort.hpp"
 #include "DiskImage.hpp"
+#include "HostTrapGlue.hpp"
 #include "Machine.hpp"
 #include "Memory.hpp"
 #include "RV32UMOS.hpp"
@@ -261,8 +262,9 @@ int main(int argc, char* argv[])
     buildBoard(std::move(image.getData()));
     if (!writeBootInfo(filenames)) return 1;
 
-    // host stage: the kernel runs on the host and drives the hart directly
-    RV32UMOS::init(&board->cpu, board->memory.data());
+    // host stage: the kernel runs on the host, the trap glue connects it to the hart and the RAM
+    HostTrapGlue::attach(&board->cpu, board->memory.data());
+    RV32UMOS::init();
     if (RV32UMOS::loadBootPrograms()) RV32UMOS::start();
     RV32UMOS::destroy();
     return static_cast<int>(board->sysCon.getExitCode());

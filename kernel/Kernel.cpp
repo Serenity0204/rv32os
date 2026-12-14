@@ -1,86 +1,91 @@
 #include "Kernel.hpp"
 #include "CsrAccess.hpp"
+#include "Format.hpp"
 #include "HAL.hpp"
 #include "KernelAlias.hpp"
 #include "KernelPanic.hpp"
-#include "KernelService.hpp"
 #include "Logger.hpp"
 #include "PhysMem.hpp"
 #include "Stats.hpp"
 #include "SystemConfig.hpp"
-#include "Utils.hpp"
-#include <algorithm>
+#include "Utility.hpp"
 
-void Kernel::initKernelSubsystem(Kernel* kernel, HAL* hal)
+Scheduler* Kernel::scheduler = nullptr;
+ProcessManager* Kernel::procManager = nullptr;
+PhysicalMemoryManager* Kernel::pmm = nullptr;
+SyscallHandler* Kernel::syscalls = nullptr;
+VirtualMemoryManager* Kernel::vmm = nullptr;
+SwapManager* Kernel::swap = nullptr;
+PageReplacementPolicy* Kernel::pageReplacementPolicy = nullptr;
+VFSInterface* Kernel::vfs = nullptr;
+HAL* Kernel::hal = nullptr;
+
+void Kernel::initKernelSubsystem(HAL* hal)
 {
     // init HAL
-    kernel->hal = hal;
-    KernelService::registerService("hal", kernel->hal);
+    Kernel::hal = hal;
 
     // init kernel subsystem
-    kernel->pmm = new PhysicalMemoryManager();
-    kernel->pmm->init();
+    Kernel::pmm = new PhysicalMemoryManager();
+    Kernel::pmm->init();
 
-    kernel->procManager = new ProcessManager();
-    kernel->scheduler = new Scheduler();
-    kernel->syscalls = new SyscallHandler();
-    kernel->vmm = new VirtualMemoryManager();
-
-    KernelService::registerService("pmm", kernel->pmm);
-    KernelService::registerService("procManager", kernel->procManager);
-    KernelService::registerService("scheduler", kernel->scheduler);
-    KernelService::registerService("syscalls", kernel->syscalls);
-    KernelService::registerService("vmm", kernel->vmm);
+    Kernel::procManager = new ProcessManager();
+    Kernel::scheduler = new Scheduler();
+    Kernel::syscalls = new SyscallHandler();
+    Kernel::vmm = new VirtualMemoryManager();
 
     // init filesystem and swap
-    kernel->pageReplacementPolicy = new PageReplacementPolicyImpl();
-    kernel->pageReplacementPolicy->init(kernel->pmm->getTotalFrames());
-    kernel->vfs = new VFSImpl(DISK_HAL);
-    if (!kernel->vfs->mount()) PANIC("No filesystem on the disk!");
-    kernel->swap = new SwapManager(DISK_HAL, NUM_DISK_BLOCKS, NUM_SWAP_BLOCKS);
-
-    KernelService::registerService("prp", kernel->pageReplacementPolicy);
-    KernelService::registerService("vfs", kernel->vfs);
-    KernelService::registerService("swap", kernel->swap);
-
-    // register itself
-    KernelService::registerService("kernel", kernel);
+    Kernel::pageReplacementPolicy = new PageReplacementPolicyImpl();
+    Kernel::pageReplacementPolicy->init(Kernel::pmm->getTotalFrames());
+    Kernel::vfs = new VFSImpl(DISK_HAL);
+    if (!Kernel::vfs->mount()) PANIC("No filesystem on the disk!");
+    Kernel::swap = new SwapManager(DISK_HAL, NUM_DISK_BLOCKS, NUM_SWAP_BLOCKS);
 }
 
-void Kernel::destroyKernelSubsystem(Kernel* kernel)
+void Kernel::destroyKernelSubsystem()
 {
-    delete kernel->swap;
-    delete kernel->vfs;
-    delete kernel->pageReplacementPolicy;
+    delete Kernel::swap;
+    delete Kernel::vfs;
+    delete Kernel::pageReplacementPolicy;
 
-    delete kernel->vmm;
-    delete kernel->syscalls;
-    delete kernel->scheduler;
-    delete kernel->procManager;
-    delete kernel->pmm;
+    delete Kernel::vmm;
+    delete Kernel::syscalls;
+    delete Kernel::scheduler;
+    delete Kernel::procManager;
+    delete Kernel::pmm;
 
-    KernelService::clear();
+    Kernel::swap = nullptr;
+    Kernel::vfs = nullptr;
+    Kernel::pageReplacementPolicy = nullptr;
+    Kernel::vmm = nullptr;
+    Kernel::syscalls = nullptr;
+    Kernel::scheduler = nullptr;
+    Kernel::procManager = nullptr;
+    Kernel::pmm = nullptr;
+    Kernel::hal = nullptr;
 }
 
 void Kernel::handleSyscall(SyscallID id)
 {
+    // arguments and results live in the caller's trap frame
+    TrapFrame& frame = K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
     SyscallContext ctx;
     ctx.id = id;
-    ctx.arg0 = CPU_HAL->readReg(10); // a0
-    ctx.arg1 = CPU_HAL->readReg(11); // a1
-    ctx.arg2 = CPU_HAL->readReg(12); // a2
-    ctx.arg3 = CPU_HAL->readReg(13); // a3
-    ctx.arg4 = CPU_HAL->readReg(14); // a4
-    ctx.arg5 = CPU_HAL->readReg(15); // a5
+    ctx.arg0 = frame.regs[10]; // a0
+    ctx.arg1 = frame.regs[11]; // a1
+    ctx.arg2 = frame.regs[12]; // a2
+    ctx.arg3 = frame.regs[13]; // a3
+    ctx.arg4 = frame.regs[14]; // a4
+    ctx.arg5 = frame.regs[15]; // a5
 
     SyscallResult result = K_SYSCALLS->dispatch(ctx);
 
     if (result.hasReturnValue)
-        CPU_HAL->writeReg(10, result.returnValue);
+        frame.regs[10] = result.returnValue;
 
-    // step over the ecall, the trap return resumes at mepc
+    // step over the ecall, the trap return resumes at the frame's pc
     if (result.advancePC)
-        CsrAccess::write<CSR_MEPC>(CsrAccess::read<CSR_MEPC>() + 4);
+        frame.pc += 4;
 
     if (result.error)
     {
@@ -121,7 +126,7 @@ PTE* Kernel::resolvePage(Thread* current, Addr addr, AccessType access)
     else if (access == AccessType::Execute) allowed = pte.canExecute;
     if (!allowed)
     {
-        LOG(KERNEL, ERROR, "Protection Fault: Thread " + std::to_string(current->getTid()) + " tried to access protected " + Utils::toHex(addr));
+        LOG(KERNEL, ERROR, "Protection Fault: Thread " + klib::toString(current->getTid()) + " tried to access protected " + klib::toHex(addr));
         return nullptr;
     }
 
@@ -157,7 +162,7 @@ void Kernel::handlePageFault(Addr faultAddr, AccessType access)
 void Kernel::handleFatalTrap(Word cause, Word tval)
 {
     Thread* current = K_PROC_MANAGER->getCurrentThread();
-    LOG(KERNEL, ERROR, "Thread " + std::to_string(current->getTid()) + " (PID " + std::to_string(current->getProcess()->getPid()) + ") trapped with cause " + std::to_string(cause) + " at " + Utils::toHex(CsrAccess::read<CSR_MEPC>()) + " (tval " + Utils::toHex(tval) + ")");
+    LOG(KERNEL, ERROR, "Thread " + klib::toString(current->getTid()) + " (PID " + klib::toString(current->getProcess()->getPid()) + ") trapped with cause " + klib::toString(cause) + " at " + klib::toHex(current->getPC()) + " (tval " + klib::toHex(tval) + ")");
     Kernel::killCurrentProcess();
 }
 
@@ -170,14 +175,14 @@ bool Kernel::translateGuest(Thread* thread, Addr addr, AccessType access, Addr& 
     return true;
 }
 
-bool Kernel::copyGuest(Thread* thread, Addr addr, Byte* data, std::size_t n, bool toGuest)
+bool Kernel::copyGuest(Thread* thread, Addr addr, Byte* data, size_t n, bool toGuest)
 {
     // one translation per page, then a straight copy of the part inside it
-    std::size_t done = 0;
+    size_t done = 0;
     while (done < n)
     {
         Addr vaddr = addr + static_cast<Addr>(done);
-        std::size_t chunk = std::min(n - done, static_cast<std::size_t>(KERNEL_PAGE_SIZE - (vaddr & 0xFFF)));
+        size_t chunk = klib::min(n - done, static_cast<size_t>(KERNEL_PAGE_SIZE - (vaddr & 0xFFF)));
         Addr paddr = 0;
         if (!Kernel::translateGuest(thread, vaddr, toGuest ? AccessType::Write : AccessType::Read, paddr)) return false;
 
@@ -217,7 +222,7 @@ bool Kernel::storeThreadWord(Thread* thread, Addr addr, Word value)
     return Kernel::copyGuest(thread, addr, bytes, 4, true);
 }
 
-bool Kernel::copyFromGuest(Addr addr, std::vector<Byte>& out, std::size_t n)
+bool Kernel::copyFromGuest(Addr addr, klib::Vector<Byte>& out, size_t n)
 {
     out.resize(n);
     if (Kernel::copyGuest(K_PROC_MANAGER->getCurrentThread(), addr, out.data(), n, false)) return true;
@@ -225,7 +230,7 @@ bool Kernel::copyFromGuest(Addr addr, std::vector<Byte>& out, std::size_t n)
     return false;
 }
 
-bool Kernel::copyToGuest(Addr addr, const std::vector<Byte>& in)
+bool Kernel::copyToGuest(Addr addr, const klib::Vector<Byte>& in)
 {
     // copyGuest only reads data when copying to the guest
     Byte* data = const_cast<Byte*>(in.data());
@@ -234,26 +239,26 @@ bool Kernel::copyToGuest(Addr addr, const std::vector<Byte>& in)
     return false;
 }
 
-bool Kernel::readGuestString(Addr addr, std::string& out, std::size_t maxLen)
+bool Kernel::readGuestString(Addr addr, klib::String& out, size_t maxLen)
 {
     out.clear();
     Thread* current = K_PROC_MANAGER->getCurrentThread();
     Byte chunkBytes[256];
 
     // the terminator may be at offset maxLen at the latest, scanned in chunks that stay inside a page
-    std::size_t offset = 0;
+    size_t offset = 0;
     while (offset <= maxLen)
     {
         Addr vaddr = addr + static_cast<Addr>(offset);
-        std::size_t chunk = std::min(maxLen + 1 - offset, static_cast<std::size_t>(KERNEL_PAGE_SIZE - (vaddr & 0xFFF)));
-        chunk = std::min(chunk, sizeof(chunkBytes));
+        size_t chunk = klib::min(maxLen + 1 - offset, static_cast<size_t>(KERNEL_PAGE_SIZE - (vaddr & 0xFFF)));
+        chunk = klib::min(chunk, sizeof(chunkBytes));
         if (!Kernel::copyGuest(current, vaddr, chunkBytes, chunk, false))
         {
             Kernel::killCurrentProcess();
             return false;
         }
 
-        for (std::size_t i = 0; i < chunk; ++i)
+        for (size_t i = 0; i < chunk; ++i)
         {
             char c = static_cast<char>(chunkBytes[i]);
             if (c == 0) return true;

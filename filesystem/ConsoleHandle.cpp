@@ -3,7 +3,7 @@
 
 ConsoleHandle::ConsoleHandle(int fd) : hostFD(fd) {}
 
-int ConsoleHandle::read(std::vector<Byte>& buffer, std::size_t size)
+int ConsoleHandle::read(klib::Vector<Byte>& buffer, size_t size)
 {
     if (this->hostFD == FileDescriptor::STDIN)
     {
@@ -14,7 +14,7 @@ int ConsoleHandle::read(std::vector<Byte>& buffer, std::size_t size)
     return -1;
 }
 
-int ConsoleHandle::write(const std::vector<Byte>& buffer, std::size_t size)
+int ConsoleHandle::write(const klib::Vector<Byte>& buffer, size_t size)
 {
     if (this->hostFD == FileDescriptor::STDOUT || this->hostFD == FileDescriptor::STDERR)
     {

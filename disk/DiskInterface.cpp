@@ -1,21 +1,21 @@
 #include "DiskInterface.hpp"
 
-void DiskInterface::readBlock(std::size_t blockIndex, std::vector<Byte>& buffer)
+void DiskInterface::readBlock(size_t blockIndex, klib::Vector<Byte>& buffer)
 {
     this->readBlockImpl(blockIndex, buffer);
 }
 
-void DiskInterface::writeBlock(std::size_t blockIndex, const std::vector<Byte>& buffer)
+void DiskInterface::writeBlock(size_t blockIndex, const klib::Vector<Byte>& buffer)
 {
     this->writeBlockImpl(blockIndex, buffer);
 }
 
-void DiskInterface::readBlockToPhys(std::size_t blockIndex, Addr paddr)
+void DiskInterface::readBlockToPhys(size_t blockIndex, Addr paddr)
 {
     this->readBlockToPhysImpl(blockIndex, paddr);
 }
 
-void DiskInterface::writeBlockFromPhys(std::size_t blockIndex, Addr paddr)
+void DiskInterface::writeBlockFromPhys(size_t blockIndex, Addr paddr)
 {
     this->writeBlockFromPhysImpl(blockIndex, paddr);
 }

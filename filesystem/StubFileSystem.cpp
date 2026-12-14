@@ -1,7 +1,7 @@
 #include "StubFileSystem.hpp"
 #include "Common.hpp"
 #include "DiskFileHandle.hpp"
-#include <cstring>
+#include "Mem.hpp"
 
 StubFileSystem::StubFileSystem(DiskInterface* disk) : disk(disk), superBlock()
 {
@@ -9,9 +9,9 @@ StubFileSystem::StubFileSystem(DiskInterface* disk) : disk(disk), superBlock()
 
 bool StubFileSystem::mountImpl()
 {
-    std::vector<Byte> block(BLOCK_SIZE);
+    klib::Vector<Byte> block(BLOCK_SIZE);
     this->disk->readBlock(DISK_SUPERBLOCK, block);
-    std::memcpy(&this->superBlock, block.data(), sizeof(SuperBlock));
+    klib::memCopy(&this->superBlock, block.data(), sizeof(SuperBlock));
 
     // the regions must be in order and fit on the device
     const SuperBlock& sb = this->superBlock;
@@ -30,7 +30,7 @@ bool StubFileSystem::mountImpl()
         for (uint32_t i = 0; i < DIR_ENTRIES_PER_BLOCK; ++i)
         {
             DirEntry entry;
-            std::memcpy(&entry, block.data() + i * sizeof(DirEntry), sizeof(DirEntry));
+            klib::memCopy(&entry, block.data() + i * sizeof(DirEntry), sizeof(DirEntry));
             if (!entry.used) continue;
 
             uint32_t count = blocksForSize(entry.sizeBytes);
@@ -50,7 +50,7 @@ bool StubFileSystem::mountImpl()
     return true;
 }
 
-FileHandleInterface* StubFileSystem::openImpl(const std::string& filename)
+FileHandleInterface* StubFileSystem::openImpl(const klib::String& filename)
 {
     if (!this->fileTable.count(filename)) return nullptr;
 
@@ -58,7 +58,7 @@ FileHandleInterface* StubFileSystem::openImpl(const std::string& filename)
     return new DiskFileHandle(this->disk, meta.startBlock, meta.sizeBytes);
 }
 
-bool StubFileSystem::createFileImpl(const std::string& filename, std::size_t sizeBytes)
+bool StubFileSystem::createFileImpl(const klib::String& filename, size_t sizeBytes)
 {
     if (this->fileTable.count(filename) > 0) return false;
     // the name is stored NUL terminated, size is a 32 bit field
@@ -78,7 +78,7 @@ bool StubFileSystem::createFileImpl(const std::string& filename, std::size_t siz
     this->markExtent(startBlock, blocksNeeded, true);
 
     // a new file reads as zeros, its blocks may hold a removed file
-    std::vector<Byte> zero(BLOCK_SIZE, 0);
+    klib::Vector<Byte> zero(BLOCK_SIZE, 0);
     for (uint32_t i = 0; i < blocksNeeded; ++i) this->disk->writeBlock(startBlock + i, zero);
 
     // allocate meta data and write it through
@@ -89,8 +89,8 @@ bool StubFileSystem::createFileImpl(const std::string& filename, std::size_t siz
     meta.dirIndex = dirIndex;
 
     DirEntry entry;
-    std::memset(&entry, 0, sizeof(entry));
-    std::memcpy(entry.name, filename.c_str(), filename.size());
+    klib::memSet(&entry, 0, sizeof(entry));
+    klib::memCopy(entry.name, filename.c_str(), filename.size());
     entry.startBlock = startBlock;
     entry.sizeBytes = static_cast<uint32_t>(sizeBytes);
     entry.used = 1;
@@ -101,7 +101,7 @@ bool StubFileSystem::createFileImpl(const std::string& filename, std::size_t siz
     return true;
 }
 
-bool StubFileSystem::removeFileImpl(const std::string& filename)
+bool StubFileSystem::removeFileImpl(const klib::String& filename)
 {
     if (!this->fileTable.count(filename)) return false;
     FileMetadata meta = this->fileTable.at(filename);
@@ -109,7 +109,7 @@ bool StubFileSystem::removeFileImpl(const std::string& filename)
     // free the extent and the directory slot on disk
     this->markExtent(meta.startBlock, blocksForSize(static_cast<uint32_t>(meta.sizeBytes)), false);
     DirEntry entry;
-    std::memset(&entry, 0, sizeof(entry));
+    klib::memSet(&entry, 0, sizeof(entry));
     this->writeDirEntry(meta.dirIndex, entry);
 
     this->dirUsed[meta.dirIndex] = false;
@@ -147,9 +147,9 @@ void StubFileSystem::markExtent(uint32_t startBlock, uint32_t count, bool used)
 void StubFileSystem::writeDirEntry(uint32_t index, const DirEntry& entry)
 {
     // read-modify-write of the directory block holding the entry
-    std::vector<Byte> block(BLOCK_SIZE);
+    klib::Vector<Byte> block(BLOCK_SIZE);
     uint32_t blockIndex = this->superBlock.dirStart + index / DIR_ENTRIES_PER_BLOCK;
     this->disk->readBlock(blockIndex, block);
-    std::memcpy(block.data() + (index % DIR_ENTRIES_PER_BLOCK) * sizeof(DirEntry), &entry, sizeof(DirEntry));
+    klib::memCopy(block.data() + (index % DIR_ENTRIES_PER_BLOCK) * sizeof(DirEntry), &entry, sizeof(DirEntry));
     this->disk->writeBlock(blockIndex, block);
 }

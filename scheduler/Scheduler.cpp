@@ -1,6 +1,6 @@
 #include "Scheduler.hpp"
 #include "CsrAccess.hpp"
-#include "HAL.hpp"
+#include "Format.hpp"
 #include "KernelAlias.hpp"
 #include "Logger.hpp"
 #include "Stats.hpp"
@@ -15,9 +15,9 @@ void Scheduler::preempt()
 
     int prevIndex = K_PROC_MANAGER->currentThreadIndex;
     int nextIndex = prevIndex;
-    std::size_t attempts = 0;
+    size_t attempts = 0;
     bool found = false;
-    std::size_t count = K_PROC_MANAGER->activeThreads.size();
+    size_t count = K_PROC_MANAGER->activeThreads.size();
 
     do
     {
@@ -55,7 +55,7 @@ void Scheduler::preempt()
     {
         Thread* nextThread = K_PROC_MANAGER->activeThreads[nextIndex];
         Process* proc = nextThread->getProcess();
-        LOG(SCHEDULER, INFO, "Switching to Thread " + std::to_string(nextThread->getTid()) + " (PID " + std::to_string(proc->getPid()) + ")");
+        LOG(SCHEDULER, INFO, "Switching to Thread " + klib::toString(nextThread->getTid()) + " (PID " + klib::toString(proc->getPid()) + ")");
         this->contextSwitch(nextIndex);
     }
 
@@ -63,7 +63,7 @@ void Scheduler::preempt()
     K_PROC_MANAGER->reapTerminatedThreads();
 }
 
-void Scheduler::contextSwitch(std::size_t nextIndex)
+void Scheduler::contextSwitch(size_t nextIndex)
 {
     STATS.incContextSwitches();
 
@@ -71,17 +71,9 @@ void Scheduler::contextSwitch(std::size_t nextIndex)
     Thread* prevThread = (prevIndex != -1) ? K_PROC_MANAGER->activeThreads[prevIndex] : nullptr;
     Thread* nextThread = K_PROC_MANAGER->activeThreads[nextIndex];
 
-    // Swap RISC-V context
-    if (prevThread != nullptr && prevThread->getState() != ThreadState::TERMINATED)
-    {
-        prevThread->getRegs() = CPU_HAL->getRegs();
-        prevThread->setPC(CPU_HAL->getPC());
-
-        if (prevThread->getState() == ThreadState::RUNNING) prevThread->setState(ThreadState::READY);
-    }
-
-    CPU_HAL->getRegs() = nextThread->getRegs();
-    CPU_HAL->setPC(nextThread->getPC());
+    // Swap RISC-V context: the trap entry saved the registers and pc of the previous thread in its
+    // trap frame, the trap return restores the trap frame of whichever thread is current then
+    if (prevThread != nullptr && prevThread->getState() == ThreadState::RUNNING) prevThread->setState(ThreadState::READY);
     nextThread->setState(ThreadState::RUNNING);
 
     // switch address space on process change (or first boot): the TLB is tagged with masid = pid

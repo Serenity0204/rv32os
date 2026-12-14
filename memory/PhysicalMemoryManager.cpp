@@ -7,7 +7,7 @@ void PhysicalMemoryManager::init()
     for (Addr frame = FRAME_POOL_BASE; frame < FRAME_POOL_BASE + FRAME_POOL_SIZE; frame += KERNEL_PAGE_SIZE)
         this->freeFrames.push_back(frame);
 
-    std::size_t totalFrames = FRAME_POOL_SIZE / KERNEL_PAGE_SIZE;
+    size_t totalFrames = FRAME_POOL_SIZE / KERNEL_PAGE_SIZE;
     this->frameTable.resize(totalFrames);
 }
 
@@ -31,13 +31,13 @@ FrameAllocInfo PhysicalMemoryManager::allocateFrame()
 
 void PhysicalMemoryManager::freeFrame(Addr frame)
 {
-    std::size_t index = this->getFrameIndex(frame);
+    size_t index = this->getFrameIndex(frame);
     if (frame < FRAME_POOL_BASE || index >= this->frameTable.size()) PANIC("PPN Out of Bound!");
     this->freeFrames.push_back(frame);
     this->frameTable[index].clear();
 }
 
-void PhysicalMemoryManager::registerFrameOwner(std::size_t index, Addr vpn, int ownerPid)
+void PhysicalMemoryManager::registerFrameOwner(size_t index, Addr vpn, int ownerPid)
 {
     if (index >= this->frameTable.size()) PANIC("PPN Out of Bound!");
     this->frameTable[index].allocated = true;

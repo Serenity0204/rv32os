@@ -1,6 +1,6 @@
 #pragma once
 #include "FileHandleInterface.hpp"
-#include <string>
+#include "String.hpp"
 
 class VFSInterface
 {
@@ -9,12 +9,12 @@ public:
 
     // read the filesystem from the disk, false when there is none
     bool mount();
-    FileHandleInterface* open(const std::string& filename);
-    bool createFile(const std::string& filename, std::size_t sizeBytes);
-    bool removeFile(const std::string& filename);
+    FileHandleInterface* open(const klib::String& filename);
+    bool createFile(const klib::String& filename, size_t sizeBytes);
+    bool removeFile(const klib::String& filename);
 
     virtual bool mountImpl() = 0;
-    virtual FileHandleInterface* openImpl(const std::string& filename) = 0;
-    virtual bool createFileImpl(const std::string& filename, std::size_t sizeBytes) = 0;
-    virtual bool removeFileImpl(const std::string& filename) = 0;
+    virtual FileHandleInterface* openImpl(const klib::String& filename) = 0;
+    virtual bool createFileImpl(const klib::String& filename, size_t sizeBytes) = 0;
+    virtual bool removeFileImpl(const klib::String& filename) = 0;
 };

@@ -1,7 +1,7 @@
 #include "Process.hpp"
 #include "KernelAlias.hpp"
 
-Process::Process(int id, std::string name)
+Process::Process(int id, klib::String name)
 {
     this->pcb = new PCB(id, name);
 }
@@ -24,7 +24,7 @@ Thread* Process::createThread(Addr entryPC, Word arg)
     {
         if (entryPC >= seg.vaddr && entryPC < (seg.vaddr + seg.memSize))
         {
-            if (seg.flags & PF_X)
+            if (seg.flags & ELF_PF_X)
             {
                 isExecutable = true;
                 break;
@@ -37,9 +37,9 @@ Thread* Process::createThread(Addr entryPC, Word arg)
     if (slot == -1) return nullptr;
 
     Thread* thread = new Thread(slot, this, entryPC, Process::getSlotStackTop(slot));
-    thread->getRegs().write(10, arg);
+    thread->getTrapFrame().regs[10] = arg; // a0
 
-    if (static_cast<std::size_t>(slot) == this->pcb->threads.size())
+    if (static_cast<size_t>(slot) == this->pcb->threads.size())
     {
         this->pcb->threads.push_back(thread);
         return thread;
@@ -55,20 +55,20 @@ Thread* Process::createThread(Addr entryPC, Word arg)
 
 int Process::findFreeThreadSlot()
 {
-    std::vector<Thread*>& threads = this->pcb->threads;
+    klib::Vector<Thread*>& threads = this->pcb->threads;
 
     // prefer a slot whose thread is terminated and already joined
-    for (std::size_t i = 0; i < threads.size(); ++i)
+    for (size_t i = 0; i < threads.size(); ++i)
     {
         if (threads[i]->getState() == ThreadState::TERMINATED && threads[i]->getHasBeenJoined())
             return static_cast<int>(i);
     }
 
     // then a brand new slot
-    if (threads.size() < static_cast<std::size_t>(MAX_THREADS)) return static_cast<int>(threads.size());
+    if (threads.size() < static_cast<size_t>(MAX_THREADS)) return static_cast<int>(threads.size());
 
     // then any terminated thread that nobody joined
-    for (std::size_t i = 0; i < threads.size(); ++i)
+    for (size_t i = 0; i < threads.size(); ++i)
     {
         if (threads[i]->getState() == ThreadState::TERMINATED) return static_cast<int>(i);
     }
@@ -93,7 +93,7 @@ int Process::createMutex()
 
 Mutex* Process::getMutex(int id)
 {
-    if (id < 0 || static_cast<std::size_t>(id) >= this->pcb->mutexList.size()) return nullptr;
+    if (id < 0 || static_cast<size_t>(id) >= this->pcb->mutexList.size()) return nullptr;
     return this->pcb->mutexList[id];
 }
 
@@ -109,7 +109,7 @@ int Process::addFileHandle(FileHandleInterface* handle)
 
     // find the first ever fd slot
     int fd = -1;
-    for (std::size_t i = 0; i < this->pcb->fdTable.size(); ++i)
+    for (size_t i = 0; i < this->pcb->fdTable.size(); ++i)
     {
         if (this->pcb->fdTable[i] == nullptr)
         {
@@ -175,7 +175,7 @@ void Process::wipeMemory()
     this->pcb->pageTable->clear();
 }
 
-void Process::recycle(std::string newName, FileHandleInterface* executable)
+void Process::recycle(klib::String newName, FileHandleInterface* executable)
 {
     // give back physical mem
     this->wipeMemory();

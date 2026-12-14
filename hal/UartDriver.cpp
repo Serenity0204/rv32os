@@ -16,9 +16,9 @@ int UartDriver::getChar()
     return Mmio::read8(this->base + UART_RBR);
 }
 
-std::size_t UartDriver::read(Byte* buffer, std::size_t size)
+size_t UartDriver::read(Byte* buffer, size_t size)
 {
-    std::size_t count = 0;
+    size_t count = 0;
     while (count < size)
     {
         int c = this->getChar();
@@ -30,9 +30,9 @@ std::size_t UartDriver::read(Byte* buffer, std::size_t size)
     return count;
 }
 
-std::size_t UartDriver::write(const Byte* buffer, std::size_t size)
+size_t UartDriver::write(const Byte* buffer, size_t size)
 {
-    for (std::size_t i = 0; i < size; ++i) this->putChar(static_cast<char>(buffer[i]));
+    for (size_t i = 0; i < size; ++i) this->putChar(static_cast<char>(buffer[i]));
     return size;
 }
 

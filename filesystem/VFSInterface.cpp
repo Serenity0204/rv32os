@@ -4,15 +4,15 @@ bool VFSInterface::mount()
 {
     return this->mountImpl();
 }
-FileHandleInterface* VFSInterface::open(const std::string& filename)
+FileHandleInterface* VFSInterface::open(const klib::String& filename)
 {
     return this->openImpl(filename);
 }
-bool VFSInterface::createFile(const std::string& filename, std::size_t sizeBytes)
+bool VFSInterface::createFile(const klib::String& filename, size_t sizeBytes)
 {
     return this->createFileImpl(filename, sizeBytes);
 }
-bool VFSInterface::removeFile(const std::string& filename)
+bool VFSInterface::removeFile(const klib::String& filename)
 {
     return this->removeFileImpl(filename);
 }

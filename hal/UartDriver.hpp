@@ -15,8 +15,8 @@ public:
     int getChar();
 
     // up to size bytes, stops after a newline; 0 at end of input
-    std::size_t read(Byte* buffer, std::size_t size);
-    std::size_t write(const Byte* buffer, std::size_t size);
+    size_t read(Byte* buffer, size_t size);
+    size_t write(const Byte* buffer, size_t size);
 
     DeviceType getType() const override;
 

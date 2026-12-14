@@ -1,8 +1,6 @@
 #pragma once
 #include "Common.hpp"
 #include <cstdint>
-#include <cstdlib>
-#include <sstream>
 
 namespace Utils
 {
@@ -17,12 +15,5 @@ namespace Utils
         int len = end - start + 1;
         uint32_t mask = (1ULL << len) - 1;
         return (value >> start) & mask;
-    }
-
-    inline std::string toHex(uint32_t val)
-    {
-        std::stringstream ss;
-        ss << "0x" << std::hex << val;
-        return ss.str();
     }
 };
