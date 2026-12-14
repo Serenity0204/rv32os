@@ -5,7 +5,7 @@
 
 // the kernel's boot path: kmain (boot.S) -> init -> loadBootPrograms -> start, which enters U-mode for good.
 // from then on the kernel only runs in Kernel::handleTrap
-class RV32UMOS
+class RV32OS
 {
 private:
     static BootInfo bootInfo;
@@ -13,7 +13,7 @@ private:
     static void readBootInfo(Addr bootInfoAddr);
 
 public:
-    RV32UMOS() = delete;
+    RV32OS() = delete;
 
     // drivers, BootInfo (copied before any frame is handed out), kernel subsystems and the mounted filesystem
     static void init(Addr bootInfoAddr);

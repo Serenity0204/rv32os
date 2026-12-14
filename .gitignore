@@ -1,5 +1,5 @@
 build/
-rv32umos
+rv32os
 .vscode/
 
 programs/*.bin

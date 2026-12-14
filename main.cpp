@@ -289,8 +289,8 @@ int main(int argc, char* argv[])
 {
     if (argc < 2)
     {
-        std::cout << "Usage: ./rv32umos <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist>\n";
-        std::cout << "       ./rv32umos -raw <bare-metal elf>\n";
+        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist>\n";
+        std::cout << "       ./rv32os -raw <bare-metal elf>\n";
         return 1;
     }
 

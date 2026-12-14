@@ -6,7 +6,7 @@
 # Usage: bash scripts/compile_kernel.sh [output.elf]   (default: build/kernel.elf)
 #        bash scripts/compile_kernel.sh --check        (compile only, into a temp dir, nothing is linked)
 #
-# Kernel sources: RV32UMOS.cpp and the dirs below, plus klib/. The include path has no rv32vm/,
+# Kernel sources: RV32OS.cpp and the dirs below, plus klib/. The include path has no rv32vm/,
 # so a kernel file that reaches for a simulator header fails here.
 
 cd "$(dirname "$0")/.." || exit 1
@@ -43,7 +43,7 @@ LIBGCC_FILE="$($CC -march=rv32im -mabi=ilp32 -print-libgcc-file-name)"
 INCLUDES=""
 for dir in $KERNEL_DIRS; do INCLUDES="$INCLUDES -I$dir"; done
 
-SOURCES="RV32UMOS.cpp"
+SOURCES="RV32OS.cpp"
 for dir in $KERNEL_DIRS; do
     for src in "$dir"/*.cpp "$dir"/*.S; do
         [ -f "$src" ] || continue
@@ -51,7 +51,7 @@ for dir in $KERNEL_DIRS; do
     done
 done
 
-OUT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rv32umos_kernel.XXXXXX")
+OUT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rv32os_kernel.XXXXXX")
 trap 'rm -rf "$OUT_DIR"' EXIT
 
 # compile_one <src>: object and log in OUT_DIR; warnings count as failures, the guest kernel must build clean

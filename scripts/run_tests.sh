@@ -1,13 +1,13 @@
 #!/bin/bash
 
-# Regression tests: runs every programs/testN.elf on ./rv32umos and checks the output.
+# Regression tests: runs every programs/testN.elf on ./rv32os and checks the output.
 # Builds nothing, run `bash build.sh` first.
 # Usage: bash scripts/run_tests.sh [testN ...]   (default: all tests)
 
 cd "$(dirname "$0")/.." || exit 1
 
-BIN=./rv32umos
-OUT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rv32umos_tests.XXXXXX")
+BIN=./rv32os
+OUT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rv32os_tests.XXXXXX")
 
 if [ ! -x "$BIN" ]; then
     echo "Error: $BIN not found, run bash build.sh first"

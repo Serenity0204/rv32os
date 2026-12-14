@@ -5,7 +5,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR})
-project(rv32umos CXX)
+project(rv32os CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,9 +28,9 @@ file(GLOB_RECURSE SOURCES
     "tools/DiskImage.cpp"
 )
 
-add_executable(rv32umos ${SOURCES})
+add_executable(rv32os ${SOURCES})
 # the disk image mkdisk packs and the kernel compile_kernel.sh links below
-target_compile_definitions(rv32umos PRIVATE DISK_IMAGE_PATH="${CMAKE_BINARY_DIR}/disk.img" KERNEL_IMAGE_PATH="${CMAKE_BINARY_DIR}/kernel.elf")
+target_compile_definitions(rv32os PRIVATE DISK_IMAGE_PATH="${CMAKE_BINARY_DIR}/disk.img" KERNEL_IMAGE_PATH="${CMAKE_BINARY_DIR}/kernel.elf")
 
 # host tool: packs the program ELFs into the disk image, stays in the build dir
 add_executable(mkdisk tools/mkdisk.cpp tools/DiskImage.cpp)
@@ -74,7 +74,7 @@ add_custom_target(programs ALL DEPENDS ${PROGRAM_BINS} ${DISK_IMAGE})
 # the guest kernel: freestanding RV32, relinked when any kernel or klib file changes
 set(KERNEL_IMAGE "${CMAKE_BINARY_DIR}/kernel.elf")
 file(GLOB_RECURSE KERNEL_FILES
-    "RV32UMOS.cpp" "RV32UMOS.hpp"
+    "RV32OS.cpp" "RV32OS.hpp"
     "common/*.hpp" "disk/*" "filesystem/*" "hal/*" "kernel/*" "klib/*"
     "memory/*" "process/*" "scheduler/*" "sync/*" "syscall/*" "thread/*"
 )

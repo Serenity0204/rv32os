@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Bare-metal ISA tests: assembles every tests/isa/*.S, runs it with ./rv32umos -raw
+# Bare-metal ISA tests: assembles every tests/isa/*.S, runs it with ./rv32os -raw
 # (M-mode at the ELF entry, no kernel) and checks the SysCon exit code: 0 = pass,
 # anything else is the code of the failing CHECK.
 # Builds only the tests, run `bash build.sh` first.
@@ -9,7 +9,7 @@
 
 cd "$(dirname "$0")/.." || exit 1
 
-BIN=./rv32umos
+BIN=./rv32os
 OUT_DIR=build/isa
 # RISCV_PREFIX selects the cross toolchain (default riscv64-unknown-elf-)
 RISCV_PREFIX="${RISCV_PREFIX:-riscv64-unknown-elf-}"

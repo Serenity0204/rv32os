@@ -1,4 +1,4 @@
-# rv32umos
+# rv32os
 > A small RV32 operating system kernel and the RISC-V machine it boots on, both in this repository. The kernel is freestanding C++ cross-compiled for RV32IM; the machine is a host C++ emulator. Unmodified RV32 user ELFs run on top.
 
 Features:
@@ -28,7 +28,7 @@ flowchart TB
         SCHED --> HAL
     end
 
-    subgraph MACHINE["Machine · host · ./rv32umos"]
+    subgraph MACHINE["Machine · host · ./rv32os"]
         CPU["CPU<br/>RV32IM + Zicsr"] --> MMU["Sv32 MMU + TLB"]
         MMU --> BUS["Bus"]
         CPU --> BUS
@@ -59,13 +59,13 @@ CSRs: the usual M-mode set plus `satp` (0x180). Non-standard on purpose: there i
 
 ## Source layout
 ```
-rv32umos/
+rv32os/
 ├── main.cpp            machine front end: CLI, disk image, BootInfo, run loop     (host)
 ├── rv32vm/             CPU (Machine, Decoder, Executor), Bus, RAM, TLB             (host)
 │   └── devices/        CLINT, UART, BlockDevice, DebugPort, RTC, SysCon            (host)
 ├── tools/              mkdisk + DiskImage: pack programs/*.elf into disk.img       (host)
 ├── common/             shared constants, CSR numbers, BootInfo, Logger, Stats      (both)
-├── RV32UMOS.cpp        kernel boot path: init → load programs → start              (kernel)
+├── RV32OS.cpp          kernel boot path: init → load programs → start              (kernel)
 ├── kernel/             Kernel::handleTrap, guest memory access, panic              (kernel)
 │   └── arch/           boot.S, trap.S, kernel.ld, KernelHeap, C++ runtime          (kernel)
 ├── hal/                MMIO / CSRAccess / PhysMem + device drivers                 (kernel)
@@ -151,11 +151,11 @@ The kernel keeps its own `PageTable` (HashMap) for swap slots, permissions and l
 
 ## Build and Run
 ```bash
-bash build.sh [Release|Debug]   # ./rv32umos, build/kernel.elf, build/disk.img, programs/*.elf
+bash build.sh [Release|Debug]   # ./rv32os, build/kernel.elf, build/disk.img, programs/*.elf
 bash clean.sh
 
-./rv32umos programs/<a.elf> [programs/<b.elf> ...] [-logs] [-persist]
-./rv32umos -raw test.elf        # bare-metal ELF in M-mode, no kernel
+./rv32os programs/<a.elf> [programs/<b.elf> ...] [-logs] [-persist]
+./rv32os -raw test.elf        # bare-metal ELF in M-mode, no kernel
 ```
 * `-logs`: print the kernel log · `-persist`: write the disk back to `build/disk.img`
 * Stdin is the console; end of input makes `read` return 0.
@@ -169,13 +169,13 @@ bash scripts/compile_kernel.sh --check   # kernel compiles freestanding, no warn
 ```
 
 ## Example Output
-`./rv32umos programs/test3.elf -logs`
+`./rv32os programs/test3.elf -logs`
 ```
 Logs:=======================================
 [LOADER   ] Segment: 0x0 Size: 27304 Flags: 5
 [LOADER   ] Segment: 0x7000 Size: 4112 Flags: 6
 [LOADER   ] Created Process 0: programs/test3.elf
-[KERNEL   ] rv32umos Booting...
+[KERNEL   ] rv32os Booting...
 [KERNEL   ] Simulation started...
 [SCHEDULER] Switching to Thread 0 (PID 0)
 [MMU      ] Segment Page Loaded: 0x0

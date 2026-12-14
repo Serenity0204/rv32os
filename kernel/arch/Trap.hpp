@@ -18,6 +18,6 @@ extern "C"
     // trap taken in M-mode: a kernel bug
     [[noreturn]] void kernelTrapHandler();
 
-    // boot.S calls it once static constructors ran (RV32UMOS.cpp)
+    // boot.S calls it once static constructors ran (RV32OS.cpp)
     [[noreturn]] void kmain(Word hartid, Addr bootInfo);
 }
