@@ -21,6 +21,9 @@ public:
         if (!this->timerPending && instret + this->idleTime >= this->mtimecmp) this->updateTimer();
     }
 
+    // a deadline that can fire
+    inline bool isArmed() const { return this->mtimecmp != UINT64_MAX; }
+
     // wfi with the timer enabled: the idle hart jumps ahead to mtimecmp
     void idleUntilDeadline(uint64_t instret);
 

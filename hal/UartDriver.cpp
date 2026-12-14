@@ -16,6 +16,16 @@ int UartDriver::getChar()
     return Mmio::read8(this->base + UART_RBR);
 }
 
+bool UartDriver::readReady()
+{
+    return (Mmio::read8(this->base + UART_LSR) & (UART_LSR_DR | UART_LSR_EOF)) != 0;
+}
+
+void UartDriver::setRxInterrupt(bool enabled)
+{
+    Mmio::write8(this->base + UART_IER, enabled ? UART_IER_ERBFI : 0);
+}
+
 size_t UartDriver::read(Byte* buffer, size_t size)
 {
     size_t count = 0;

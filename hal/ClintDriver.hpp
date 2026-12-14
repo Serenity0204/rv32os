@@ -13,6 +13,8 @@ public:
     void setTimeCmp(uint64_t value);
     // timer interrupt delta ticks from now (also clears a pending one)
     void armTimer(uint64_t delta);
+    // no deadline, MTIP clears
+    void disarmTimer();
 
     DeviceType getType() const override;
 

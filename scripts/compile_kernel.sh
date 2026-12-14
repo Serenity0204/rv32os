@@ -19,10 +19,12 @@ elif [ -n "$1" ]; then
     OUTPUT="$1"
 fi
 
-CXX=riscv64-unknown-elf-g++
-CC=riscv64-unknown-elf-gcc
-LD=riscv64-unknown-elf-ld
-NM=riscv64-unknown-elf-nm
+# RISCV_PREFIX selects the cross toolchain (default riscv64-unknown-elf-)
+RISCV_PREFIX="${RISCV_PREFIX:-riscv64-unknown-elf-}"
+CXX="${RISCV_PREFIX}g++"
+CC="${RISCV_PREFIX}gcc"
+LD="${RISCV_PREFIX}ld"
+NM="${RISCV_PREFIX}nm"
 if ! command -v $CXX > /dev/null; then
     echo "Error: $CXX not found"
     exit 1

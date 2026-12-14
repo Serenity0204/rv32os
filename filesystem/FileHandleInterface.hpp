@@ -25,4 +25,7 @@ public:
     // Default: not seekable (e.g. console).
     virtual int seekTo(int, int) { return -1; }
     virtual int tell() { return -1; }
+
+    // read would have to wait for input (only the console can)
+    virtual bool wouldBlock() { return false; }
 };

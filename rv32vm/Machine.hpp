@@ -7,6 +7,7 @@
 #include "Tlb.hpp"
 
 class Clint;
+class Uart;
 class Executor;
 
 // exception or interrupt raised by the last step, value goes to mtval
@@ -50,6 +51,8 @@ public:
 
     // the CLINT derives mtime from instret and is told when an instruction retires
     inline void attachClint(Clint* timer) { this->clint = timer; }
+    // the UART is the only external interrupt source; wfi may wait on host stdin for it
+    inline void attachUart(Uart* serial) { this->uart = serial; }
     inline uint64_t getInstret() const { return this->instret; }
     // instructions retired in M-mode (the kernel), the rest of instret ran in U-mode
     inline uint64_t getMachineInstret() const { return this->machineInstret; }
@@ -72,6 +75,7 @@ private:
     PrivilegeMode mode;
     Trap trap;
     Clint* clint = nullptr;
+    Uart* uart = nullptr;
 
     // CSRs
     Word mstatus;
@@ -103,7 +107,7 @@ private:
     void enterTrap();
     bool checkInterrupts();
     Addr doMret();
-    // wfi: with nothing pending the hart idles until the timer fires (when it is enabled)
+    // wfi: with nothing pending the hart waits for the timer (time skips ahead) or for host stdin (UART)
     void waitForInterrupt();
 
     // return false (and raise a misaligned trap) when the target is not 4 byte aligned

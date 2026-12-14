@@ -20,6 +20,9 @@
 
 // raw mode stops a machine that never powers off
 static const uint64_t RAW_MAX_INSTRUCTIONS = 50000000;
+// host stdin is polled every 64K instructions while a guest waits for input: one poll() syscall per interval
+// costs well under 1% even then, and the latency stays below a millisecond at simulator speed (the quantum is 5000)
+static const uint64_t UART_POLL_INTERVAL = 65536;
 
 // packed by mkdisk at build time (path set by CMake)
 #ifndef DISK_IMAGE_PATH
@@ -38,7 +41,7 @@ struct Board
     SysCon sysCon;
     Machine cpu;
     Clint clint{&cpu};
-    Uart uart;
+    Uart uart{&cpu};
     DebugPort debugPort;
     Rtc rtc;
     std::unique_ptr<BlockDevice> disk;
@@ -56,6 +59,7 @@ static void buildBoard(std::vector<Byte> diskImage)
     board = new Board();
     board->disk.reset(new BlockDevice(&board->cpu.getBus(), std::move(diskImage)));
     board->cpu.attachClint(&board->clint);
+    board->cpu.attachUart(&board->uart);
 
     // physical address map
     Bus& bus = board->cpu.getBus();
@@ -193,6 +197,18 @@ static Addr loadRawElf(const std::string& filename, Bus& bus)
     return ehdr.e_entry;
 }
 
+// steps the machine until it powers off or maxSteps instructions ran, polling host stdin now and then
+static void runMachine(uint64_t maxSteps)
+{
+    Machine& cpu = board->cpu;
+    SysCon& sysCon = board->sysCon;
+    for (uint64_t steps = 1; steps <= maxSteps && !sysCon.isPoweredOff(); ++steps)
+    {
+        cpu.step();
+        if ((steps & (UART_POLL_INTERVAL - 1)) == 0) board->uart.pollInput();
+    }
+}
+
 // bare-metal run: no kernel, M-mode at the ELF entry, traps go to mtvec, the exit code comes from SysCon
 static int runRaw(const std::string& filename)
 {
@@ -209,7 +225,7 @@ static int runRaw(const std::string& filename)
     }
     cpu.setPC(entry);
 
-    for (uint64_t i = 0; i < RAW_MAX_INSTRUCTIONS && !sysCon.isPoweredOff(); ++i) cpu.step();
+    runMachine(RAW_MAX_INSTRUCTIONS);
 
     if (!sysCon.isPoweredOff())
     {
@@ -263,7 +279,7 @@ static int runKernel()
     cpu.writeReg(11, BOOTINFO_ADDR);
     kernelBooted = true;
 
-    while (!sysCon.isPoweredOff()) cpu.step();
+    runMachine(UINT64_MAX);
     return static_cast<int>(sysCon.getExitCode());
 }
 

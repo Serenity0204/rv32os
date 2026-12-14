@@ -175,7 +175,7 @@ SyscallResult SyscallHandler::handleThreadExit(const SyscallContext& ctx)
         if (!ok) PANIC("KERNEL PANIC: Failed to terminate process " + klib::toString(proc->getPid()));
     }
 
-    // Signal to schedule
+    // the trap return path switches away
     result.advancePC = false;
     result.hasReturnValue = false;
     return result;
@@ -282,6 +282,16 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
     if (handle == nullptr)
     {
         result.returnValue = -1;
+        return result;
+    }
+
+    // nothing buffered on the console yet: the thread sleeps until the UART interrupt, then this ecall runs again
+    if (count > 0 && handle->wouldBlock())
+    {
+        LOG(SYSCALL, DEBUG, "Read: PID " + klib::toString(current->getPid()) + " waits for console input");
+        Kernel::waitForConsole(K_PROC_MANAGER->getCurrentThread());
+        result.advancePC = false;
+        result.hasReturnValue = false;
         return result;
     }
 

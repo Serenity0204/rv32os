@@ -45,13 +45,16 @@ const Addr CLINT_MTIMECMPH = 0x4004;
 const Addr CLINT_MTIME = 0xBFF8;
 const Addr CLINT_MTIMEH = 0xBFFC;
 
-// UART (16550 subset): THR on write / RBR on read at 0, LSR at 5
+// UART (16550 subset): THR on write / RBR on read at 0, IER at 1, LSR at 5. no PLIC: the UART drives mip.MEIP directly
 const Addr UART_BASE = 0x10000000;
 const Addr UART_SIZE = 0x100;
 const Addr UART_THR = 0x0;
 const Addr UART_RBR = 0x0;
+const Addr UART_IER = 0x1;
 const Addr UART_LSR = 0x5;
+const Word UART_IER_ERBFI = 1u << 0; // RX data (or end of input) raises MEIP
 const Word UART_LSR_DR = 1u << 0;
+const Word UART_LSR_EOF = 1u << 7; // custom: host stdin ended and the RX FIFO is empty (16550 bit 7 = RX FIFO error, never reported here)
 const Word UART_LSR_THRE = 1u << 5;
 const Word UART_LSR_TEMT = 1u << 6;
 

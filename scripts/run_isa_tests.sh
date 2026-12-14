@@ -4,13 +4,16 @@
 # (M-mode at the ELF entry, no kernel) and checks the SysCon exit code: 0 = pass,
 # anything else is the code of the failing CHECK.
 # Builds only the tests, run `bash build.sh` first.
+# tests/isa/<name>.in, when present, is the test's stdin (UART input), otherwise /dev/null
 # Usage: bash scripts/run_isa_tests.sh [name ...]   (default: all tests)
 
 cd "$(dirname "$0")/.." || exit 1
 
 BIN=./rv32umos
 OUT_DIR=build/isa
-CC=riscv64-unknown-elf-gcc
+# RISCV_PREFIX selects the cross toolchain (default riscv64-unknown-elf-)
+RISCV_PREFIX="${RISCV_PREFIX:-riscv64-unknown-elf-}"
+CC="${RISCV_PREFIX}gcc"
 # gcc 10 still has the CSR instructions in rv32im (no separate zicsr)
 CFLAGS="-march=rv32im -mabi=ilp32 -nostdlib -nostartfiles -mno-relax -Itests/isa -T tests/isa/link.ld"
 
@@ -37,7 +40,9 @@ for src in tests/isa/*.S; do
         continue
     fi
 
-    timeout 10 $BIN -raw "$elf"
+    input="tests/isa/$name.in"
+    [ -f "$input" ] || input=/dev/null
+    timeout 10 $BIN -raw "$elf" < "$input"
     status=$?
     if [ $status -eq 0 ]; then
         echo "PASS $name"

@@ -70,6 +70,10 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
     case CAUSE_MACHINE_TIMER_INT:
         // end of the quantum, the trap frame's pc is the next instruction to run
         break;
+    case CAUSE_MACHINE_EXTERNAL_INT:
+        // the UART: the trap frame's pc is the next instruction to run, like the timer
+        Kernel::handleExternalInterrupt();
+        break;
     case CAUSE_ECALL_FROM_U:
         // Syscall handler advances the trap frame's pc as needed.
         Kernel::handleSyscall(static_cast<SyscallID>(self->getTrapFrame().regs[17])); // a7
@@ -113,23 +117,44 @@ TrapFrame* Kernel::enterUser(bool newQuantum)
     return frame;
 }
 
+bool Kernel::currentRunning()
+{
+    return K_PROC_MANAGER->currentThreadIndex != -1 && K_PROC_MANAGER->getCurrentThread()->getState() == ThreadState::RUNNING;
+}
+
+void Kernel::idle()
+{
+    LOG(KERNEL, INFO, "Idle: waiting for console input.");
+    // nothing to preempt; an armed timer would end every wfi at once
+    CLINT_HAL->disarmTimer();
+    UART_HAL->setRxInterrupt(true);
+    // mstatus.MIE stays 0: wfi wakes on mip & mie anyway and the interrupt is handled here. it is never taken
+    // as a trap (mscratch is 0 while the kernel runs, trap.S would treat it as a kernel fault and panic)
+    while (!(CsrAccess::read<CSR_MIP>() & MIP_MEIP)) asm volatile("wfi" ::: "memory");
+    Kernel::handleExternalInterrupt();
+    // the thread that runs next gets a full quantum
+    Kernel::handleTimerInterrupt();
+}
+
 TrapFrame* Kernel::resumeFrame()
 {
-    if (K_SCHEDULER->checkAllTerminated()) return nullptr;
-
-    if (K_PROC_MANAGER->currentThreadIndex == -1 ||
-        K_PROC_MANAGER->getCurrentThread()->getState() != ThreadState::RUNNING)
+    while (true)
     {
+        if (K_SCHEDULER->checkAllTerminated()) return nullptr;
+        if (Kernel::currentRunning()) return &K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
+
         K_SCHEDULER->preempt();
         if (K_SCHEDULER->checkAllTerminated()) return nullptr;
-        if (K_PROC_MANAGER->currentThreadIndex == -1 ||
-            K_PROC_MANAGER->getCurrentThread()->getState() != ThreadState::RUNNING)
+        if (Kernel::currentRunning()) return &K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
+
+        // nothing can run: only console input can still wake a thread, anything else is a deadlock
+        if (!K_PROC_MANAGER->hasConsoleWaiters())
         {
             LOG(SCHEDULER, ERROR, "Stall: current thread not runnable and no READY thread.");
             return nullptr;
         }
+        Kernel::idle();
     }
-    return &K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
 }
 
 void Kernel::shutdown()
@@ -181,6 +206,22 @@ void Kernel::handleTimerInterrupt()
     CLINT_HAL->armTimer(SCHED_QUANTUM_INSTRUCTIONS);
 }
 
+void Kernel::waitForConsole(Thread* thread)
+{
+    thread->setWaitingForConsole(true);
+    thread->setState(ThreadState::BLOCKED);
+    // input that arrived meanwhile raises the interrupt right away, no wake-up is lost
+    UART_HAL->setRxInterrupt(true);
+}
+
+void Kernel::handleExternalInterrupt()
+{
+    // the UART is the only source and its line stays high until the input is read: mask it, the woken
+    // readers re-run their read and block (re-enabling it) if another reader took the input first
+    UART_HAL->setRxInterrupt(false);
+    K_PROC_MANAGER->wakeConsoleWaiters();
+}
+
 PTE* Kernel::resolvePage(Thread* current, Addr addr, AccessType access)
 {
     PageTable* pageTable = current->getProcess()->getPageTable();
@@ -217,7 +258,7 @@ void Kernel::handlePageFault(Addr faultAddr, AccessType access)
     bool resident = it != pageTable->end() && it->second.valid;
     bool wasDirty = resident && it->second.dirty;
 
-    // On failure the process threads are TERMINATED; main loop schedules.
+    // on failure the process threads are TERMINATED, the trap return path switches away
     PTE* pte = Kernel::resolvePage(K_PROC_MANAGER->getCurrentThread(), faultAddr, access);
     if (pte == nullptr)
     {

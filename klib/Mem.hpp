@@ -2,7 +2,7 @@
 #include <cstddef>
 
 // byte helpers for kernel code: compiler builtins, which become calls to the C functions when
-// not inlined (the host C library, or klib/Mem.cpp in the guest kernel)
+// not inlined (klib/Mem.cpp)
 namespace klib
 {
     inline void* memCopy(void* dst, const void* src, size_t n)

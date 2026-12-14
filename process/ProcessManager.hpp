@@ -27,4 +27,9 @@ public:
     // activeThreads maintenance, keeps currentThreadIndex pointing at the same thread
     void removeActiveThread(Thread* thread);
     void reapTerminatedThreads();
+
+    // threads blocked in read(STDIN)
+    bool hasConsoleWaiters();
+    // READY again, their read ecall runs again
+    void wakeConsoleWaiters();
 };

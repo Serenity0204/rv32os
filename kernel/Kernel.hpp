@@ -49,7 +49,7 @@ public:
     static inline PageReplacementPolicy* getPageReplacementPolicy() { return Kernel::pageReplacementPolicy; }
     static inline VFSInterface* getVfs() { return Kernel::vfs; }
 
-    // trap from U-mode (trap.S saved the registers and mepc in the current thread's trap frame,
+    // trap from U-mode, a syscall, fault or the timer / external interrupt (trap.S saved the registers and mepc in the current thread's trap frame,
     // userExitInstret is instret when U-mode stopped): dispatches on mcause and returns the trap frame
     // to resume; powers off once nothing is left to run
     static TrapFrame* handleTrap(uint64_t userExitInstret);
@@ -68,6 +68,10 @@ public:
     static void handleFatalTrap(Word cause, Word tval);
     // CLINT timer: re-arm for the next quantum (right before the trap return, after the scheduler ran)
     static void handleTimerInterrupt();
+    // read(STDIN) with nothing buffered: BLOCKED until the console interrupt, the ecall is not stepped over and runs again then
+    static void waitForConsole(Thread* thread);
+    // UART RX interrupt: masked until a reader blocks again, every console waiter becomes READY
+    static void handleExternalInterrupt();
 
     // Fault-aware guest memory access for syscall handlers.
     // These walk the current process page table in software (the CPU TLB is
@@ -88,8 +92,11 @@ public:
 
 private:
     // trap frame of the RUNNING thread to resume, switching away from a thread that cannot run;
-    // nullptr when every thread terminated or nothing can run
+    // idles while threads wait for console input; nullptr when every thread terminated or nothing can ever run
     static TrapFrame* resumeFrame();
+    // every runnable thread waits for console input: wfi until the UART interrupt (no trap, see Kernel.cpp)
+    static void idle();
+    static bool currentRunning();
 
     // makes the page of addr resident in the thread's process with the access allowed and returns its PTE,
     // nullptr when the access is invalid (the caller decides whether to kill)

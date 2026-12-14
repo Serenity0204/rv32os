@@ -150,6 +150,27 @@ void ProcessManager::reapTerminatedThreads()
     }
 }
 
+bool ProcessManager::hasConsoleWaiters()
+{
+    for (Thread* thread : this->activeThreads)
+    {
+        if (thread->getState() == ThreadState::BLOCKED && thread->isWaitingForConsole()) return true;
+    }
+    return false;
+}
+
+void ProcessManager::wakeConsoleWaiters()
+{
+    for (Thread* thread : this->activeThreads)
+    {
+        if (thread->getState() == ThreadState::BLOCKED && thread->isWaitingForConsole())
+        {
+            thread->setWaitingForConsole(false);
+            thread->setState(ThreadState::READY);
+        }
+    }
+}
+
 bool ProcessManager::createProcess(const klib::String& filename)
 {
     return Loader::loadELF(filename) != -1;

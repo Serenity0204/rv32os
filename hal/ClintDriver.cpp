@@ -26,6 +26,11 @@ void ClintDriver::setTimeCmp(uint64_t value)
     Mmio::write32(this->base + CLINT_MTIMECMP, static_cast<Word>(value));
 }
 
+void ClintDriver::disarmTimer()
+{
+    this->setTimeCmp(~0ULL);
+}
+
 void ClintDriver::armTimer(uint64_t delta)
 {
     this->setTimeCmp(this->readTime() + delta);

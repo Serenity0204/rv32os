@@ -2,6 +2,7 @@
 #include "Clint.hpp"
 #include "Decoder.hpp"
 #include "Executor.hpp"
+#include "Uart.hpp"
 #include <iostream>
 
 Machine::Machine()
@@ -485,11 +486,22 @@ Addr Machine::doMret()
 
 void Machine::waitForInterrupt()
 {
-    // an interrupt is already pending (enabled or not, it wakes wfi): nothing to wait for
+    // an enabled interrupt is already pending (MIE does not matter for wfi): nothing to wait for
     if ((this->mip & this->mie) != 0) return;
 
-    // no device can raise anything else while the hart sleeps, without MTIE wfi is a nop
-    if (this->clint != nullptr && (this->mie & MIP_MTIP)) this->clint->idleUntilDeadline(this->instret);
+    bool timerWake = this->clint != nullptr && (this->mie & MIP_MTIP) && this->clint->isArmed();
+    bool inputWake = this->uart != nullptr && (this->mie & MIP_MEIP) && this->uart->canInterrupt();
+    if (inputWake)
+    {
+        // input that is already there wakes the hart now
+        this->uart->readHostInput(0);
+        if ((this->mip & this->mie) != 0) return;
+    }
+    // the timer is the nearer event: the idle hart jumps ahead to mtimecmp (stdin is checked again by the next wfi or the run loop)
+    if (timerWake) this->clint->idleUntilDeadline(this->instret);
+    // only the UART can wake the hart: block on host stdin (returns with a byte or end of input, MEIP pending)
+    else if (inputWake) this->uart->readHostInput(-1);
+    // nothing enabled can ever fire: wfi is a nop
 }
 
 bool Machine::jumpTo(Addr target)

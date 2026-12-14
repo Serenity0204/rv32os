@@ -31,6 +31,8 @@ private:
         Addr stackTop;
         // where join_process stores the exit code when this thread is woken up
         Addr joinStatusAddr;
+        // blocked in read(STDIN) until the console has input
+        bool waitingForConsole;
 
         TCB(int id, Process* p, Addr entryPC, Addr stackPtr) : joiner(nullptr),
                                                                hasBeenJoined(false),
@@ -40,7 +42,8 @@ private:
                                                                frame(),
                                                                parent(p),
                                                                stackTop(stackPtr),
-                                                               joinStatusAddr(0)
+                                                               joinStatusAddr(0),
+                                                               waitingForConsole(false)
         {
             this->frame.pc = entryPC;
             this->frame.regs[2] = stackPtr; // sp
@@ -70,6 +73,9 @@ public:
 
     inline void setJoinStatusAddr(Addr addr) { this->tcb->joinStatusAddr = addr; }
     inline Addr getJoinStatusAddr() const { return this->tcb->joinStatusAddr; }
+
+    inline void setWaitingForConsole(bool waiting) { this->tcb->waitingForConsole = waiting; }
+    inline bool isWaitingForConsole() const { return this->tcb->waitingForConsole; }
 
     inline void setExitCode(int code) { this->tcb->exitCode = code; }
     inline int getExitCode() const { return this->tcb->exitCode; }

@@ -22,41 +22,17 @@ FAILED=0
 FAILED_NAMES=""
 SELECTED=" $* "
 
-# run_test <name> <timeout seconds> <stdin text or ""> <elf list> <spec>...
-# spec: "+text" output must contain text, "-text" must not contain text, "~regex" must match (grep -E)
-run_test() {
+# check_test <name> <timeout seconds> <output file> <exit status> <elapsed seconds> <extra failure reasons> <spec>...
+# same specs as run_test, reasons is failure text the caller already found ("\n    text" per reason)
+check_test() {
     local name="$1"
     local limit="$2"
-    local input="$3"
-    local elfs="$4"
-    shift 4
+    local out="$3"
+    local status="$4"
+    local elapsed="$5"
+    local reasons="$6"
+    shift 6
 
-    if [ "$SELECTED" != "  " ] && [[ "$SELECTED" != *" $name "* ]]; then return; fi
-
-    local out="$OUT_DIR/$name.out"
-    local elf
-    for elf in $elfs; do
-        if [ ! -f "$elf" ]; then
-            echo "FAIL $name: missing $elf"
-            FAILED=$((FAILED + 1))
-            FAILED_NAMES="$FAILED_NAMES $name"
-            return
-        fi
-    done
-
-    local start end status
-    start=$(date +%s.%N)
-    if [ -n "$input" ]; then
-        printf '%s\n' "$input" | timeout "$limit" $BIN $elfs -logs > "$out" 2>&1
-    else
-        timeout "$limit" $BIN $elfs -logs < /dev/null > "$out" 2>&1
-    fi
-    status=$?
-    end=$(date +%s.%N)
-    local elapsed
-    elapsed=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", e - s }')
-
-    local reasons=""
     if [ $status -eq 124 ]; then
         reasons="$reasons\n    timed out after ${limit}s"
     elif [ $status -ne 0 ]; then
@@ -91,6 +67,43 @@ run_test() {
     fi
 }
 
+# run_test <name> <timeout seconds> <stdin text or ""> <elf list> <spec>...
+# spec: "+text" output must contain text, "-text" must not contain text, "~regex" must match (grep -E)
+run_test() {
+    local name="$1"
+    local limit="$2"
+    local input="$3"
+    local elfs="$4"
+    shift 4
+
+    if [ "$SELECTED" != "  " ] && [[ "$SELECTED" != *" $name "* ]]; then return; fi
+
+    local out="$OUT_DIR/$name.out"
+    local elf
+    for elf in $elfs; do
+        if [ ! -f "$elf" ]; then
+            echo "FAIL $name: missing $elf"
+            FAILED=$((FAILED + 1))
+            FAILED_NAMES="$FAILED_NAMES $name"
+            return
+        fi
+    done
+
+    local start end status
+    start=$(date +%s.%N)
+    if [ -n "$input" ]; then
+        printf '%s\n' "$input" | timeout "$limit" $BIN $elfs -logs > "$out" 2>&1
+    else
+        timeout "$limit" $BIN $elfs -logs < /dev/null > "$out" 2>&1
+    fi
+    status=$?
+    end=$(date +%s.%N)
+    local elapsed
+    elapsed=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", e - s }')
+
+    check_test "$name" "$limit" "$out" "$status" "$elapsed" "" "$@"
+}
+
 SUITE_START=$(date +%s.%N)
 
 run_test test1 10 "" "programs/test1.elf" \
@@ -106,6 +119,12 @@ run_test test3 10 "" "programs/test3.elf" \
 run_test test4 5 "exit" "programs/test4.elf" \
     "+Mini Shell> " \
     "+Bye!" \
+    "-Echo:" \
+    "+terminated with code 2026"
+
+run_test test4_eof 5 "" "programs/test4.elf" \
+    "+Mini Shell> " \
+    "-Bye!" \
     "-Echo:" \
     "+terminated with code 2026"
 
@@ -193,6 +212,47 @@ run_test test19 10 "" "programs/test19.elf" \
     "+[Main] SUCCESS: mutex released by the dying thread." \
     "-FAILURE" \
     "+terminated with code 0"
+
+# stdin no longer stalls the machine: test4 waits on a FIFO that is held open but empty, test10 must finish
+# meanwhile; then "exit" ends test4 and the whole run
+run_stdin_test() {
+    local name="stdin_idle"
+    local limit=20
+    if [ "$SELECTED" != "  " ] && [[ "$SELECTED" != *" $name "* ]]; then return; fi
+    local out="$OUT_DIR/$name.out"
+    local fifo="$OUT_DIR/$name.fifo"
+    local reasons=""
+    rm -f "$fifo"
+    mkfifo "$fifo"
+
+    local start end status elapsed
+    start=$(date +%s.%N)
+    timeout "$limit" $BIN programs/test4.elf programs/test10.elf -logs < "$fifo" > "$out" 2>&1 &
+    local pid=$!
+    # the write end stays open: no input and no end of input until "exit" is sent
+    exec 3> "$fifo"
+
+    local tries=0
+    while ! grep -qF "[Main] SUCCESS." "$out" && [ $tries -lt 150 ]; do
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+    grep -qF "[Main] SUCCESS." "$out" || reasons="$reasons\n    test10 did not finish while test4 waited for input"
+    grep -qF "Bye!" "$out" && reasons="$reasons\n    test4 ended before any input was sent"
+
+    # a simulator that already exited must not kill the script with SIGPIPE
+    ( trap '' PIPE; printf 'exit\n' >&3 ) 2> /dev/null
+    exec 3>&-
+    wait $pid
+    status=$?
+    end=$(date +%s.%N)
+    elapsed=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", e - s }')
+    check_test "$name" "$limit" "$out" "$status" "$elapsed" "$reasons" \
+        "+Mini Shell> " "+Bye!" "-Echo:" "+terminated with code 2026" \
+        "+[Main] Final Counter: 300" "+[Main] SUCCESS."
+}
+
+run_stdin_test
 
 SUITE_END=$(date +%s.%N)
 TOTAL=$(awk -v s="$SUITE_START" -v e="$SUITE_END" 'BEGIN { printf "%.2f", e - s }')

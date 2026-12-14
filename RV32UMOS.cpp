@@ -102,9 +102,9 @@ void RV32UMOS::start()
     // user threads run in U-mode: the trap return is an mret with MPP = U to the current trap frame's pc
     CsrAccess::write<CSR_MSTATUS>(CsrAccess::read<CSR_MSTATUS>() & ~MSTATUS_MPP);
 
-    // preemption: the CLINT interrupts U-mode once per quantum (M-mode interrupts are always on in U-mode,
-    // the kernel itself runs with mstatus.MIE = 0)
-    CsrAccess::write<CSR_MIE>(MIP_MTIP);
+    // preemption (CLINT) and console input (UART, enabled per reader) interrupt U-mode (M-mode interrupts are
+    // always on in U-mode, the kernel itself runs with mstatus.MIE = 0)
+    CsrAccess::write<CSR_MIE>(MIP_MTIP | MIP_MEIP);
 
     LOG(KERNEL, INFO, "rv32umos Booting...");
     LOG(KERNEL, INFO, "Simulation started...");

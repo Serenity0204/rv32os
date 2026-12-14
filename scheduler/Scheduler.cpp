@@ -38,20 +38,23 @@ void Scheduler::preempt()
         // drop terminated threads, the current one is not coming back
         K_PROC_MANAGER->reapTerminatedThreads();
 
-        // Check if everyone is terminated -> main loop will exit.
+        // Check if everyone is terminated -> the kernel shuts down.
         if (this->checkAllTerminated())
         {
             LOG(SCHEDULER, INFO, "All threads terminated.");
             return;
         }
 
-        // No READY and not all dead: threads are BLOCKED on sync primitives
-        // (join/mutex/process-wait) with no one left to wake them -> deadlock.
+        // threads waiting for console input: the kernel idles until the UART interrupt (Kernel::resumeFrame)
+        if (K_PROC_MANAGER->hasConsoleWaiters()) return;
+
+        // No READY and not all dead, nobody waits for input: threads are BLOCKED on join/mutex/process-wait
+        // with no one left to wake them -> deadlock.
         LOG(SCHEDULER, ERROR, "Deadlock: no READY threads but not all terminated.");
         return;
     }
 
-    if (nextIndex != prevIndex)
+    // also when nextIndex == prevIndex: a woken console waiter is READY and must become RUNNING again
     {
         Thread* nextThread = K_PROC_MANAGER->activeThreads[nextIndex];
         Process* proc = nextThread->getProcess();

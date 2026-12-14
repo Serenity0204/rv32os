@@ -39,8 +39,10 @@ MATH_SRC="${LIB_DIR}/math.c"
 MATH_OBJ="${LIB_DIR}/math.o"
 
 # Toolchain Variables
-CC=riscv64-unknown-elf-gcc
-LD=riscv64-unknown-elf-ld
+# RISCV_PREFIX selects the cross toolchain (default riscv64-unknown-elf-)
+RISCV_PREFIX="${RISCV_PREFIX:-riscv64-unknown-elf-}"
+CC="${RISCV_PREFIX}gcc"
+LD="${RISCV_PREFIX}ld"
 
 # libgcc for 64-bit arithmetic + soft-float (guest math + Doom FixedMul/Div).
 # Resolved via the driver so it tracks the installed toolchain multilib.
