@@ -1,6 +1,6 @@
 #include "SwapManager.hpp"
 
-SwapManager::SwapManager(DiskInterface* disk, size_t diskNumBlocks, size_t swapNumBlocks)
+SwapManager::SwapManager(BlockDriver* disk, size_t diskNumBlocks, size_t swapNumBlocks)
     : disk(disk), swapStartBlock(diskNumBlocks - swapNumBlocks), swapSize(swapNumBlocks)
 {
     this->allocationMap.resize(this->swapSize, false);

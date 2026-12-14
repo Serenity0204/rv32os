@@ -1,11 +1,11 @@
 #pragma once
-#include "DiskInterface.hpp"
+#include "BlockDriver.hpp"
 #include "Vector.hpp"
 
 class SwapManager
 {
 public:
-    SwapManager(DiskInterface* disk, size_t diskNumBlocks, size_t swapNumBlocks);
+    SwapManager(BlockDriver* disk, size_t diskNumBlocks, size_t swapNumBlocks);
 
     // DMA a whole frame to a free slot / a slot back into a frame
     int swapOut(Addr paddr);
@@ -13,7 +13,7 @@ public:
     void freeSlot(int slot);
 
 private:
-    DiskInterface* disk;
+    BlockDriver* disk;
     size_t swapStartBlock;
     size_t swapSize;
     klib::Vector<bool> allocationMap;

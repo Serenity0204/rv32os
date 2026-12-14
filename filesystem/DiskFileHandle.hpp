@@ -1,13 +1,13 @@
 #pragma once
 #include "Common.hpp"
-#include "DiskInterface.hpp"
+#include "BlockDriver.hpp"
 #include "FileHandleInterface.hpp"
 #include "Vector.hpp"
 
 class DiskFileHandle : public FileHandleInterface
 {
 public:
-    DiskFileHandle(DiskInterface* disk, size_t startBlock, size_t sizeBytes);
+    DiskFileHandle(BlockDriver* disk, size_t startBlock, size_t sizeBytes);
     ~DiskFileHandle() = default;
 
     int read(klib::Vector<Byte>& buffer, size_t size) override;
@@ -21,7 +21,7 @@ public:
     bool eof();
 
 private:
-    DiskInterface* disk;
+    BlockDriver* disk;
     size_t startBlockIndex;
     size_t fileSize;
     Addr cursor;

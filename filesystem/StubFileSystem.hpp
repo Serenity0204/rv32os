@@ -1,5 +1,5 @@
 #pragma once
-#include "DiskInterface.hpp"
+#include "BlockDriver.hpp"
 #include "DiskLayout.hpp"
 #include "HashMap.hpp"
 #include "String.hpp"
@@ -11,7 +11,7 @@
 class StubFileSystem : public VFSInterface
 {
 public:
-    StubFileSystem(DiskInterface* disk);
+    StubFileSystem(BlockDriver* disk);
     ~StubFileSystem() = default;
 
     bool mountImpl() override;
@@ -30,7 +30,7 @@ private:
     };
 
 private:
-    DiskInterface* disk;
+    BlockDriver* disk;
     klib::HashMap<klib::String, FileMetadata> fileTable;
     SuperBlock superBlock;
     // data area blocks in use, indexed from superBlock.dataStart

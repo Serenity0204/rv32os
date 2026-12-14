@@ -30,7 +30,7 @@ if ! command -v $CXX > /dev/null; then
     exit 1
 fi
 
-KERNEL_DIRS="common disk filesystem hal kernel kernel/arch klib memory process scheduler sync syscall thread"
+KERNEL_DIRS="common filesystem hal kernel kernel/arch klib memory process scheduler sync syscall thread"
 ARCH_FLAGS="-march=rv32im -mabi=ilp32 -mno-relax"
 CXXFLAGS="-std=c++17 $ARCH_FLAGS -ffreestanding -nostdlib -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -fno-asynchronous-unwind-tables -Wall -Wextra -O2"
 # gcc 10 still has the CSR instructions in rv32im (no separate zicsr)

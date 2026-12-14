@@ -2,7 +2,7 @@
 #include "Mem.hpp"
 #include "Utility.hpp"
 
-DiskFileHandle::DiskFileHandle(DiskInterface* disk, size_t start, size_t size)
+DiskFileHandle::DiskFileHandle(BlockDriver* disk, size_t start, size_t size)
     : disk(disk), startBlockIndex(start), fileSize(size), cursor(0)
 {
 }

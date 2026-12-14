@@ -33,7 +33,7 @@ void RV32OS::initMachine()
     // drivers for the devices on the bus
     // (preemption comes from the CLINT timer interrupt, no host timers or signals)
     hal = new HAL();
-    hal->registerDevice(new DiskImpl(BLOCKDEV_BASE, reinterpret_cast<Addr>(dmaBuffer)));
+    hal->registerDevice(new BlockDriver(BLOCKDEV_BASE, reinterpret_cast<Addr>(dmaBuffer)));
     hal->registerDevice(new SysConDriver(SYSCON_BASE));
     hal->registerDevice(new UARTDriver(UART_BASE));
     hal->registerDevice(new CLINTDriver(CLINT_BASE));

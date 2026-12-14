@@ -77,7 +77,6 @@ rv32os/
 ├── sync/               Mutex                                                       (kernel)
 ├── syscall/            syscall IDs and handlers                                    (kernel)
 ├── filesystem/         VFS, on-disk filesystem, console / disk file handles        (kernel)
-├── disk/               block device interface                                      (kernel)
 ├── user/
 │   ├── lib/            start.S, syscall wrappers, minimal libc                     (user)
 │   └── programs/       test1–19.c → programs/*.elf                                 (user)

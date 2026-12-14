@@ -75,7 +75,7 @@ add_custom_target(programs ALL DEPENDS ${PROGRAM_BINS} ${DISK_IMAGE})
 set(KERNEL_IMAGE "${CMAKE_BINARY_DIR}/kernel.elf")
 file(GLOB_RECURSE KERNEL_FILES
     "RV32OS.cpp" "RV32OS.hpp"
-    "common/*.hpp" "disk/*" "filesystem/*" "hal/*" "kernel/*" "klib/*"
+    "common/*.hpp" "filesystem/*" "hal/*" "kernel/*" "klib/*"
     "memory/*" "process/*" "scheduler/*" "sync/*" "syscall/*" "thread/*"
 )
 add_custom_command(

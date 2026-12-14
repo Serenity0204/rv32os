@@ -3,7 +3,7 @@
 #include "DiskFileHandle.hpp"
 #include "Mem.hpp"
 
-StubFileSystem::StubFileSystem(DiskInterface* disk) : disk(disk), superBlock()
+StubFileSystem::StubFileSystem(BlockDriver* disk) : disk(disk), superBlock()
 {
 }
 

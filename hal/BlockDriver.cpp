@@ -20,29 +20,29 @@ void BlockDriver::transfer(Word cmd, size_t blockIndex, Addr paddr)
     if (MMIO::read32(this->base + BLOCKDEV_STATUS) != BLOCKDEV_STATUS_OK) PANIC("Block device error on block " + klib::toString(blockIndex));
 }
 
-void BlockDriver::readBlockImpl(size_t blockIndex, klib::Vector<Byte>& buffer)
+void BlockDriver::readBlock(size_t blockIndex, klib::Vector<Byte>& buffer)
 {
     if (blockIndex >= this->totalBlocks) return;
     if (buffer.size() != BLOCK_SIZE) return;
-    this->readBlockToPhysImpl(blockIndex, this->dmaBuffer);
+    this->readBlockToPhys(blockIndex, this->dmaBuffer);
     PhysMem::copyOut(this->dmaBuffer, buffer.data(), BLOCK_SIZE);
 }
 
-void BlockDriver::writeBlockImpl(size_t blockIndex, const klib::Vector<Byte>& buffer)
+void BlockDriver::writeBlock(size_t blockIndex, const klib::Vector<Byte>& buffer)
 {
     if (blockIndex >= this->totalBlocks) return;
     if (buffer.size() != BLOCK_SIZE) return;
     PhysMem::copyIn(this->dmaBuffer, buffer.data(), BLOCK_SIZE);
-    this->writeBlockFromPhysImpl(blockIndex, this->dmaBuffer);
+    this->writeBlockFromPhys(blockIndex, this->dmaBuffer);
 }
 
-void BlockDriver::readBlockToPhysImpl(size_t blockIndex, Addr paddr)
+void BlockDriver::readBlockToPhys(size_t blockIndex, Addr paddr)
 {
     STATS.incDiskReads();
     this->transfer(BLOCKDEV_CMD_READ, blockIndex, paddr);
 }
 
-void BlockDriver::writeBlockFromPhysImpl(size_t blockIndex, Addr paddr)
+void BlockDriver::writeBlockFromPhys(size_t blockIndex, Addr paddr)
 {
     STATS.incDiskWrites();
     this->transfer(BLOCKDEV_CMD_WRITE, blockIndex, paddr);
@@ -51,4 +51,9 @@ void BlockDriver::writeBlockFromPhysImpl(size_t blockIndex, Addr paddr)
 size_t BlockDriver::numBlocks() const
 {
     return this->totalBlocks;
+}
+
+DeviceType BlockDriver::getType() const
+{
+    return DeviceType::Disk;
 }
