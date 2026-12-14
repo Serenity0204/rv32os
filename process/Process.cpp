@@ -1,7 +1,5 @@
 #include "Process.hpp"
 #include "KernelAlias.hpp"
-#include "Logger.hpp"
-#include "Stats.hpp"
 
 Process::Process(int id, std::string name)
 {
@@ -19,8 +17,6 @@ Process::~Process()
 
 Thread* Process::createThread(Addr entryPC, Word arg)
 {
-    if (this->pcb->threads.size() >= MAX_THREADS) return nullptr;
-
     bool isExecutable = false;
 
     // check the passed in address is valid
@@ -37,18 +33,54 @@ Thread* Process::createThread(Addr entryPC, Word arg)
     }
     if (!isExecutable) return nullptr;
 
-    Addr stackSize = this->pcb->threads.empty() ? MAIN_STACK_SIZE : THREAD_STACK_SIZE;
-    Addr stackTop = this->pcb->nextStackBase;
+    int slot = this->findFreeThreadSlot();
+    if (slot == -1) return nullptr;
 
-    // for next thread
-    this->pcb->nextStackBase = stackTop - stackSize - GUARD_PAGE_SIZE;
-
-    int tid = static_cast<int>(this->pcb->threads.size());
-    Thread* thread = new Thread(tid, this, entryPC, stackTop);
-
+    Thread* thread = new Thread(slot, this, entryPC, Process::getSlotStackTop(slot));
     thread->getRegs().write(10, arg);
-    this->pcb->threads.push_back(thread);
+
+    if (static_cast<std::size_t>(slot) == this->pcb->threads.size())
+    {
+        this->pcb->threads.push_back(thread);
+        return thread;
+    }
+
+    // reuse the slot of a terminated thread
+    Thread* old = this->pcb->threads[slot];
+    K_PROC_MANAGER->removeActiveThread(old);
+    delete old;
+    this->pcb->threads[slot] = thread;
     return thread;
+}
+
+int Process::findFreeThreadSlot()
+{
+    std::vector<Thread*>& threads = this->pcb->threads;
+
+    // prefer a slot whose thread is terminated and already joined
+    for (std::size_t i = 0; i < threads.size(); ++i)
+    {
+        if (threads[i]->getState() == ThreadState::TERMINATED && threads[i]->getHasBeenJoined())
+            return static_cast<int>(i);
+    }
+
+    // then a brand new slot
+    if (threads.size() < static_cast<std::size_t>(MAX_THREADS)) return static_cast<int>(threads.size());
+
+    // then any terminated thread that nobody joined
+    for (std::size_t i = 0; i < threads.size(); ++i)
+    {
+        if (threads[i]->getState() == ThreadState::TERMINATED) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+Addr Process::getSlotStackTop(int slot)
+{
+    // slot 0 is the main thread, the others sit below it, each followed by a guard page
+    if (slot == 0) return STACK_TOP;
+    Addr mainBottom = STACK_TOP - MAIN_STACK_SIZE - GUARD_PAGE_SIZE;
+    return mainBottom - static_cast<Addr>(slot - 1) * (THREAD_STACK_SIZE + GUARD_PAGE_SIZE);
 }
 
 int Process::createMutex()
@@ -121,8 +153,17 @@ void Process::wipeMemory()
         {
             Addr paddr = pte.ppn * KERNEL_PAGE_SIZE;
             K_PMM->freeFrame(paddr);
+            K_PRP->onFree(pte.ppn);
+        }
+        // swapped out page, ppn holds the swap slot
+        else if (pte.swapped)
+        {
+            K_SWAP->freeSlot(static_cast<int>(pte.ppn));
         }
     }
+
+    // clear the page table so every frame and slot is freed only once
+    this->pcb->pageTable->clear();
 }
 
 void Process::recycle(std::string newName)
@@ -131,10 +172,12 @@ void Process::recycle(std::string newName)
     this->wipeMemory();
     this->pcb->instructionsExecuted = 0;
 
-    // reset page table
-    this->pcb->pageTable->clear();
-
-    // clear threads but do not delete them
+    // the process owns its threads, make sure the scheduler no longer holds them
+    for (Thread* thread : this->pcb->threads)
+    {
+        K_PROC_MANAGER->removeActiveThread(thread);
+        delete thread;
+    }
     this->pcb->threads.clear();
 
     // clear old segments and mutexes
@@ -155,58 +198,8 @@ void Process::recycle(std::string newName)
 
     // reset VM pointers and proc name
     this->pcb->programBreak = HEAP_START;
-    this->pcb->nextStackBase = STACK_TOP;
     this->pcb->name = newName;
 
     // set the process to be active
     this->pcb->active = true;
-}
-
-bool Process::terminate(int pid, int exitCode, bool crashed)
-{
-    if (pid < 0 || static_cast<size_t>(pid) >= K_PROC_MANAGER->processList.size())
-    {
-        LOG(KERNEL, ERROR, "Killing process with PID: " + std::to_string(pid) + " that does not exist.");
-        return false;
-    }
-
-    Process* process = K_PROC_MANAGER->processList[pid];
-    if (!process->isActive())
-    {
-        LOG(KERNEL, ERROR, "Killing process with PID: " + std::to_string(pid) + " that is not active.");
-        return false;
-    }
-
-    // free physical memory
-    process->wipeMemory();
-
-    // terminate all threads
-    for (Thread* thread : process->getThreads())
-        thread->setState(ThreadState::TERMINATED);
-
-    // cache exit code for any joiners
-    K_PROC_MANAGER->exitCodes[pid] = exitCode;
-
-    // wake up any threads blocked waiting for this process
-    if (K_PROC_MANAGER->processWaiters.count(pid))
-    {
-        for (Thread* waiter : K_PROC_MANAGER->processWaiters[pid])
-            waiter->setState(ThreadState::READY);
-        K_PROC_MANAGER->processWaiters.erase(pid);
-    }
-
-    // record the stats
-    STATS.recordProcessStats(pid, process->getName(), process->getTotalInstructions());
-
-    // return slot to pool
-    process->setActive(false);
-
-    if (crashed)
-    {
-        LOG(KERNEL, INFO, "Killing Process " + std::to_string(pid) + " (CRASHED)");
-        return true;
-    }
-    LOG(KERNEL, INFO, "Process " + std::to_string(pid) + " (Group Exit) terminated with code " + std::to_string(exitCode));
-
-    return true;
 }

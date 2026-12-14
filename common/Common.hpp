@@ -1,6 +1,6 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
-#include <iostream>
 
 // riscv32
 using Byte = uint8_t;
@@ -12,7 +12,7 @@ using Addr = uint32_t;
 const int MAX_PROCESS = 8;
 const int MAX_THREADS = 5;
 
-// 1kb
+// 4kb
 const Addr KERNEL_PAGE_SIZE = 4096;
 
 // Safety gap between stacks (4096)

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdlib>
+#include <iostream>
 #include <string>
 
 inline void panic_impl(std::string reason, const char* file, int line)

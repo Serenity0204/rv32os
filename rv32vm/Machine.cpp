@@ -2,6 +2,7 @@
 #include "Decoder.hpp"
 #include "Executor.hpp"
 #include "Utils.hpp"
+#include <iostream>
 
 Machine::Machine()
 {

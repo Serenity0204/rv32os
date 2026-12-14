@@ -2,6 +2,9 @@
 #include "Common.hpp"
 #include "KernelPanic.hpp"
 #include "Loader.hpp"
+#include "Logger.hpp"
+#include "Stats.hpp"
+#include <algorithm>
 
 Thread* ProcessManager::getCurrentThread()
 {
@@ -22,16 +25,110 @@ ProcessManager::ProcessManager()
 
 ProcessManager::~ProcessManager()
 {
+    // threads are owned and deleted by their process
+    this->activeThreads.clear();
+
     for (auto* p : this->processList) delete p;
     this->processList.clear();
-
-    for (auto* t : this->activeThreads) delete t;
-    this->activeThreads.clear();
 }
 
 bool ProcessManager::killProcess(int pid)
 {
-    return Process::terminate(pid, -1, true);
+    return this->terminateProcess(pid, -1, true);
+}
+
+bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
+{
+    if (pid < 0 || static_cast<std::size_t>(pid) >= this->processList.size())
+    {
+        LOG(KERNEL, ERROR, "Killing process with PID: " + std::to_string(pid) + " that does not exist.");
+        return false;
+    }
+
+    Process* process = this->processList[pid];
+    if (!process->isActive())
+    {
+        LOG(KERNEL, ERROR, "Killing process with PID: " + std::to_string(pid) + " that is not active.");
+        return false;
+    }
+
+    // free physical memory and swap slots
+    process->wipeMemory();
+
+    // terminate all threads
+    for (Thread* thread : process->getThreads())
+        thread->setState(ThreadState::TERMINATED);
+
+    // threads of this process must not stay in other processes' wait lists
+    for (auto& entry : this->processWaiters)
+    {
+        std::vector<Thread*>& waiters = entry.second;
+        waiters.erase(std::remove_if(waiters.begin(), waiters.end(), [process](Thread* t)
+                                     { return t->getProcess() == process; }),
+                      waiters.end());
+    }
+
+    // cache exit code for any joiners, kept until this slot is recycled
+    this->exitCodes[pid] = exitCode;
+
+    // wake up threads blocked waiting for this process, they retry the join and hit the cached code
+    auto it = this->processWaiters.find(pid);
+    if (it != this->processWaiters.end())
+    {
+        for (Thread* waiter : it->second)
+        {
+            if (waiter->getState() == ThreadState::BLOCKED) waiter->setState(ThreadState::READY);
+        }
+        this->processWaiters.erase(it);
+    }
+
+    // record the stats
+    STATS.recordProcessStats(pid, process->getName(), process->getTotalInstructions());
+
+    // return slot to pool
+    process->setActive(false);
+
+    if (crashed)
+    {
+        LOG(KERNEL, INFO, "Killing Process " + std::to_string(pid) + " (CRASHED)");
+        return true;
+    }
+    LOG(KERNEL, INFO, "Process " + std::to_string(pid) + " (Group Exit) terminated with code " + std::to_string(exitCode));
+
+    return true;
+}
+
+void ProcessManager::removeActiveThread(Thread* thread)
+{
+    auto it = std::find(this->activeThreads.begin(), this->activeThreads.end(), thread);
+    if (it == this->activeThreads.end()) return;
+
+    int index = static_cast<int>(it - this->activeThreads.begin());
+    this->activeThreads.erase(it);
+
+    if (index == this->currentThreadIndex) this->currentThreadIndex = -1;
+    else if (index < this->currentThreadIndex) this->currentThreadIndex--;
+}
+
+void ProcessManager::reapTerminatedThreads()
+{
+    Thread* current = (this->currentThreadIndex == -1) ? nullptr : this->activeThreads[this->currentThreadIndex];
+
+    auto newEnd = std::remove_if(this->activeThreads.begin(), this->activeThreads.end(), [](Thread* t)
+                                 { return t->getState() == ThreadState::TERMINATED; });
+    if (newEnd == this->activeThreads.end()) return;
+    this->activeThreads.erase(newEnd, this->activeThreads.end());
+
+    // the current thread may have moved or been removed
+    this->currentThreadIndex = -1;
+    for (std::size_t i = 0; i < this->activeThreads.size(); ++i)
+    {
+        if (this->activeThreads[i] == current)
+        {
+            this->currentThreadIndex = static_cast<int>(i);
+            break;
+        }
+    }
 }
 
 bool ProcessManager::createProcess(const std::string& filename)

@@ -9,6 +9,7 @@ public:
 
     int swapOut(const std::vector<Byte>& buffer);
     void swapIn(std::vector<Byte>& buffer, int slot);
+    void freeSlot(int slot);
 
 private:
     DiskInterface* disk;

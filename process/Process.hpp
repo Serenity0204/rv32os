@@ -28,7 +28,6 @@ private:
         std::vector<Mutex*> mutexList;
         std::vector<FileHandleInterface*> fdTable;
         Addr programBreak;
-        Addr nextStackBase;
 
         // for stats
         std::size_t instructionsExecuted;
@@ -37,7 +36,6 @@ private:
         {
             this->instructionsExecuted = 0;
             this->pageTable = new PageTable();
-            this->nextStackBase = STACK_TOP;
             this->programBreak = HEAP_START;
             this->active = false;
 
@@ -51,6 +49,9 @@ private:
         ~PCB()
         {
             if (this->pageTable != nullptr) delete this->pageTable;
+
+            // the process owns its threads
+            for (Thread* thread : this->threads) delete thread;
             this->threads.clear();
 
             for (Mutex* mutex : this->mutexList) delete mutex;
@@ -75,9 +76,6 @@ public:
     // core memory and lifecycle management
     void wipeMemory();
     void recycle(std::string newName);
-
-public:
-    static bool terminate(int pid, int exitCode, bool crashed);
 
 public:
     // getters and setters
@@ -112,6 +110,11 @@ public:
     // heap related
     Addr sbrk(int increment);
     inline Addr getProgramBreak() const { return this->pcb->programBreak; }
+
+private:
+    // thread slot related, the tid is the slot index
+    int findFreeThreadSlot();
+    static Addr getSlotStackTop(int slot);
 
 private:
     PCB* pcb;

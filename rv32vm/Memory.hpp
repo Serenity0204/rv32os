@@ -12,8 +12,6 @@ public:
 
     DeviceType getType() const override;
 
-    friend bool loadBinary(const std::string& filename, Memory& memory);
-
 private:
     std::vector<Byte> memory;
 };

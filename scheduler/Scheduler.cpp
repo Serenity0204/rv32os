@@ -34,6 +34,9 @@ void Scheduler::preempt()
         // No READY thread. Keep running current if it is still runnable
         if (this->checkCurrentThreadRunnable()) return;
 
+        // drop terminated threads, the current one is not coming back
+        K_PROC_MANAGER->reapTerminatedThreads();
+
         // Check if everyone is terminated -> main loop will exit.
         if (this->checkAllTerminated())
         {
@@ -54,6 +57,9 @@ void Scheduler::preempt()
         LOG(SCHEDULER, INFO, "Switching to Thread " + std::to_string(nextThread->getTid()) + " (PID " + std::to_string(proc->getPid()) + ")");
         this->contextSwitch(nextIndex);
     }
+
+    // switched away, now drop terminated threads from the run list
+    K_PROC_MANAGER->reapTerminatedThreads();
 }
 
 void Scheduler::contextSwitch(std::size_t nextIndex)

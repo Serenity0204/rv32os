@@ -47,6 +47,8 @@ file(GLOB_RECURSE SOURCES
 add_executable(rv32umos ${SOURCES})
 
 file(GLOB PROGRAM_SOURCES "user/programs/*.c")
+# every program links the user lib, relink when any lib file changes
+file(GLOB_RECURSE USER_LIB_FILES "user/lib/*.c" "user/lib/*.S" "user/lib/*.h")
 set(PROGRAM_BINS "")
 
 foreach(SOURCE_FILE ${PROGRAM_SOURCES})
@@ -56,7 +58,7 @@ foreach(SOURCE_FILE ${PROGRAM_SOURCES})
     add_custom_command(
         OUTPUT ${OUTPUT_FILE}
         COMMAND ${CMAKE_SOURCE_DIR}/scripts/compile.sh ${SOURCE_FILE}
-        DEPENDS ${SOURCE_FILE}
+        DEPENDS ${SOURCE_FILE} ${USER_LIB_FILES}
         COMMENT "[PROGRAM] Compiling ${NAME_WE}.c"
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     )

@@ -55,6 +55,7 @@ public:
     static bool storeGuestWord(Addr addr, Word value);
     static bool copyFromGuest(Addr addr, std::vector<Byte>& out, std::size_t n);
     static bool copyToGuest(Addr addr, const std::vector<Byte>& in);
+    // also returns false (process alive) when no terminator is found within maxLen
     static bool readGuestString(Addr addr, std::string& out, std::size_t maxLen);
 
 private:

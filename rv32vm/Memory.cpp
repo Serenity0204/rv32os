@@ -1,21 +1,5 @@
 #include "Memory.hpp"
 #include <assert.h>
-#include <fstream>
-#include <iostream>
-
-bool loadBinary(const std::string& filename, Memory& memory)
-{
-    std::ifstream file(filename, std::ios::binary | std::ios::ate);
-    if (!file) return false;
-
-    std::streamsize size = file.tellg();
-    file.seekg(0, std::ios::beg);
-
-    if (size < 0 || static_cast<std::size_t>(size) > memory.memory.size()) return false;
-
-    file.read(reinterpret_cast<char*>(memory.memory.data()), size);
-    return file.good();
-}
 
 Memory::Memory()
 {

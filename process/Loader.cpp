@@ -5,6 +5,7 @@
 #include "Utils.hpp"
 #include <elf.h>
 #include <fstream>
+#include <vector>
 
 int Loader::loadELF(const std::string& filename)
 {
@@ -23,6 +24,37 @@ int Loader::loadELF(const std::string& filename)
         return -1;
     }
 
+    // only 32-bit little endian RISC-V executables
+    if (ehdr.e_ident[EI_CLASS] != ELFCLASS32 || ehdr.e_ident[EI_DATA] != ELFDATA2LSB ||
+        ehdr.e_machine != EM_RISCV || ehdr.e_phentsize != sizeof(Elf32_Phdr))
+    {
+        LOG(LOADER, ERROR, "Not a RV32 ELF file: " + filename);
+        return -1;
+    }
+
+    // Parse Program Headers (Segments) before touching any process slot
+    std::vector<Segment> segments;
+    file.seekg(ehdr.e_phoff);
+    for (int i = 0; i < ehdr.e_phnum; ++i)
+    {
+        Elf32_Phdr phdr;
+        if (!file.read(reinterpret_cast<char*>(&phdr), sizeof(phdr)))
+        {
+            LOG(LOADER, ERROR, "Failed to read program headers: " + filename);
+            return -1;
+        }
+        // only care about LOAD segments
+        if (phdr.p_type != PT_LOAD) continue;
+
+        Segment seg;
+        seg.vaddr = phdr.p_vaddr;
+        seg.memSize = phdr.p_memsz;
+        seg.fileSize = phdr.p_filesz;
+        seg.fileOffset = phdr.p_offset;
+        seg.flags = phdr.p_flags;
+        segments.push_back(seg);
+    }
+
     int newPid = -1;
     for (size_t i = 0; i < K_PROC_MANAGER->processList.size(); ++i)
     {
@@ -39,25 +71,12 @@ int Loader::loadELF(const std::string& filename)
     // full
     if (newPid == -1) return -1;
 
+    // the old exit code of this slot is gone once it is recycled
+    K_PROC_MANAGER->exitCodes.erase(newPid);
+
     Process* process = K_PROC_MANAGER->processList[newPid];
-
-    // Parse Program Headers (Segments)
-    file.seekg(ehdr.e_phoff);
-
-    for (int i = 0; i < ehdr.e_phnum; ++i)
+    for (const Segment& seg : segments)
     {
-        Elf32_Phdr phdr;
-        file.read(reinterpret_cast<char*>(&phdr), sizeof(phdr));
-        // only care about LOAD segments
-        if (phdr.p_type != PT_LOAD) continue;
-
-        Segment seg;
-        seg.vaddr = phdr.p_vaddr;
-        seg.memSize = phdr.p_memsz;
-        seg.fileSize = phdr.p_filesz;
-        seg.fileOffset = phdr.p_offset;
-        seg.flags = phdr.p_flags;
-
         process->getSegments().push_back(seg);
 
         LOG(LOADER, INFO, "Segment: " + Utils::toHex(seg.vaddr) + " Size: " + std::to_string(seg.memSize) + " Flags: " + std::to_string(seg.flags));

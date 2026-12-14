@@ -1,0 +1,200 @@
+#!/bin/bash
+
+# Regression tests: runs every programs/testN.elf on ./rv32umos and checks the output.
+# Builds nothing, run `bash build.sh` first.
+# Usage: bash scripts/run_tests.sh [testN ...]   (default: all tests)
+
+cd "$(dirname "$0")/.." || exit 1
+
+BIN=./rv32umos
+OUT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rv32umos_tests.XXXXXX")
+
+if [ ! -x "$BIN" ]; then
+    echo "Error: $BIN not found, run bash build.sh first"
+    exit 1
+fi
+
+# checked for every test (logs are on, so kernel errors are visible)
+GLOBAL_SPECS=("-KERNEL PANIC" "-Deadlock" "-Stall:" "-Unknown Opcode" "-Illegal instruction")
+
+PASSED=0
+FAILED=0
+FAILED_NAMES=""
+SELECTED=" $* "
+
+# run_test <name> <timeout seconds> <stdin text or ""> <elf list> <spec>...
+# spec: "+text" output must contain text, "-text" must not contain text, "~regex" must match (grep -E)
+run_test() {
+    local name="$1"
+    local limit="$2"
+    local input="$3"
+    local elfs="$4"
+    shift 4
+
+    if [ "$SELECTED" != "  " ] && [[ "$SELECTED" != *" $name "* ]]; then return; fi
+
+    local out="$OUT_DIR/$name.out"
+    local elf
+    for elf in $elfs; do
+        if [ ! -f "$elf" ]; then
+            echo "FAIL $name: missing $elf"
+            FAILED=$((FAILED + 1))
+            FAILED_NAMES="$FAILED_NAMES $name"
+            return
+        fi
+    done
+
+    local start end status
+    start=$(date +%s.%N)
+    if [ -n "$input" ]; then
+        printf '%s\n' "$input" | timeout "$limit" $BIN $elfs -logs > "$out" 2>&1
+    else
+        timeout "$limit" $BIN $elfs -logs < /dev/null > "$out" 2>&1
+    fi
+    status=$?
+    end=$(date +%s.%N)
+    local elapsed
+    elapsed=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", e - s }')
+
+    local reasons=""
+    if [ $status -eq 124 ]; then
+        reasons="$reasons\n    timed out after ${limit}s"
+    elif [ $status -ne 0 ]; then
+        reasons="$reasons\n    exit status $status"
+    fi
+
+    local spec text
+    for spec in "${GLOBAL_SPECS[@]}" "$@"; do
+        text="${spec:1}"
+        case "${spec:0:1}" in
+        "+")
+            grep -qF -- "$text" "$out" || reasons="$reasons\n    missing: $text"
+            ;;
+        "-")
+            grep -qF -- "$text" "$out" && reasons="$reasons\n    unexpected: $text"
+            ;;
+        "~")
+            grep -qE -- "$text" "$out" || reasons="$reasons\n    no match: $text"
+            ;;
+        esac
+    done
+
+    if [ -z "$reasons" ]; then
+        echo "PASS $name (${elapsed}s)"
+        PASSED=$((PASSED + 1))
+    else
+        echo "FAIL $name (${elapsed}s)"
+        echo -e "${reasons:2}"
+        echo "    output: $out"
+        FAILED=$((FAILED + 1))
+        FAILED_NAMES="$FAILED_NAMES $name"
+    fi
+}
+
+SUITE_START=$(date +%s.%N)
+
+run_test test1 10 "" "programs/test1.elf" \
+    "+terminated with code 120"
+
+run_test test2 10 "" "programs/test2.elf" \
+    "+terminated with code 59"
+
+run_test test3 10 "" "programs/test3.elf" \
+    "+Hello From Meow!" \
+    "+terminated with code 67"
+
+run_test test4 5 "exit" "programs/test4.elf" \
+    "+Mini Shell> " \
+    "+Bye!" \
+    "-Echo:" \
+    "+terminated with code 2026"
+
+run_test test5 10 "" "programs/test5.elf" \
+    "+Attempting to write to invalid address" \
+    "+Process 0 (CRASHED)" \
+    "-ERROR: System did not crash"
+
+run_test test6 10 "" "programs/test6.elf" \
+    "+[Main] Successfully created Thread 1." \
+    "+[Main] Successfully created Thread 2." \
+    "+[Main] Main thread exiting." \
+    "-Error: Failed to create" \
+    "+terminated with code 0"
+
+run_test test7 10 "" "programs/test7.elf" \
+    "+[Main] BOOM! Calling exit_group()..." \
+    "-I finished!" \
+    "+terminated with code 99"
+
+run_test test8 10 "" "programs/test8.elf" \
+    "+[Main] Thread joined! Return code: 55" \
+    "+[Main] SUCCESS: Result is correct (55)." \
+    "+terminated with code 0"
+
+run_test test9 10 "" "programs/test9.elf" \
+    "+I am going to access invalid memory now" \
+    "+Process 0 (CRASHED)" \
+    "-I survived!" \
+    "-[Main] Worker finished"
+
+run_test test10 15 "" "programs/test10.elf" \
+    "+[Main] Final Counter: 300" \
+    "+[Main] SUCCESS." \
+    "-FAILURE"
+
+run_test test11 10 "" "programs/test11.elf" \
+    "+Hello World From Doing File I/O!" \
+    "+terminated with code 0"
+
+run_test test12 20 "" "programs/test12.elf" \
+    "+Verification successful! Swap mechanism is working perfectly." \
+    "-ERROR: Data corruption"
+
+run_test test13 20 "" "programs/test13.elf" \
+    "+[Malloc Test] SUCCESS: All data matches perfectly!" \
+    "+[Malloc Test] Test finished." \
+    "-FAILURE"
+
+run_test test14 10 "" "programs/test14.elf" \
+    "+[CHILD] Hello! I am the spawned process." \
+    "+terminated with code 99"
+
+run_test test15 10 "" "programs/test15.elf" \
+    "+[CHILD] Hello! I am the spawned process." \
+    "+[PARENT] Successfully joined the child!" \
+    "+[PARENT] SUCCESS: Child returned exit code 99!" \
+    "-FAILURE" \
+    "+terminated with code 123"
+
+run_test test16 60 "" "programs/test16.elf" \
+    "+[Swap Test] SUCCESS: 6MB verified through swap." \
+    "-FAILURE" \
+    "~Total Page Swap Outs +: +[1-9]" \
+    "~Total Page Swap Ins +: +[1-9]"
+
+run_test test17 30 "" "programs/test17.elf" \
+    "+[CHILD] Hello! I am the spawned process." \
+    "+[PARENT] SUCCESS: 12 children joined with exit code 99." \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
+run_test test18 30 "" "programs/test18.elf" \
+    "+[Thread/Heap Test] Threads OK." \
+    "+[Thread/Heap Test] realloc OK." \
+    "+[Thread/Heap Test] malloc/free reuse OK." \
+    "+[Thread/Heap Test] SUCCESS." \
+    "-FAILURE" \
+    "-Thread Creation Failed"
+
+SUITE_END=$(date +%s.%N)
+TOTAL=$(awk -v s="$SUITE_START" -v e="$SUITE_END" 'BEGIN { printf "%.2f", e - s }')
+
+echo "--------------------------------------------"
+echo "$PASSED passed, $FAILED failed (${TOTAL}s)"
+if [ $FAILED -ne 0 ]; then
+    echo "Failed:$FAILED_NAMES"
+    echo "Outputs kept in $OUT_DIR"
+    exit 1
+fi
+rm -rf "$OUT_DIR"
+exit 0

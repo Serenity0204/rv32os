@@ -90,21 +90,6 @@ void* sbrk(int increment)
     return (void*)syscall(SYS_SBRK, increment);
 }
 
-void* malloc(int size)
-{
-    if (size <= 0) return NULL;
-
-    // align to 8 bytes for now
-    size = (size + 7) & ~7;
-    void* ptr = sbrk(size);
-    return ((int)ptr == -1) ? NULL : ptr;
-}
-
-void free(void* p)
-{
-    (void)p;
-}
-
 int create_process(const char* filename)
 {
     return syscall(SYS_CREATE_PROCESS, (int)filename);

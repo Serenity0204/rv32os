@@ -89,12 +89,22 @@ public:
         this->messages.clear();
     }
 
+    inline void setEnabled(bool val) { this->enabled = val; }
+    inline bool isEnabled() const { return this->enabled; }
+
 private:
     Logger() = default;
     ~Logger() = default;
     std::vector<std::string> messages;
+    bool enabled = false;
 };
 
-#define LOG(source, level, msg) Logger::getInstance().log(LogSource::source, LogLevel::level, msg)
+// msg is only evaluated when logging is enabled
+#define LOG(source, level, msg)                                                       \
+    do                                                                                \
+    {                                                                                 \
+        if (Logger::getInstance().isEnabled())                                        \
+            Logger::getInstance().log(LogSource::source, LogLevel::level, msg);       \
+    } while (0)
 #define SHOW_LOGS() Logger::getInstance().printAll()
 #define CLEAR_LOGS() Logger::getInstance().clear()

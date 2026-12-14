@@ -56,19 +56,37 @@ LDFLAGS="-m elf32lriscv -T scripts/linker.ld -nostdlib"
 
 echo "--- Building $SOURCE_FILE in directory: $DIR_NAME ---"
 # Step 1: Compile Helpers (start.S, syscalls.c, stdio.c, stdlib.c, string/file/ctype/math)
-if [ ! -f "$START_OBJ" ] || [ ! -f "$SYSCALL_OBJ" ] || [ ! -f "$STDIO_OBJ" ] || [ ! -f "$STDLIB_OBJ" ] || [ ! -f "$STRING_OBJ" ] || [ ! -f "$FILE_OBJ" ] || [ ! -f "$CTYPE_OBJ" ] || [ ! -f "$MATH_OBJ" ]; then
-    echo "[1/4] Compiling System Libs..."
-    $CC $CFLAGS $INCLUDE_DIRS "$START_SRC" -o "$START_OBJ"
-    $CC $CFLAGS $INCLUDE_DIRS "$SYSCALL_SRC" -o "$SYSCALL_OBJ"
-    $CC $CFLAGS $INCLUDE_DIRS "$STDIO_SRC" -o "$STDIO_OBJ"
-    $CC $CFLAGS $INCLUDE_DIRS "$STDLIB_SRC" -o "$STDLIB_OBJ"
-    $CC $CFLAGS $INCLUDE_DIRS "$STRING_SRC" -o "$STRING_OBJ"
-    $CC $CFLAGS $INCLUDE_DIRS "$FILE_SRC" -o "$FILE_OBJ"
-    $CC $CFLAGS $INCLUDE_DIRS "$CTYPE_SRC" -o "$CTYPE_OBJ"
-    $CC $CFLAGS $INCLUDE_DIRS "$MATH_SRC" -o "$MATH_OBJ"
-else
-    echo "[1/4] System Libs already compiled."
-fi
+# a lib object is rebuilt when it is missing or older than its source or any lib header
+LIB_HEADERS=$(ls ${LIB_DIR}/*.h ${LIB_DIR}/sys/*.h 2>/dev/null)
+LIB_BUILT=0
+compile_lib() {
+    local src="$1"
+    local obj="$2"
+    local stale=0
+    if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ]; then stale=1; fi
+    for header in $LIB_HEADERS; do
+        if [ "$header" -nt "$obj" ]; then stale=1; fi
+    done
+    if [ $stale -eq 0 ]; then return; fi
+
+    # build into a temp file then rename: parallel make jobs share these objects
+    local tmp="${obj}.$$.tmp"
+    $CC $CFLAGS $INCLUDE_DIRS "$src" -o "$tmp"
+    if [ $? -ne 0 ]; then rm -f "$tmp"; echo "Error: Compiling $src failed"; exit 1; fi
+    mv -f "$tmp" "$obj"
+    LIB_BUILT=1
+}
+
+echo "[1/4] Checking System Libs..."
+compile_lib "$START_SRC" "$START_OBJ"
+compile_lib "$SYSCALL_SRC" "$SYSCALL_OBJ"
+compile_lib "$STDIO_SRC" "$STDIO_OBJ"
+compile_lib "$STDLIB_SRC" "$STDLIB_OBJ"
+compile_lib "$STRING_SRC" "$STRING_OBJ"
+compile_lib "$FILE_SRC" "$FILE_OBJ"
+compile_lib "$CTYPE_SRC" "$CTYPE_OBJ"
+compile_lib "$MATH_SRC" "$MATH_OBJ"
+if [ $LIB_BUILT -eq 1 ]; then echo "      System Libs compiled."; else echo "      System Libs up to date."; fi
 
 
 # Step 2: Compile to Object file
@@ -77,7 +95,7 @@ $CC $CFLAGS $INCLUDE_DIRS "$SOURCE_FILE" -o "$OBJ_FILE"
 if [ $? -ne 0 ]; then echo "Error: Compilation failed"; exit 1; fi
 
 # Step 3: Link to ELF
-echo "[3/5] Linking..."
+echo "[3/4] Linking..."
 $LD $LDFLAGS "$START_OBJ" "$SYSCALL_OBJ" "$STDIO_OBJ" "$STDLIB_OBJ" "$STRING_OBJ" "$FILE_OBJ" "$CTYPE_OBJ" "$MATH_OBJ" "$OBJ_FILE" "$LIBGCC_FILE" -o "$ELF_FILE"
 if [ $? -ne 0 ]; then echo "Error: Linking failed"; exit 1; fi
 
@@ -86,4 +104,4 @@ if [ $? -ne 0 ]; then echo "Error: Linking failed"; exit 1; fi
 echo "[4/4] Cleaning up intermediate files..."
 rm "$OBJ_FILE"
 
-echo "--- Success! Created $BIN_FILE ---"
+echo "--- Success! Created $ELF_FILE ---"

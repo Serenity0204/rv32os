@@ -22,23 +22,24 @@ bool Mutex::release(Thread* thread)
     // a thread that's not the owner trying to release
     if (thread != this->owner) return false;
 
-    // if empty, set the status directly
-    if (this->waitQueue.empty())
+    // hand the lock to the first waiter that is still blocked (FIFO)
+    while (!this->waitQueue.empty())
     {
-        this->owner = nullptr;
-        this->locked = false;
+        Thread* t = this->waitQueue.front();
+        this->waitQueue.pop();
+        if (t->getState() != ThreadState::BLOCKED) continue;
+
+        // the waiter now owns the lock, finish its lock syscall: a0 = 0 and step over the ecall
+        this->owner = t;
+        t->getRegs().write(10, 0);
+        t->setPC(t->getPC() + 4);
+        t->setState(ThreadState::READY);
         return true;
     }
 
-    this->locked = false;
+    // no waiter, unlock
     this->owner = nullptr;
-
-    while (!this->waitQueue.empty())
-    {
-        Thread* t = waitQueue.front();
-        t->setState(ThreadState::READY);
-        waitQueue.pop();
-    }
+    this->locked = false;
     return true;
 }
 

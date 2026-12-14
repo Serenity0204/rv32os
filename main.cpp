@@ -45,6 +45,8 @@ int main(int argc, char* argv[])
     bool printLogs = parseEnableLogs(args);
     std::vector<std::string> filenames = parseElfFiles(args);
 
+    // logs are only collected with -logs
+    Logger::getInstance().setEnabled(printLogs);
     RV32UMOS::init();
 
     for (const std::string& filename : filenames)

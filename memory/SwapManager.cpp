@@ -28,3 +28,9 @@ void SwapManager::swapIn(std::vector<Byte>& buffer, int slot)
     this->disk->readBlock(realBlockIndex, buffer);
     this->allocationMap[slot] = false;
 }
+
+void SwapManager::freeSlot(int slot)
+{
+    if (slot < 0 || static_cast<std::size_t>(slot) >= this->swapSize) return;
+    this->allocationMap[slot] = false;
+}

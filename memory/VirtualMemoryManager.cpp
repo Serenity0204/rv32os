@@ -13,10 +13,11 @@ bool VirtualMemoryManager::handlePageFault(Addr faultAddr)
 
     Process* process = currentThread->getProcess();
     Addr vpn = faultAddr >> 12;
-    PTE& pte = (*process->getPageTable())[vpn];
+    PageTable* pageTable = process->getPageTable();
+    auto it = pageTable->find(vpn);
 
     // faulting when the pte clearly still exists, it's a permission error
-    if (pte.valid)
+    if (it != pageTable->end() && it->second.valid)
     {
         LOG(KERNEL, ERROR, "Protection Fault: Thread " + std::to_string(currentThread->getTid()) + " tried to access protected " + Utils::toHex(faultAddr));
         return false;
@@ -40,7 +41,9 @@ bool VirtualMemoryManager::handlePageFault(Addr faultAddr)
 
 bool VirtualMemoryManager::handleSwapIn(Process* proc, Addr vpn)
 {
-    PTE& pte = (*proc->getPageTable())[vpn];
+    auto it = proc->getPageTable()->find(vpn);
+    if (it == proc->getPageTable()->end()) return false;
+    PTE& pte = it->second;
 
     if (pte.swapped && !pte.valid)
     {
@@ -99,11 +102,6 @@ bool VirtualMemoryManager::handleHeapGrowth(Process* proc, Addr faultAddr, Addr 
     if (faultAddr >= HEAP_START && faultAddr < proc->getProgramBreak())
     {
         Addr paddr = this->allocateFrame(proc->getPid(), vpn);
-
-        // fill the new heap frame with pure zeros to prevent security leaks
-        for (Addr i = 0; i < KERNEL_PAGE_SIZE; i++)
-            K_PMM->store(paddr + i, 1, 0);
-
         PTE& pte = (*proc->getPageTable())[vpn];
         pte.ppn = paddr >> 12;
         pte.valid = true;
@@ -173,6 +171,10 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn)
         if (!info.status) PANIC("Out of memory after eviction!");
     }
 
+    // zero every fresh frame so no stale data of other processes leaks
+    for (Addr i = 0; i < KERNEL_PAGE_SIZE; i += 4)
+        K_PMM->store(info.paddr + i, 4, 0);
+
     Addr ppn = info.paddr >> 12;
     K_PMM->registerFrameOwner(ppn, vpn, pid);
     K_PRP->onAllocate(ppn);
@@ -190,7 +192,9 @@ void VirtualMemoryManager::evictPage()
     Addr victimPPN = static_cast<Addr>(found);
     const FrameInfo& info = K_PMM->getFrameTable()[victimPPN];
     Process* process = K_PROC_MANAGER->processList[info.ownerPid];
-    PTE& pte = (*process->getPageTable())[info.vpn];
+    auto it = process->getPageTable()->find(info.vpn);
+    if (it == process->getPageTable()->end()) PANIC("Victim frame has no page table entry!");
+    PTE& pte = it->second;
     Addr paddr = victimPPN * KERNEL_PAGE_SIZE;
 
     // read only section or clean page, load from file

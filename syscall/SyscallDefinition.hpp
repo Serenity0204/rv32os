@@ -3,12 +3,6 @@
 #include <string>
 #include <unordered_map>
 
-struct SyscallStatus
-{
-    bool needReschedule = false;
-    bool error = false;
-};
-
 enum class SyscallID : int
 {
     SYS_EXIT = 0,
@@ -42,7 +36,7 @@ inline const std::unordered_map<SyscallID, std::string> sysCallNameMap = {
     {SyscallID::SYS_MUTEX_CREATE, "mutex create syscall"},
     {SyscallID::SYS_MUTEX_LOCK, "mutex lock syscall"},
     {SyscallID::SYS_MUTEX_UNLOCK, "mutex unlock syscall"},
-    {SyscallID::SYS_OPEN, "open yscall"},
+    {SyscallID::SYS_OPEN, "open syscall"},
     {SyscallID::SYS_CLOSE, "close syscall"},
     {SyscallID::SYS_CREATE, "create syscall"},
     {SyscallID::SYS_SBRK, "sbrk syscall"},
@@ -69,6 +63,5 @@ struct SyscallResult
     Word returnValue = 0;
     bool hasReturnValue = true;
     bool error = false;
-    bool needReschedule = false;
     bool advancePC = true;
 };

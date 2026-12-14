@@ -169,5 +169,7 @@ bool Kernel::readGuestString(Addr addr, std::string& out, std::size_t maxLen)
         if (c == 0) return true;
         out += c;
     }
-    return true;
+
+    // no terminator within maxLen, do not hand out a truncated string
+    return false;
 }

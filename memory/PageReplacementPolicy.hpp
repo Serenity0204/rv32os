@@ -3,6 +3,7 @@
 #include "Process.hpp"
 #include <cstddef>
 #include <queue>
+#include <utility>
 #include <vector>
 
 struct FrameInfo
@@ -33,9 +34,13 @@ public:
 class FIFOPolicy : public PageReplacementPolicy
 {
 public:
+    void init(std::size_t totalFrames) override;
     void onAllocate(size_t ppn) override;
+    void onFree(std::size_t ppn) override;
     int findVictim(const std::vector<FrameInfo>&, const std::vector<Process*>&) override;
 
 private:
-    std::queue<std::size_t> queue;
+    // queue entry is {ppn, generation}, only the latest generation of a frame is valid
+    std::queue<std::pair<std::size_t, std::size_t>> queue;
+    std::vector<std::size_t> generation;
 };
