@@ -2,12 +2,12 @@
 
 #include "Bus.hpp"
 #include "Common.hpp"
-#include "Csr.hpp"
+#include "CSR.hpp"
 #include "RegFile.hpp"
-#include "Tlb.hpp"
+#include "TLB.hpp"
 
-class Clint;
-class Uart;
+class CLINT;
+class UART;
 class Executor;
 
 // exception or interrupt raised by the last step, value goes to mtval
@@ -31,7 +31,7 @@ public:
 
     // PC
     inline Addr getPC() { return this->pc; }
-    inline void setPC(Addr newPc) { this->pc = newPc; }
+    inline void setPC(Addr newPC) { this->pc = newPC; }
 
     // trap taken by the last step (mepc/mcause/mtval are already updated)
     inline bool hasTrap() const { return this->trap.pending; }
@@ -50,9 +50,9 @@ public:
     void setInterruptPending(Word bit, bool pending);
 
     // the CLINT derives mtime from instret and is told when an instruction retires
-    inline void attachClint(Clint* timer) { this->clint = timer; }
+    inline void attachCLINT(CLINT* timer) { this->clint = timer; }
     // the UART is the only external interrupt source; wfi may wait on host stdin for it
-    inline void attachUart(Uart* serial) { this->uart = serial; }
+    inline void attachUART(UART* serial) { this->uart = serial; }
     inline uint64_t getInstret() const { return this->instret; }
     // instructions retired in M-mode (the kernel), the rest of instret ran in U-mode
     inline uint64_t getMachineInstret() const { return this->machineInstret; }
@@ -70,14 +70,14 @@ public:
 private:
     RegFile regs;
     Bus bus;
-    Tlb tlb;
+    TLB tlb;
     Addr pc;
     // set by branches and jumps, step() moves pc to it when the instruction retires
     Addr nextPC;
     PrivilegeMode mode;
     Trap trap;
-    Clint* clint = nullptr;
-    Uart* uart = nullptr;
+    CLINT* clint = nullptr;
+    UART* uart = nullptr;
 
     // CSRs
     Word mstatus;

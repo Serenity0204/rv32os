@@ -88,7 +88,7 @@ public:
 
 public:
     // getters and setters
-    inline int getPid() const { return this->pcb->pid; }
+    inline int getPID() const { return this->pcb->pid; }
     inline klib::String getName() const { return this->pcb->name; }
     inline void setName(klib::String n) { this->pcb->name = n; }
 

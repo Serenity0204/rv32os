@@ -1,5 +1,5 @@
 #include "Kernel.hpp"
-#include "CsrAccess.hpp"
+#include "CSRAccess.hpp"
 #include "Format.hpp"
 #include "HAL.hpp"
 #include "KernelAlias.hpp"
@@ -63,8 +63,8 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
     STATS.addInstructions(userInstructions);
 
     // the CPU is in M-mode with mcause/mtval set, mepc is in the trap frame
-    Word cause = CsrAccess::read<CSR_MCAUSE>();
-    Word tval = CsrAccess::read<CSR_MTVAL>();
+    Word cause = CSRAccess::read<CSR_MCAUSE>();
+    Word tval = CSRAccess::read<CSR_MTVAL>();
     switch (cause)
     {
     case CAUSE_MACHINE_TIMER_INT:
@@ -94,7 +94,7 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
     }
 
     // mtime counts kernel instructions too: the quantum may also run out while the kernel works for the thread
-    bool timerExpired = cause == CAUSE_MACHINE_TIMER_INT || (CsrAccess::read<CSR_MIP>() & MIP_MTIP);
+    bool timerExpired = cause == CAUSE_MACHINE_TIMER_INT || (CSRAccess::read<CSR_MIP>() & MIP_MTIP);
 
     // back to U-mode at the trap frame's pc: retries a faulting instruction, or the instruction after an ecall.
     // a killed or blocked thread is switched away, its trap frame keeps where it stopped
@@ -104,7 +104,7 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
 
 void Kernel::handleKernelTrap()
 {
-    PANIC(klib::format("Trap in the kernel: mcause %s mepc %s mtval %s", klib::toHex(CsrAccess::read<CSR_MCAUSE>()).c_str(), klib::toHex(CsrAccess::read<CSR_MEPC>()).c_str(), klib::toHex(CsrAccess::read<CSR_MTVAL>()).c_str()));
+    PANIC(klib::format("Trap in the kernel: mcause %s mepc %s mtval %s", klib::toHex(CSRAccess::read<CSR_MCAUSE>()).c_str(), klib::toHex(CSRAccess::read<CSR_MEPC>()).c_str(), klib::toHex(CSRAccess::read<CSR_MTVAL>()).c_str()));
 }
 
 TrapFrame* Kernel::enterUser(bool newQuantum)
@@ -130,7 +130,7 @@ void Kernel::idle()
     UART_HAL->setRxInterrupt(true);
     // mstatus.MIE stays 0: wfi wakes on mip & mie anyway and the interrupt is handled here. it is never taken
     // as a trap (mscratch is 0 while the kernel runs, trap.S would treat it as a kernel fault and panic)
-    while (!(CsrAccess::read<CSR_MIP>() & MIP_MEIP)) asm volatile("wfi" ::: "memory");
+    while (!(CSRAccess::read<CSR_MIP>() & MIP_MEIP)) asm volatile("wfi" ::: "memory");
     Kernel::handleExternalInterrupt();
     // the thread that runs next gets a full quantum
     Kernel::handleTimerInterrupt();
@@ -188,7 +188,7 @@ void Kernel::handleSyscall(SyscallID id)
 
     if (result.error)
     {
-        bool killed = K_PROC_MANAGER->killProcess(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPid());
+        bool killed = K_PROC_MANAGER->killProcess(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPID());
         if (!killed) PANIC("Failed to kill process after Syscall Error!");
     }
     // no preempt here: the trap return path switches away from a blocked or terminated thread
@@ -196,7 +196,7 @@ void Kernel::handleSyscall(SyscallID id)
 
 void Kernel::killCurrentProcess()
 {
-    bool killed = K_PROC_MANAGER->killProcess(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPid());
+    bool killed = K_PROC_MANAGER->killProcess(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPID());
     if (!killed) PANIC("KERNEL PANIC: Failed to kill process after fatal trap!");
 }
 
@@ -241,7 +241,7 @@ PTE* Kernel::resolvePage(Thread* current, Addr addr, AccessType access)
     else if (access == AccessType::Execute) allowed = pte.canExecute;
     if (!allowed)
     {
-        LOG(KERNEL, ERROR, "Protection Fault: Thread " + klib::toString(current->getTid()) + " tried to access protected " + klib::toHex(addr));
+        LOG(KERNEL, ERROR, "Protection Fault: Thread " + klib::toString(current->getTID()) + " tried to access protected " + klib::toHex(addr));
         return nullptr;
     }
 
@@ -276,7 +276,7 @@ void Kernel::handlePageFault(Addr faultAddr, AccessType access)
 void Kernel::handleFatalTrap(Word cause, Word tval)
 {
     Thread* current = K_PROC_MANAGER->getCurrentThread();
-    LOG(KERNEL, ERROR, "Thread " + klib::toString(current->getTid()) + " (PID " + klib::toString(current->getProcess()->getPid()) + ") trapped with cause " + klib::toString(cause) + " at " + klib::toHex(current->getPC()) + " (tval " + klib::toHex(tval) + ")");
+    LOG(KERNEL, ERROR, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(current->getProcess()->getPID()) + ") trapped with cause " + klib::toString(cause) + " at " + klib::toHex(current->getPC()) + " (tval " + klib::toHex(tval) + ")");
     Kernel::killCurrentProcess();
 }
 

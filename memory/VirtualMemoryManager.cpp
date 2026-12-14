@@ -1,5 +1,5 @@
 #include "VirtualMemoryManager.hpp"
-#include "CsrAccess.hpp"
+#include "CSRAccess.hpp"
 #include "Format.hpp"
 #include "HAL.hpp"
 #include "KernelAlias.hpp"
@@ -20,7 +20,7 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     // beyond the user address space: the page table pool only covers VIRTUAL_MEMORY_SIZE
     if (faultAddr >= VIRTUAL_MEMORY_SIZE)
     {
-        LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTid()) + " (PID " + klib::toString(process->getPid()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
+        LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTID()) + " (PID " + klib::toString(process->getPID()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
         return false;
     }
 
@@ -30,7 +30,7 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     // faulting when the pte clearly still exists, it's a permission error
     if (it != pageTable->end() && it->second.valid)
     {
-        LOG(KERNEL, ERROR, "Protection Fault: Thread " + klib::toString(currentThread->getTid()) + " tried to access protected " + klib::toHex(faultAddr));
+        LOG(KERNEL, ERROR, "Protection Fault: Thread " + klib::toString(currentThread->getTID()) + " tried to access protected " + klib::toHex(faultAddr));
         return false;
     }
 
@@ -54,7 +54,7 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     }
 
     // If it's not stack, it's a real crash (SegFault), return false to let the handler handle it
-    LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTid()) + " (PID " + klib::toString(process->getPid()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
+    LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTID()) + " (PID " + klib::toString(process->getPID()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
     return false;
 }
 
@@ -67,7 +67,7 @@ bool VirtualMemoryManager::handleSwapIn(Process* proc, Addr vpn)
     if (pte.swapped && !pte.valid)
     {
         LOG(MMU, INFO, "Swap-In VPN " + klib::toHex(vpn));
-        Addr newPAddr = this->allocateFrame(proc->getPid(), vpn, false);
+        Addr newPAddr = this->allocateFrame(proc->getPID(), vpn, false);
         int slot = static_cast<int>(pte.ppn);
         // DMA the swap block straight into the frame
         K_SWAP->swapIn(newPAddr, slot);
@@ -91,12 +91,12 @@ bool VirtualMemoryManager::handleStackGrowth(Process* proc, Addr faultAddr, Addr
     for (Thread* t : proc->getThreads())
     {
         Addr stackTop = t->getStackTop();
-        size_t stackSize = (t->getTid() == 0) ? MAIN_STACK_SIZE : THREAD_STACK_SIZE;
+        size_t stackSize = (t->getTID() == 0) ? MAIN_STACK_SIZE : THREAD_STACK_SIZE;
         Addr stackBottom = stackTop - stackSize;
 
         if (faultAddr >= stackBottom && faultAddr < stackTop)
         {
-            Addr paddr = this->allocateFrame(proc->getPid(), vpn);
+            Addr paddr = this->allocateFrame(proc->getPID(), vpn);
             PTE& pte = (*proc->getPageTable())[vpn];
             pte.ppn = paddr >> 12;
             pte.valid = true;
@@ -116,7 +116,7 @@ bool VirtualMemoryManager::handleHeapGrowth(Process* proc, Addr faultAddr, Addr 
 {
     if (faultAddr >= HEAP_START && faultAddr < proc->getProgramBreak())
     {
-        Addr paddr = this->allocateFrame(proc->getPid(), vpn);
+        Addr paddr = this->allocateFrame(proc->getPID(), vpn);
         PTE& pte = (*proc->getPageTable())[vpn];
         pte.ppn = paddr >> 12;
         pte.valid = true;
@@ -143,7 +143,7 @@ bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr
     }
     if (!inSegment) return false;
 
-    Addr paddr = this->allocateFrame(proc->getPid(), vpn);
+    Addr paddr = this->allocateFrame(proc->getPID(), vpn);
     Addr pageStartVAddr = vpn * KERNEL_PAGE_SIZE;
     PTE& pte = (*proc->getPageTable())[vpn];
 
@@ -221,7 +221,7 @@ void VirtualMemoryManager::evictPage()
 
     size_t victimIndex = static_cast<size_t>(found);
     const FrameInfo& info = K_PMM->getFrameTable()[victimIndex];
-    Process* process = K_PROC_MANAGER->processList[info.ownerPid];
+    Process* process = K_PROC_MANAGER->processList[info.ownerPID];
     auto it = process->getPageTable()->find(info.vpn);
     if (it == process->getPageTable()->end()) PANIC("Victim frame has no page table entry!");
     PTE& pte = it->second;
@@ -264,7 +264,7 @@ void VirtualMemoryManager::mapPage(Process* process, Addr vpn, PTE& pte)
     if (hwPageTable->isDirty(vpn)) pte.dirty = true;
     pte.referenced = true;
     hwPageTable->map(vpn, pte.ppn, pte.canRead, pte.canWrite, pte.canExecute);
-    CsrAccess::sfenceVma(vpn << 12, static_cast<Word>(process->getPid()));
+    CSRAccess::sfenceVMA(vpn << 12, static_cast<Word>(process->getPID()));
 }
 
 void VirtualMemoryManager::unmapPage(Process* process, Addr vpn, PTE& pte)
@@ -272,5 +272,5 @@ void VirtualMemoryManager::unmapPage(Process* process, Addr vpn, PTE& pte)
     Sv32PageTable* hwPageTable = process->getHwPageTable();
     if (hwPageTable->isDirty(vpn)) pte.dirty = true;
     hwPageTable->unmap(vpn);
-    CsrAccess::sfenceVma(vpn << 12, static_cast<Word>(process->getPid()));
+    CSRAccess::sfenceVMA(vpn << 12, static_cast<Word>(process->getPID()));
 }

@@ -1,22 +1,22 @@
-#include "Clint.hpp"
+#include "CLINT.hpp"
 #include "Machine.hpp"
 
-Clint::Clint(Machine* cpu) : cpu(cpu)
+CLINT::CLINT(Machine* cpu) : cpu(cpu)
 {
 }
 
-uint64_t Clint::getTime() const
+uint64_t CLINT::getTime() const
 {
     return this->cpu->getInstret() + this->idleTime;
 }
 
-void Clint::updateTimer()
+void CLINT::updateTimer()
 {
     this->timerPending = this->getTime() >= this->mtimecmp;
     this->cpu->setInterruptPending(MIP_MTIP, this->timerPending);
 }
 
-void Clint::idleUntilDeadline(uint64_t instret)
+void CLINT::idleUntilDeadline(uint64_t instret)
 {
     // a timer that never fires would sleep forever, treat wfi as a nop then
     if (this->mtimecmp == UINT64_MAX) return;
@@ -25,7 +25,7 @@ void Clint::idleUntilDeadline(uint64_t instret)
     this->updateTimer();
 }
 
-Word Clint::load(Addr offset, std::size_t)
+Word CLINT::load(Addr offset, std::size_t)
 {
     switch (offset)
     {
@@ -42,7 +42,7 @@ Word Clint::load(Addr offset, std::size_t)
     }
 }
 
-void Clint::store(Addr offset, std::size_t, Word value)
+void CLINT::store(Addr offset, std::size_t, Word value)
 {
     switch (offset)
     {

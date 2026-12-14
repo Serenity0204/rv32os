@@ -4,13 +4,13 @@
 
 // cache of successful Sv32 walks: fully associative, ASID tagged (global entries match every ASID),
 // empty slot first then round-robin replacement. a miss or a hit that does not allow the access goes to the walker
-class Tlb
+class TLB
 {
 public:
     static const std::size_t NUM_ENTRIES = 64;
 
-    Tlb();
-    ~Tlb() = default;
+    TLB();
+    ~TLB() = default;
 
     // false on a miss; a hit that does not allow the access (or a store to a clean page) drops the entry so the walker runs again
     bool translate(Addr vaddr, Word asid, AccessType access, Addr& paddr);
@@ -18,8 +18,8 @@ public:
     // caches a successful walk: the leaf pte after the A/D update, megapage for a level 1 leaf
     void insert(Word asid, Addr vaddr, Word pte, bool megapage);
 
-    // sfence.vma: hasAddr limits it to the page of vaddr, hasAsid to the non-global entries of asid
-    void flush(bool hasAddr, Addr vaddr, bool hasAsid, Word asid);
+    // sfence.vma: hasAddr limits it to the page of vaddr, hasASID to the non-global entries of asid
+    void flush(bool hasAddr, Addr vaddr, bool hasASID, Word asid);
 
 private:
     struct Entry

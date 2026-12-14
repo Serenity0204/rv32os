@@ -6,9 +6,9 @@ enum class DeviceType
 {
     Disk,
     SysCon,
-    Uart,
-    Clint,
-    Rtc,
+    UART,
+    CLINT,
+    RTC,
     DebugPort,
     Count
 };

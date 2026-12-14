@@ -1,5 +1,5 @@
 #include "DebugPortDriver.hpp"
-#include "Mmio.hpp"
+#include "MMIO.hpp"
 
 DebugPortDriver::DebugPortDriver(Addr base) : base(base)
 {
@@ -7,8 +7,8 @@ DebugPortDriver::DebugPortDriver(Addr base) : base(base)
 
 void DebugPortDriver::write(Word channel, const char* text, size_t length)
 {
-    Mmio::write32(this->base + DEBUGPORT_CHANNEL, channel);
-    for (size_t i = 0; i < length; ++i) Mmio::write8(this->base + DEBUGPORT_DATA, static_cast<Byte>(text[i]));
+    MMIO::write32(this->base + DEBUGPORT_CHANNEL, channel);
+    for (size_t i = 0; i < length; ++i) MMIO::write8(this->base + DEBUGPORT_DATA, static_cast<Byte>(text[i]));
 }
 
 DeviceType DebugPortDriver::getType() const

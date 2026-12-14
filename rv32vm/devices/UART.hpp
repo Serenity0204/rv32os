@@ -9,11 +9,11 @@ class Machine;
 // 16550 subset on the host console: THR writes go to stdout, RBR reads come from host stdin through an RX FIFO.
 // host stdin is read without blocking (LSR/RBR reads with an empty FIFO, the run loop's periodic poll, wfi);
 // with IER.ERBFI the UART raises MEIP while a byte is buffered or the input ended. end of input is permanent
-class Uart : public BusDevice
+class UART : public BusDevice
 {
 public:
-    explicit Uart(Machine* cpu);
-    ~Uart();
+    explicit UART(Machine* cpu);
+    ~UART();
 
     Word load(Addr offset, std::size_t size) override;
     void store(Addr offset, std::size_t size, Word value) override;
@@ -31,9 +31,9 @@ public:
 private:
     Machine* cpu;
     std::string txBuffer;
-    std::deque<Byte> rxFifo;
+    std::deque<Byte> rxFIFO;
     Word ier = 0;
-    bool rxEof = false;
+    bool rxEOF = false;
 
     // MEIP follows IER.ERBFI and (RX FIFO not empty or end of input)
     void updateInterrupt();

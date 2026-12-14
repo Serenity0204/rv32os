@@ -54,7 +54,7 @@ public:
     Thread(int id, Process* parent, Addr entry, Addr stack);
 
     ~Thread();
-    inline int getTid() const { return this->tcb->tid; }
+    inline int getTID() const { return this->tcb->tid; }
     inline ThreadState getState() const { return this->tcb->state; }
     inline void setState(ThreadState s) { this->tcb->state = s; }
 

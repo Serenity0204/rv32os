@@ -258,13 +258,13 @@ void Executor::execAND(Machine& cpu, Word instr)
 }
 
 // CSR
-void Executor::accessCSR(Machine& cpu, Word instr, Word operand, CsrOp op)
+void Executor::accessCSR(Machine& cpu, Word instr, Word operand, CSROp op)
 {
     Word csr = instr >> 20;
     Word rd = Decoder::rd(instr);
 
     // csrrs/csrrc with x0 (or uimm 0) only read
-    bool writes = (op == CsrOp::Write) || Decoder::rs1(instr) != 0;
+    bool writes = (op == CSROp::Write) || Decoder::rs1(instr) != 0;
 
     // csr bits 9:8 hold the lowest privilege allowed, bits 11:10 == 3 mean read-only
     Word minMode = (csr >> 8) & 3;
@@ -285,8 +285,8 @@ void Executor::accessCSR(Machine& cpu, Word instr, Word operand, CsrOp op)
     if (writes)
     {
         Word newValue = operand;
-        if (op == CsrOp::Set) newValue = oldValue | operand;
-        else if (op == CsrOp::Clear) newValue = oldValue & ~operand;
+        if (op == CSROp::Set) newValue = oldValue | operand;
+        else if (op == CSROp::Clear) newValue = oldValue & ~operand;
         if (!cpu.csrWrite(csr, newValue))
         {
             cpu.raiseIllegal(instr);
@@ -298,28 +298,28 @@ void Executor::accessCSR(Machine& cpu, Word instr, Word operand, CsrOp op)
 
 void Executor::execCSRRW(Machine& cpu, Word instr)
 {
-    Executor::accessCSR(cpu, instr, cpu.regs[Decoder::rs1(instr)], CsrOp::Write);
+    Executor::accessCSR(cpu, instr, cpu.regs[Decoder::rs1(instr)], CSROp::Write);
 }
 void Executor::execCSRRS(Machine& cpu, Word instr)
 {
-    Executor::accessCSR(cpu, instr, cpu.regs[Decoder::rs1(instr)], CsrOp::Set);
+    Executor::accessCSR(cpu, instr, cpu.regs[Decoder::rs1(instr)], CSROp::Set);
 }
 void Executor::execCSRRC(Machine& cpu, Word instr)
 {
-    Executor::accessCSR(cpu, instr, cpu.regs[Decoder::rs1(instr)], CsrOp::Clear);
+    Executor::accessCSR(cpu, instr, cpu.regs[Decoder::rs1(instr)], CSROp::Clear);
 }
 void Executor::execCSRRWI(Machine& cpu, Word instr)
 {
     // the rs1 field is a 5 bit unsigned immediate
-    Executor::accessCSR(cpu, instr, Decoder::rs1(instr), CsrOp::Write);
+    Executor::accessCSR(cpu, instr, Decoder::rs1(instr), CSROp::Write);
 }
 void Executor::execCSRRSI(Machine& cpu, Word instr)
 {
-    Executor::accessCSR(cpu, instr, Decoder::rs1(instr), CsrOp::Set);
+    Executor::accessCSR(cpu, instr, Decoder::rs1(instr), CSROp::Set);
 }
 void Executor::execCSRRCI(Machine& cpu, Word instr)
 {
-    Executor::accessCSR(cpu, instr, Decoder::rs1(instr), CsrOp::Clear);
+    Executor::accessCSR(cpu, instr, Decoder::rs1(instr), CSROp::Clear);
 }
 
 // System

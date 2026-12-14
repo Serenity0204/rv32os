@@ -1,5 +1,5 @@
 #include "Loader.hpp"
-#include "ElfDefs.hpp"
+#include "ELFDefs.hpp"
 #include "Format.hpp"
 #include "KernelAlias.hpp"
 #include "Logger.hpp"
@@ -34,7 +34,7 @@ int Loader::loadELF(const klib::String& filename)
 int Loader::loadFromFile(const klib::String& filename, FileHandleInterface*& file)
 {
     // elf header
-    Elf32Header ehdr;
+    ELF32Header ehdr;
     if (!readAt(file, 0, &ehdr, sizeof(ehdr))) return -1;
 
     // Verify Magic: 0x7F 'E' 'L' 'F'
@@ -47,7 +47,7 @@ int Loader::loadFromFile(const klib::String& filename, FileHandleInterface*& fil
 
     // only 32-bit little endian RISC-V executables
     if (ehdr.e_ident[ELF_EI_CLASS] != ELF_CLASS32 || ehdr.e_ident[ELF_EI_DATA] != ELF_DATA2LSB ||
-        ehdr.e_machine != ELF_EM_RISCV || ehdr.e_phentsize != sizeof(Elf32ProgramHeader))
+        ehdr.e_machine != ELF_EM_RISCV || ehdr.e_phentsize != sizeof(ELF32ProgramHeader))
     {
         LOG(LOADER, ERROR, "Not a RV32 ELF file: " + filename);
         return -1;
@@ -57,8 +57,8 @@ int Loader::loadFromFile(const klib::String& filename, FileHandleInterface*& fil
     klib::Vector<Segment> segments;
     for (int i = 0; i < ehdr.e_phnum; ++i)
     {
-        Elf32ProgramHeader phdr;
-        int offset = static_cast<int>(ehdr.e_phoff + i * sizeof(Elf32ProgramHeader));
+        ELF32ProgramHeader phdr;
+        int offset = static_cast<int>(ehdr.e_phoff + i * sizeof(ELF32ProgramHeader));
         if (!readAt(file, offset, &phdr, sizeof(phdr)))
         {
             LOG(LOADER, ERROR, "Failed to read program headers: " + filename);
@@ -76,7 +76,7 @@ int Loader::loadFromFile(const klib::String& filename, FileHandleInterface*& fil
         segments.push_back(seg);
     }
 
-    int newPid = -1;
+    int newPID = -1;
     for (size_t i = 0; i < K_PROC_MANAGER->processList.size(); ++i)
     {
         Process* p = K_PROC_MANAGER->processList[i];
@@ -85,18 +85,18 @@ int Loader::loadFromFile(const klib::String& filename, FileHandleInterface*& fil
         {
             p->recycle(filename, file);
             file = nullptr;
-            newPid = static_cast<int>(i);
+            newPID = static_cast<int>(i);
             break;
         }
     }
 
     // full
-    if (newPid == -1) return -1;
+    if (newPID == -1) return -1;
 
     // the old exit code of this slot is gone once it is recycled
-    K_PROC_MANAGER->exitCodes.erase(newPid);
+    K_PROC_MANAGER->exitCodes.erase(newPID);
 
-    Process* process = K_PROC_MANAGER->processList[newPid];
+    Process* process = K_PROC_MANAGER->processList[newPID];
     for (const Segment& seg : segments)
     {
         process->getSegments().push_back(seg);
@@ -116,6 +116,6 @@ int Loader::loadFromFile(const klib::String& filename, FileHandleInterface*& fil
 
     K_PROC_MANAGER->activeThreads.push_back(mainThread);
 
-    LOG(LOADER, INFO, "Created Process " + klib::toString(newPid) + ": " + filename);
-    return newPid;
+    LOG(LOADER, INFO, "Created Process " + klib::toString(newPID) + ": " + filename);
+    return newPID;
 }

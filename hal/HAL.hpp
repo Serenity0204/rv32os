@@ -1,15 +1,15 @@
 #pragma once
 #include "BlockDriver.hpp"
-#include "ClintDriver.hpp"
+#include "CLINTDriver.hpp"
 #include "Common.hpp"
 #include "DebugPortDriver.hpp"
 #include "Device.hpp"
 #include "DeviceMap.hpp"
 #include "DiskInterface.hpp"
 #include "KernelAlias.hpp"
-#include "RtcDriver.hpp"
+#include "RTCDriver.hpp"
 #include "SysConDriver.hpp"
-#include "UartDriver.hpp"
+#include "UARTDriver.hpp"
 
 class HAL
 {
@@ -35,7 +35,7 @@ public:
 
 #define DISK_HAL K_HAL->getDevice<DiskInterface>(DeviceType::Disk)
 #define SYSCON_HAL K_HAL->getDevice<SysConDriver>(DeviceType::SysCon)
-#define UART_HAL K_HAL->getDevice<UartDriver>(DeviceType::Uart)
-#define CLINT_HAL K_HAL->getDevice<ClintDriver>(DeviceType::Clint)
-#define RTC_HAL K_HAL->getDevice<RtcDriver>(DeviceType::Rtc)
+#define UART_HAL K_HAL->getDevice<UARTDriver>(DeviceType::UART)
+#define CLINT_HAL K_HAL->getDevice<CLINTDriver>(DeviceType::CLINT)
+#define RTC_HAL K_HAL->getDevice<RTCDriver>(DeviceType::RTC)
 #define DEBUGPORT_HAL K_HAL->getDevice<DebugPortDriver>(DeviceType::DebugPort)

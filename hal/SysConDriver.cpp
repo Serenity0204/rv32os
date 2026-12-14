@@ -1,5 +1,5 @@
 #include "SysConDriver.hpp"
-#include "Mmio.hpp"
+#include "MMIO.hpp"
 
 SysConDriver::SysConDriver(Addr base) : base(base)
 {
@@ -7,7 +7,7 @@ SysConDriver::SysConDriver(Addr base) : base(base)
 
 void SysConDriver::powerOff(Word code)
 {
-    Mmio::write32(this->base, code);
+    MMIO::write32(this->base, code);
 }
 
 void SysConDriver::halt(Word code)

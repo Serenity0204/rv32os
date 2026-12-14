@@ -1,6 +1,6 @@
 #pragma once
 #include "Common.hpp"
-#include "ElfDefs.hpp"
+#include "ELFDefs.hpp"
 #include "HashMap.hpp"
 
 struct PTE
@@ -18,7 +18,7 @@ public:
     bool canExecute = false;
 
 public:
-    static void setPTEFlagsFromElf(PTE& pte, uint32_t flags)
+    static void setPTEFlagsFromELF(PTE& pte, uint32_t flags)
     {
         pte.canRead = (flags & ELF_PF_R);
         pte.canWrite = (flags & ELF_PF_W);

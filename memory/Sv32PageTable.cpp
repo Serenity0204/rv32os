@@ -12,7 +12,7 @@ static size_t freeCount = 0;
 static size_t poolUsed = 0;
 
 // a table page as the PTE that points at it, and back
-static Word tablePte(Word* table)
+static Word tablePTE(Word* table)
 {
     return ((reinterpret_cast<Addr>(table) / SV32_PAGE_SIZE) << PTE_PPN_SHIFT) | PTE_V;
 }
@@ -69,23 +69,23 @@ void Sv32PageTable::ensureRoot()
 Word* Sv32PageTable::leafSlot(Addr vpn) const
 {
     if (this->root == nullptr) return nullptr;
-    Word rootPte = this->root[vpn >> 10];
-    if (!(rootPte & PTE_V)) return nullptr;
-    return &tableOf(rootPte)[vpn & SV32_VPN_MASK];
+    Word rootPTE = this->root[vpn >> 10];
+    if (!(rootPTE & PTE_V)) return nullptr;
+    return &tableOf(rootPTE)[vpn & SV32_VPN_MASK];
 }
 
 void Sv32PageTable::map(Addr vpn, Addr ppn, bool canRead, bool canWrite, bool canExecute)
 {
     this->ensureRoot();
-    Word& rootPte = this->root[vpn >> 10];
-    if (!(rootPte & PTE_V)) rootPte = tablePte(Sv32PageTable::allocTablePage());
+    Word& rootPTE = this->root[vpn >> 10];
+    if (!(rootPTE & PTE_V)) rootPTE = tablePTE(Sv32PageTable::allocTablePage());
 
     // A preset: the walker never writes back for it; D stays clear until the first store
     Word leaf = (ppn << PTE_PPN_SHIFT) | PTE_V | PTE_U | PTE_A;
     if (canRead || canWrite) leaf |= PTE_R;
     if (canWrite) leaf |= PTE_W;
     if (canExecute) leaf |= PTE_X;
-    tableOf(rootPte)[vpn & SV32_VPN_MASK] = leaf;
+    tableOf(rootPTE)[vpn & SV32_VPN_MASK] = leaf;
 }
 
 void Sv32PageTable::unmap(Addr vpn)
@@ -112,7 +112,7 @@ void Sv32PageTable::clear()
     }
 }
 
-Word Sv32PageTable::getSatp(Word asid)
+Word Sv32PageTable::getSATP(Word asid)
 {
     this->ensureRoot();
     return SATP_MODE_SV32 | ((asid & SATP_ASID_MASK) << SATP_ASID_SHIFT) | (reinterpret_cast<Addr>(this->root) / SV32_PAGE_SIZE);

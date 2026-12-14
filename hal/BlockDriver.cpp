@@ -1,23 +1,23 @@
 #include "BlockDriver.hpp"
 #include "Format.hpp"
 #include "KernelPanic.hpp"
-#include "Mmio.hpp"
+#include "MMIO.hpp"
 #include "PhysMem.hpp"
 #include "Stats.hpp"
 #include "Vector.hpp"
 
 BlockDriver::BlockDriver(Addr base, Addr dmaBuffer) : base(base), dmaBuffer(dmaBuffer)
 {
-    this->totalBlocks = Mmio::read32(this->base + BLOCKDEV_NUM_BLOCKS);
+    this->totalBlocks = MMIO::read32(this->base + BLOCKDEV_NUM_BLOCKS);
 }
 
 void BlockDriver::transfer(Word cmd, size_t blockIndex, Addr paddr)
 {
-    Mmio::write32(this->base + BLOCKDEV_BLOCK, static_cast<Word>(blockIndex));
-    Mmio::write32(this->base + BLOCKDEV_PADDR, paddr);
+    MMIO::write32(this->base + BLOCKDEV_BLOCK, static_cast<Word>(blockIndex));
+    MMIO::write32(this->base + BLOCKDEV_PADDR, paddr);
     // synchronous: the command is done when the store returns
-    Mmio::write32(this->base + BLOCKDEV_CMD, cmd);
-    if (Mmio::read32(this->base + BLOCKDEV_STATUS) != BLOCKDEV_STATUS_OK) PANIC("Block device error on block " + klib::toString(blockIndex));
+    MMIO::write32(this->base + BLOCKDEV_CMD, cmd);
+    if (MMIO::read32(this->base + BLOCKDEV_STATUS) != BLOCKDEV_STATUS_OK) PANIC("Block device error on block " + klib::toString(blockIndex));
 }
 
 void BlockDriver::readBlockImpl(size_t blockIndex, klib::Vector<Byte>& buffer)

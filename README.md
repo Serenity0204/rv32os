@@ -1,93 +1,165 @@
 # rv32umos
-> **RISCV-32 User Mode Operating System (rv32umos)** is an educational operating system simulator for studying operating system concepts and implementation. It is inspired by [Nachos](https://en.wikipedia.org/wiki/Not_Another_Completely_Heuristic_Operating_System).
-
-## Overview
-**rv32umos** is an educational operating system that bridges the gap between operating systems theory and hardware. A small RISC-V machine is simulated by a host C++ program (`./rv32umos`); the operating system itself is a bare-metal guest kernel written in freestanding C++ that boots on that machine and runs unmodified RV32 user ELF programs.
+> A small RV32 operating system kernel and the RISC-V machine it boots on, both in this repository. The kernel is freestanding C++ cross-compiled for RV32IM; the machine is a host C++ emulator. Unmodified RV32 user ELFs run on top.
 
 Features:
-* A 32-bit RISC-V machine (RV32IM + Zicsr) with M and U privilege modes, traps and interrupts
-* Sv32 virtual memory: a hardware page table walker with hardware A/D bits, a 64-entry ASID TLB and sfence.vma
+* RV32IM + Zicsr machine with M/U modes, traps and interrupts
+* Sv32 virtual memory: hardware page walk, hardware A/D bits, 64-entry ASID TLB, `sfence.vma`
 * Demand paging, page replacement and swap
-* A preemptive round-robin scheduler driven by a timer interrupt
-* Threads, processes, mutexes, join and exit syscalls
-* A block device with an on-disk filesystem and a VFS layer
-* An interrupt-driven console: threads waiting for input sleep while the others keep running
-* A custom system call ABI for user-program interaction
+* Preemptive round-robin scheduling on a timer interrupt
+* Processes, threads, mutexes, join/exit
+* On-disk filesystem behind a VFS layer
+* Interrupt-driven console: a reader sleeps, the others keep running
 
-## Toolchain Requirements
-* Host: CMake (3.10 or newer) and a C++17 g++
-* Cross: `riscv64-unknown-elf-gcc`, `-g++`, `-ld` and `-nm`, GCC 10 with the `rv32im/ilp32` multilib. The toolchain is tested with SiFive GCC 10.1.0-2020.08.2:
+## Architecture
+```mermaid
+flowchart TB
+    subgraph USER["User programs · U-mode · programs/*.elf"]
+        APP["test programs + user/lib"]
+    end
+
+    subgraph KERNEL["Kernel · M-mode · build/kernel.elf"]
+        TRAP["trap.S"] --> HT["Kernel::handleTrap"]
+        HT --> SYS["SyscallHandler"]
+        HT --> VMM["VMM / PMM / Swap<br/>Sv32 page tables"]
+        HT --> SCHED["Scheduler<br/>ProcessManager"]
+        SYS --> VFS["VFS / filesystem"]
+        VFS --> HAL["HAL drivers"]
+        VMM --> HAL
+        SCHED --> HAL
+    end
+
+    subgraph MACHINE["Machine · host · ./rv32umos"]
+        CPU["CPU<br/>RV32IM + Zicsr"] --> MMU["Sv32 MMU + TLB"]
+        MMU --> BUS["Bus"]
+        CPU --> BUS
+        BUS --> RAM["RAM 8 MB"]
+        BUS --> DEV["CLINT · UART · Block device<br/>Debug port · RTC · SysCon"]
+    end
+
+    APP -- "ecall / page fault / interrupt" --> TRAP
+    TRAP -- "mret" --> APP
+    HAL -- "MMIO + CSRs" --> BUS
+    DEV -- "timer / UART interrupt" --> CPU
+```
+
+The kernel and the machine meet only through hardware: the machine loads `kernel.elf` at `0x8000_0000` with `a1 = &BootInfo`, the kernel drives devices through MMIO and CSRs, and user programs reach the kernel through traps.
+
+### Physical memory map
+| Address | Device |
+|---|---|
+| `0x0010_0000` | SysCon: write = power off with that exit code |
+| `0x0200_0000` | CLINT: `mtimecmp` +0x4000, `mtime` +0xBFF8 (`mtime` = retired instructions) |
+| `0x1000_0000` | UART (16550 subset, drives `mip.MEIP` directly, no PLIC) |
+| `0x1000_1000` | Block device (4 KB block per command, DMA) |
+| `0x1000_2000` | Debug port (log / stats / panic channels) |
+| `0x1000_3000` | RTC (ms) |
+| `0x8000_0000` | RAM 8 MB: kernel image, page-table pool, heap, 64 KB stack · user frame pool from `0x8040_0000` · BootInfo at the top |
+
+CSRs: the usual M-mode set plus `satp` (0x180). Non-standard on purpose: there is no S-mode, yet `satp`, the Sv32 walk and `sfence.vma` follow the privileged spec and translate U-mode accesses; M-mode is always physical.
+
+## Source layout
+```
+rv32umos/
+├── main.cpp            machine front end: CLI, disk image, BootInfo, run loop     (host)
+├── rv32vm/             CPU (Machine, Decoder, Executor), Bus, RAM, TLB             (host)
+│   └── devices/        CLINT, UART, BlockDevice, DebugPort, RTC, SysCon            (host)
+├── tools/              mkdisk + DiskImage: pack programs/*.elf into disk.img       (host)
+├── common/             shared constants, CSR numbers, BootInfo, Logger, Stats      (both)
+├── RV32UMOS.cpp        kernel boot path: init → load programs → start              (kernel)
+├── kernel/             Kernel::handleTrap, guest memory access, panic              (kernel)
+│   └── arch/           boot.S, trap.S, kernel.ld, KernelHeap, C++ runtime          (kernel)
+├── hal/                MMIO / CSRAccess / PhysMem + device drivers                 (kernel)
+├── klib/               Vector, HashMap, String, Queue, format, mem*                (kernel)
+├── process/            Process, ProcessManager, ELF Loader                         (kernel)
+├── thread/             Thread, TrapFrame                                           (kernel)
+├── scheduler/          round-robin Scheduler                                       (kernel)
+├── memory/             VMM, PMM, Swap, FIFO replacement, Sv32PageTable             (kernel)
+├── sync/               Mutex                                                       (kernel)
+├── syscall/            syscall IDs and handlers                                    (kernel)
+├── filesystem/         VFS, on-disk filesystem, console / disk file handles        (kernel)
+├── disk/               block device interface                                      (kernel)
+├── user/
+│   ├── lib/            start.S, syscall wrappers, minimal libc                     (user)
+│   └── programs/       test1–19.c → programs/*.elf                                 (user)
+├── tests/isa/          bare-metal assembly tests for the machine (-raw)            (tests)
+└── scripts/            cross-compile, kernel check, test runners, user linker.ld   (build)
+```
+
+## How it runs
+### Boot
+```mermaid
+sequenceDiagram
+    participant H as Host main.cpp
+    participant B as boot.S
+    participant K as Kernel
+    participant U as User program
+    H->>H: load kernel.elf + disk.img, write BootInfo
+    H->>B: pc = 0x8000_0000, a1 = BootInfo
+    B->>K: stack, clear .bss, mtvec = trapEntry, kmain
+    K->>K: drivers, mount filesystem, load ELF headers
+    K->>U: arm timer, write satp, mret
+```
+
+### Every trap
+```mermaid
+sequenceDiagram
+    participant U as User thread
+    participant M as Machine
+    participant T as trap.S
+    participant K as Kernel handleTrap
+    U->>M: ecall / page fault / timer / UART
+    M->>T: mepc, mcause, mtval, jump to mtvec
+    T->>T: save registers in the thread's TrapFrame
+    T->>K: handleTrap
+    K->>K: handle the cause, maybe pick another thread
+    K-->>T: TrapFrame to resume
+    T->>U: restore registers, mret
+```
+
+| Trap | Kernel | Resumes |
+|---|---|---|
+| `ecall` | `SyscallHandler`, result in `a0` | next instruction |
+| page fault 12/13/15 | VMM: lazy ELF load, stack/heap growth or swap-in, then installs the Sv32 leaf; otherwise kills the process | same instruction |
+| timer (5000 instructions) | `Scheduler::preempt`, `satp` of the next process | next thread |
+| UART interrupt | wakes threads waiting for input | readers re-run their `read` |
+| `read` with no input | thread BLOCKED; `wfi` idle if nothing can run | same `ecall` later |
+| last thread exits | stats to the debug port, SysCon power off | — |
+
+### A U-mode memory access
+```mermaid
+flowchart LR
+    VA["virtual address"] --> TLB{"TLB hit?"}
+    TLB -- yes --> PA["physical address"]
+    TLB -- no --> WALK["walk satp root → leaf<br/>set A / D"]
+    WALK -- ok --> FILL["fill TLB"] --> PA
+    WALK -- fault --> PF["page fault → kernel"]
+    PF --> VMM["VMM brings page in<br/>writes leaf + sfence.vma"]
+    VMM --> RETRY["retry instruction"]
+```
+
+The kernel keeps its own `PageTable` (HashMap) for swap slots, permissions and lazy loading; resident pages are mirrored into the per-process Sv32 table. ASID = pid. Eviction unmaps the page, fences it and reads the hardware D bit to decide whether to swap.
+
+## Toolchain
+* Host: CMake ≥ 3.10, C++17 g++
+* Cross: `riscv64-unknown-elf-{gcc,g++,ld,nm}`, GCC 10 with the `rv32im/ilp32` multilib (tested: SiFive GCC 10.1.0-2020.08.2). GCC ≥ 12 needs `_zicsr` and is not supported; Ubuntu's `gcc-riscv64-unknown-elf` has no g++.
   ```bash
   curl -fsSLO https://static.dev.sifive.com/dev-tools/freedom-tools/v2020.08/riscv64-unknown-elf-gcc-10.1.0-2020.08.2-x86_64-linux-ubuntu14.tar.gz
   tar -xzf riscv64-unknown-elf-gcc-10.1.0-2020.08.2-x86_64-linux-ubuntu14.tar.gz
   export PATH="$PWD/riscv64-unknown-elf-gcc-10.1.0-2020.08.2-x86_64-linux-ubuntu14/bin:$PATH"
   ```
-* GCC 12 or newer would need `_zicsr` in `-march` and is not supported. The Ubuntu package `gcc-riscv64-unknown-elf` has no g++, so it cannot build the kernel.
-* `RISCV_PREFIX` overrides the tool prefix (default `riscv64-unknown-elf-`), e.g. `RISCV_PREFIX=riscv64-linux-gnu- bash build.sh`.
+* `RISCV_PREFIX` overrides the tool prefix (default `riscv64-unknown-elf-`).
 
 ## Build and Run
 ```bash
-bash build.sh [Release|Debug]   # default Release
+bash build.sh [Release|Debug]   # ./rv32umos, build/kernel.elf, build/disk.img, programs/*.elf
 bash clean.sh
-```
-The build produces `./rv32umos` (the machine), `build/kernel.elf` (the guest kernel), `build/disk.img` (the disk with every `programs/*.elf`) and `programs/*.elf` (compiled from `user/programs/*.c`). Release is much faster than Debug, use Debug only to debug the simulator itself.
 
-**Adding programs**: put `user/programs/<name>.c` in the tree (only `user/lib/` is available to it) and rebuild.
-
-```bash
 ./rv32umos programs/<a.elf> [programs/<b.elf> ...] [-logs] [-persist]
-./rv32umos -raw test.elf
+./rv32umos -raw test.elf        # bare-metal ELF in M-mode, no kernel
 ```
-* `-logs`: print the kernel log and statistics channel
-* `-persist`: write the disk image back to `build/disk.img` at exit
-* `-raw`: run a bare-metal ELF in M-mode with no kernel; the exit code comes from SysCon, at most 50M instructions
-
-Stdin is the console. A program that reads it sleeps until input arrives while the other programs keep running. End of input (Ctrl-D, end of a pipe, closed stdin) makes `read` return 0.
-
-## Architecture
-```
- host: ./rv32umos (rv32vm/ + main.cpp + tools/DiskImage)
- +-------------------------------------------------------------+
- | Machine: RV32IM + Zicsr, M/U mode, mret/wfi, traps/irq      |
- |   Sv32 MMU: satp walk + 64-entry ASID TLB (U-mode only)     |
- | Bus: RAM 0x8000_0000 (8MB) | CLINT 0x0200_0000              |
- |      UART 0x1000_0000 | BlockDev 0x1000_1000 (DMA, 4K)      |
- |      DebugPort 0x1000_2000 | RTC 0x1000_3000                |
- |      SysCon 0x0010_0000 (poweroff + exit code)              |
- +-------------------------------------------------------------+
-        ^ loads build/kernel.elf, pc = entry, a1 = &BootInfo
- guest kernel (root dirs, freestanding RV32, M-mode)
- +-------------------------------------------------------------+
- | kernel/arch: boot.S, trap.S, kernel.ld                      |
- | hal/: CSR / MMIO / drivers (UART, CLINT, block, ...)        |
- | Kernel::handleTrap -> syscall / page fault / timer / UART   |
- | ProcessManager, Scheduler, VMM/PMM/Swap, VFS (on disk)      |
- | klib: Vector, HashMap, String, Queue, kprintf, mem*         |
- +-------------------------------------------------------------+
-        ^ ecall / page fault / interrupts (U-mode user ELFs)
-```
-
-### Memory map
-| Address | Size | Device |
-|---|---|---|
-| `0x0010_0000` | 4 KB | SysCon: writing a word powers off with that exit code |
-| `0x0200_0000` | 64 KB | CLINT: `mtimecmp` +0x4000, `mtime` +0xBFF8 (`mtime` = retired instructions) |
-| `0x1000_0000` | 256 B | UART: RBR/THR +0, IER +1 (bit 0 = RX interrupt), LSR +5 (DR bit 0, THRE bit 5, TEMT bit 6, EOF bit 7 custom). It drives `mip.MEIP` directly, there is no PLIC |
-| `0x1000_1000` | 4 KB | Block device (one 4 KB block per command, DMA) |
-| `0x1000_2000` | 4 KB | Debug port (log and statistics channels) |
-| `0x1000_3000` | | RTC |
-| `0x8000_0000` | 8 MB | RAM: kernel image, heap and a 64 KB stack below `0x8040_0000`; the 4 MB user frame pool at `0x8040_0000`; BootInfo at the top |
-
-CSRs: the usual M-mode ones plus `satp` (0x180: MODE bit 31, 9-bit ASID, 22-bit root PPN). The combination is non-standard: only M and U exist, yet `satp`, the Sv32 walk and `sfence.vma` behave as in the privileged spec and translate U-mode accesses. M-mode is always physical (no MPRV), and `satp` and `sfence.vma` are illegal in U-mode.
-
-### Trap flow
-A trap from U-mode enters `trap.S` (`mscratch` = the current thread's trap frame), which calls `Kernel::handleTrap` (syscall, page fault, timer or external interrupt). The scheduler may swap the frame pointer and write `satp`, then `mret` returns to U-mode. There is one kernel stack and the kernel runs with `mstatus.MIE = 0`. When every thread waits for console input the kernel idles in `wfi` until the UART interrupt. Any trap taken in M-mode is a kernel panic.
-
-### Virtual memory and paging
-In U-mode the MMU walks the two-level Sv32 page table of `satp`, sets A (and D on a store) in the leaf and caches successful walks in the ASID-tagged TLB. A `satp` write does not flush the TLB, `sfence.vma` does, per the spec. The kernel `PageTable` (a HashMap) stays the bookkeeping for swap slots, permissions and lazy loading; resident pages are mirrored into a per-process Sv32 table taken from a pool reserved in `kernel.ld`. The ASID is the pid. A page fault (cause 12/13/15) means only "not resident" (lazy ELF load, stack/heap growth, swap in, after which the leaf is installed) or "not allowed". Eviction unmaps the page, fences that page and ASID, and folds the hardware D bit into the dirty flag.
-
-### Filesystem
-`mkdisk` packs `programs/*.elf` into `build/disk.img` (layout in `filesystem/DiskLayout.hpp`, 4 KB blocks, swap at the tail). The kernel mounts it through the block device. The ELFs named on the command line are added to the image again at start.
+* `-logs`: print the kernel log · `-persist`: write the disk back to `build/disk.img`
+* Stdin is the console; end of input makes `read` return 0.
+* New program: add `user/programs/<name>.c` (only `user/lib/` available) and rebuild. Use Release unless debugging the machine.
 
 ## Testing
 ```bash
@@ -96,7 +168,8 @@ bash scripts/run_isa_tests.sh [names]    # bare-metal ISA tests in tests/isa
 bash scripts/compile_kernel.sh --check   # kernel compiles freestanding, no warnings
 ```
 
-## Example Output (Log)
+## Example Output
+`./rv32umos programs/test3.elf -logs`
 ```
 Logs:=======================================
 [LOADER   ] Segment: 0x0 Size: 27304 Flags: 5
@@ -131,9 +204,9 @@ Physical Frames Used     :          4
 --------------------------------------------
  Paging Rate: 0.0257% (Faults/Instr)
 ============================================
-Total Instructions       :     389268
-Kernel Instructions      :     373684
- Kernel Share: 96.00% (Kernel/Total)
+Total Instructions       :     365018
+Kernel Instructions      :     349434
+ Kernel Share: 95.73% (Kernel/Total)
 Page Table Walks         :          8
 ============================================
 ```

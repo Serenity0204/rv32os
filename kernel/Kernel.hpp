@@ -39,15 +39,15 @@ public:
 
     static void initKernelSubsystem(HAL* hal);
 
-    static inline HAL* getHal() { return Kernel::hal; }
+    static inline HAL* getHAL() { return Kernel::hal; }
     static inline Scheduler* getScheduler() { return Kernel::scheduler; }
     static inline ProcessManager* getProcManager() { return Kernel::procManager; }
-    static inline PhysicalMemoryManager* getPmm() { return Kernel::pmm; }
+    static inline PhysicalMemoryManager* getPMM() { return Kernel::pmm; }
     static inline SyscallHandler* getSyscalls() { return Kernel::syscalls; }
-    static inline VirtualMemoryManager* getVmm() { return Kernel::vmm; }
+    static inline VirtualMemoryManager* getVMM() { return Kernel::vmm; }
     static inline SwapManager* getSwap() { return Kernel::swap; }
     static inline PageReplacementPolicy* getPageReplacementPolicy() { return Kernel::pageReplacementPolicy; }
-    static inline VFSInterface* getVfs() { return Kernel::vfs; }
+    static inline VFSInterface* getVFS() { return Kernel::vfs; }
 
     // trap from U-mode, a syscall, fault or the timer / external interrupt (trap.S saved the registers and mepc in the current thread's trap frame,
     // userExitInstret is instret when U-mode stopped): dispatches on mcause and returns the trap frame

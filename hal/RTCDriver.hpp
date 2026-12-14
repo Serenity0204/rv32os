@@ -3,11 +3,11 @@
 #include "Device.hpp"
 
 // wall clock in milliseconds (monotonic, low 32 bits)
-class RtcDriver : public Device
+class RTCDriver : public Device
 {
 public:
-    explicit RtcDriver(Addr base);
-    ~RtcDriver() = default;
+    explicit RTCDriver(Addr base);
+    ~RTCDriver() = default;
 
     Word nowMs();
 

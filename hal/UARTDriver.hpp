@@ -3,11 +3,11 @@
 #include "Device.hpp"
 
 // console on the UART: non-blocking reads, the RX interrupt wakes threads waiting for input
-class UartDriver : public Device
+class UARTDriver : public Device
 {
 public:
-    explicit UartDriver(Addr base);
-    ~UartDriver() = default;
+    explicit UARTDriver(Addr base);
+    ~UARTDriver() = default;
 
     // THR never fills up on this machine, no THRE polling
     void putChar(char c);

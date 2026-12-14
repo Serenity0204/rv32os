@@ -1,6 +1,6 @@
 #pragma once
 #include "Common.hpp"
-#include "Csr.hpp"
+#include "CSR.hpp"
 
 // the hardware (Sv32) page table of a process: the leaves of its resident pages, walked by the MMU in U-mode.
 // the kernel PageTable (PTE.hpp) stays the bookkeeping, this one mirrors it. table pages come from a pool
@@ -8,7 +8,7 @@
 class Sv32PageTable
 {
 public:
-    // no page yet: the root is taken from the pool on first use (map, getSatp), it stays for the lifetime of the process slot
+    // no page yet: the root is taken from the pool on first use (map, getSATP), it stays for the lifetime of the process slot
     Sv32PageTable();
     // clear(), then the root goes back to the pool when it exists
     ~Sv32PageTable();
@@ -24,7 +24,7 @@ public:
     // removes every mapping and gives the second level tables back to the pool, the root (when it exists) stays
     void clear();
     // satp value: Sv32, asid, root ppn (takes the root from the pool when it does not exist yet)
-    Word getSatp(Word asid);
+    Word getSATP(Word asid);
 
 private:
     // nullptr until first use: no root, nothing mapped

@@ -1,8 +1,8 @@
 #include "Machine.hpp"
-#include "Clint.hpp"
+#include "CLINT.hpp"
 #include "Decoder.hpp"
 #include "Executor.hpp"
-#include "Uart.hpp"
+#include "UART.hpp"
 #include <iostream>
 
 Machine::Machine()

@@ -1,5 +1,5 @@
 #include "Scheduler.hpp"
-#include "CsrAccess.hpp"
+#include "CSRAccess.hpp"
 #include "Format.hpp"
 #include "KernelAlias.hpp"
 #include "Logger.hpp"
@@ -58,7 +58,7 @@ void Scheduler::preempt()
     {
         Thread* nextThread = K_PROC_MANAGER->activeThreads[nextIndex];
         Process* proc = nextThread->getProcess();
-        LOG(SCHEDULER, INFO, "Switching to Thread " + klib::toString(nextThread->getTid()) + " (PID " + klib::toString(proc->getPid()) + ")");
+        LOG(SCHEDULER, INFO, "Switching to Thread " + klib::toString(nextThread->getTID()) + " (PID " + klib::toString(proc->getPID()) + ")");
         this->contextSwitch(nextIndex);
     }
 
@@ -81,10 +81,10 @@ void Scheduler::contextSwitch(size_t nextIndex)
 
     // switch address space on process change (or first boot): satp = Sv32, ASID = pid, root of the process page table.
     // no fence: TLB entries are tagged with the ASID
-    if (prevThread == nullptr || prevThread->getProcess()->getPid() != nextThread->getProcess()->getPid())
+    if (prevThread == nullptr || prevThread->getProcess()->getPID() != nextThread->getProcess()->getPID())
     {
         Process* nextProcess = nextThread->getProcess();
-        CsrAccess::write<CSR_SATP>(nextProcess->getHwPageTable()->getSatp(static_cast<Word>(nextProcess->getPid())));
+        CSRAccess::write<CSR_SATP>(nextProcess->getHwPageTable()->getSATP(static_cast<Word>(nextProcess->getPID())));
     }
 
     K_PROC_MANAGER->currentThreadIndex = nextIndex;

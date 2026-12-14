@@ -3,11 +3,11 @@
 #include "Device.hpp"
 
 // machine timer: mtime counts retired instructions, MTIP fires once mtime >= mtimecmp
-class ClintDriver : public Device
+class CLINTDriver : public Device
 {
 public:
-    explicit ClintDriver(Addr base);
-    ~ClintDriver() = default;
+    explicit CLINTDriver(Addr base);
+    ~CLINTDriver() = default;
 
     uint64_t readTime();
     void setTimeCmp(uint64_t value);

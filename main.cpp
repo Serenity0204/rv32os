@@ -1,13 +1,13 @@
 #include "BlockDevice.hpp"
 #include "BootInfo.hpp"
-#include "Clint.hpp"
+#include "CLINT.hpp"
 #include "DebugPort.hpp"
 #include "DiskImage.hpp"
 #include "Machine.hpp"
 #include "Memory.hpp"
-#include "Rtc.hpp"
+#include "RTC.hpp"
 #include "SysCon.hpp"
-#include "Uart.hpp"
+#include "UART.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -40,10 +40,10 @@ struct Board
     Memory memory;
     SysCon sysCon;
     Machine cpu;
-    Clint clint{&cpu};
-    Uart uart{&cpu};
+    CLINT clint{&cpu};
+    UART uart{&cpu};
     DebugPort debugPort;
-    Rtc rtc;
+    RTC rtc;
     std::unique_ptr<BlockDevice> disk;
 };
 
@@ -58,8 +58,8 @@ static void buildBoard(std::vector<Byte> diskImage)
 {
     board = new Board();
     board->disk.reset(new BlockDevice(&board->cpu.getBus(), std::move(diskImage)));
-    board->cpu.attachClint(&board->clint);
-    board->cpu.attachUart(&board->uart);
+    board->cpu.attachCLINT(&board->clint);
+    board->cpu.attachUART(&board->uart);
 
     // physical address map
     Bus& bus = board->cpu.getBus();
@@ -154,7 +154,7 @@ static bool parseEnablePersist(const std::vector<std::string>& args)
     return false;
 }
 
-static std::vector<std::string> parseElfFiles(const std::vector<std::string>& args)
+static std::vector<std::string> parseELFFiles(const std::vector<std::string>& args)
 {
     std::vector<std::string> elfFiles;
     for (const std::string& arg : args)
@@ -166,7 +166,7 @@ static std::vector<std::string> parseElfFiles(const std::vector<std::string>& ar
 }
 
 // copies the PT_LOAD segments of a bare-metal ELF to their physical addresses, return the entry point or 0
-static Addr loadRawElf(const std::string& filename, Bus& bus)
+static Addr loadRawELF(const std::string& filename, Bus& bus)
 {
     std::ifstream file(filename, std::ios::binary);
     if (!file) return 0;
@@ -219,7 +219,7 @@ static int runRaw(const std::string& filename)
     Machine& cpu = board->cpu;
     SysCon& sysCon = board->sysCon;
 
-    Addr entry = loadRawElf(filename, cpu.getBus());
+    Addr entry = loadRawELF(filename, cpu.getBus());
     if (entry == 0)
     {
         std::cout << "Loading raw ELF: " << filename << " failed." << std::endl;
@@ -270,7 +270,7 @@ static int runKernel()
     Machine& cpu = board->cpu;
     SysCon& sysCon = board->sysCon;
 
-    Addr entry = loadRawElf(KERNEL_IMAGE_PATH, cpu.getBus());
+    Addr entry = loadRawELF(KERNEL_IMAGE_PATH, cpu.getBus());
     if (entry == 0)
     {
         std::cerr << "Loading the kernel " << KERNEL_IMAGE_PATH << " failed." << std::endl;
@@ -306,7 +306,7 @@ int main(int argc, char* argv[])
     std::vector<std::string> args = parseArgs(argc, argv);
     printLogs = parseEnableLogs(args);
     persistDisk = parseEnablePersist(args);
-    std::vector<std::string> filenames = parseElfFiles(args);
+    std::vector<std::string> filenames = parseELFFiles(args);
 
     // the disk: the build's image, every program from the command line (re)written from the host file
     // so a rebuilt ELF replaces a stale copy (guest writes stay in memory unless -persist)

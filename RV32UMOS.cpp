@@ -1,5 +1,5 @@
 #include "RV32UMOS.hpp"
-#include "CsrAccess.hpp"
+#include "CSRAccess.hpp"
 #include "Format.hpp"
 #include "HAL.hpp"
 #include "KernelAlias.hpp"
@@ -35,9 +35,9 @@ void RV32UMOS::initMachine()
     hal = new HAL();
     hal->registerDevice(new DiskImpl(BLOCKDEV_BASE, reinterpret_cast<Addr>(dmaBuffer)));
     hal->registerDevice(new SysConDriver(SYSCON_BASE));
-    hal->registerDevice(new UartDriver(UART_BASE));
-    hal->registerDevice(new ClintDriver(CLINT_BASE));
-    hal->registerDevice(new RtcDriver(RTC_BASE));
+    hal->registerDevice(new UARTDriver(UART_BASE));
+    hal->registerDevice(new CLINTDriver(CLINT_BASE));
+    hal->registerDevice(new RTCDriver(RTC_BASE));
     hal->registerDevice(new DebugPortDriver(DEBUGPORT_BASE));
 
     // logs and stats leave the kernel through the debug port
@@ -100,11 +100,11 @@ void RV32UMOS::start()
     }
 
     // user threads run in U-mode: the trap return is an mret with MPP = U to the current trap frame's pc
-    CsrAccess::write<CSR_MSTATUS>(CsrAccess::read<CSR_MSTATUS>() & ~MSTATUS_MPP);
+    CSRAccess::write<CSR_MSTATUS>(CSRAccess::read<CSR_MSTATUS>() & ~MSTATUS_MPP);
 
     // preemption (CLINT) and console input (UART, enabled per reader) interrupt U-mode (M-mode interrupts are
     // always on in U-mode, the kernel itself runs with mstatus.MIE = 0)
-    CsrAccess::write<CSR_MIE>(MIP_MTIP | MIP_MEIP);
+    CSRAccess::write<CSR_MIE>(MIP_MTIP | MIP_MEIP);
 
     LOG(KERNEL, INFO, "rv32umos Booting...");
     LOG(KERNEL, INFO, "Simulation started...");

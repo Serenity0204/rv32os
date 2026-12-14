@@ -1,37 +1,37 @@
-#include "Tlb.hpp"
-#include "Csr.hpp"
+#include "TLB.hpp"
+#include "CSR.hpp"
 
-Tlb::Tlb()
+TLB::TLB()
 {
     this->flush(false, 0, false, 0);
 }
 
-bool Tlb::covers(const Entry& e, Addr vpn)
+bool TLB::covers(const Entry& e, Addr vpn)
 {
     return e.megapage ? (e.vpn >> 10) == (vpn >> 10) : e.vpn == vpn;
 }
 
-bool Tlb::matches(const Entry& e, Word asid, Addr vpn)
+bool TLB::matches(const Entry& e, Word asid, Addr vpn)
 {
-    return e.valid && (e.global || e.asid == asid) && Tlb::covers(e, vpn);
+    return e.valid && (e.global || e.asid == asid) && TLB::covers(e, vpn);
 }
 
-int Tlb::find(Word asid, Addr vpn) const
+int TLB::find(Word asid, Addr vpn) const
 {
     for (std::size_t i = 0; i < NUM_ENTRIES; ++i)
     {
-        if (Tlb::matches(this->entries[i], asid, vpn)) return static_cast<int>(i);
+        if (TLB::matches(this->entries[i], asid, vpn)) return static_cast<int>(i);
     }
     return -1;
 }
 
-bool Tlb::translate(Addr vaddr, Word asid, AccessType access, Addr& paddr)
+bool TLB::translate(Addr vaddr, Word asid, AccessType access, Addr& paddr)
 {
     Addr vpn = vaddr >> 12;
     std::size_t& hint = (access == AccessType::Execute) ? this->lastFetchHit : this->lastDataHit;
 
     Entry* e = &this->entries[hint];
-    if (!Tlb::matches(*e, asid, vpn))
+    if (!TLB::matches(*e, asid, vpn))
     {
         int index = this->find(asid, vpn);
         if (index == -1) return false;
@@ -55,7 +55,7 @@ bool Tlb::translate(Addr vaddr, Word asid, AccessType access, Addr& paddr)
     return true;
 }
 
-void Tlb::insert(Word asid, Addr vaddr, Word pte, bool megapage)
+void TLB::insert(Word asid, Addr vaddr, Word pte, bool megapage)
 {
     Addr vpn = vaddr >> 12;
     // refill of an existing translation (e.g. a store re-walk setting D) must not duplicate it
@@ -94,16 +94,16 @@ void Tlb::insert(Word asid, Addr vaddr, Word pte, bool megapage)
     e.dirty = (pte & PTE_D) != 0;
 }
 
-void Tlb::flush(bool hasAddr, Addr vaddr, bool hasAsid, Word asid)
+void TLB::flush(bool hasAddr, Addr vaddr, bool hasASID, Word asid)
 {
     for (Entry& e : this->entries)
     {
         if (!e.valid) continue;
-        if (hasAddr && !Tlb::covers(e, vaddr >> 12)) continue;
-        if (hasAsid && (e.global || e.asid != asid)) continue;
+        if (hasAddr && !TLB::covers(e, vaddr >> 12)) continue;
+        if (hasASID && (e.global || e.asid != asid)) continue;
         e.valid = false;
     }
 
     // a full flush also restarts the replacement order
-    if (!hasAddr && !hasAsid) this->nextVictim = 0;
+    if (!hasAddr && !hasASID) this->nextVictim = 0;
 }

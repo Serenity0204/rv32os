@@ -18,7 +18,7 @@ public:
     void init();
     FrameAllocInfo allocateFrame();
     void freeFrame(Addr frame);
-    void registerFrameOwner(size_t index, Addr vpn, int ownerPid);
+    void registerFrameOwner(size_t index, Addr vpn, int ownerPID);
 
     inline size_t getTotalFrames() const { return this->frameTable.size(); }
 

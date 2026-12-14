@@ -92,7 +92,7 @@ public:
     static void execREMU(Machine& cpu, Word instr);
 
 private:
-    enum class CsrOp
+    enum class CSROp
     {
         Write,
         Set,
@@ -100,5 +100,5 @@ private:
     };
 
     // shared by the CSR instructions, operand is rs1 or the zero extended uimm
-    static void accessCSR(Machine& cpu, Word instr, Word operand, CsrOp op);
+    static void accessCSR(Machine& cpu, Word instr, Word operand, CSROp op);
 };

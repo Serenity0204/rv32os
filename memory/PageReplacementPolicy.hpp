@@ -9,13 +9,13 @@
 struct FrameInfo
 {
 public:
-    int ownerPid;
+    int ownerPID;
     Addr vpn;
     bool allocated;
 
     void clear()
     {
-        this->ownerPid = -1;
+        this->ownerPID = -1;
         this->vpn = 0;
         this->allocated = false;
     }

@@ -6,11 +6,11 @@ class Machine;
 
 // core local interruptor: mtime counts retired instructions (plus time skipped by wfi),
 // MTIP is raised while mtime >= mtimecmp. mtime is read-only, mtimecmp resets to the maximum
-class Clint : public BusDevice
+class CLINT : public BusDevice
 {
 public:
-    explicit Clint(Machine* cpu);
-    ~Clint() = default;
+    explicit CLINT(Machine* cpu);
+    ~CLINT() = default;
 
     Word load(Addr offset, std::size_t size) override;
     void store(Addr offset, std::size_t size, Word value) override;

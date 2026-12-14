@@ -1,5 +1,5 @@
 #include "Process.hpp"
-#include "CsrAccess.hpp"
+#include "CSRAccess.hpp"
 #include "KernelAlias.hpp"
 
 Process::Process(int id, klib::String name)
@@ -156,7 +156,7 @@ void Process::wipeMemory()
 {
     // no translation of this pid may survive, the pid (asid) gets reused
     this->pcb->hwPageTable->clear();
-    CsrAccess::sfenceVmaAsid(static_cast<Word>(this->pcb->pid));
+    CSRAccess::sfenceVMAASID(static_cast<Word>(this->pcb->pid));
 
     for (auto const& [vpn, pte] : *this->pcb->pageTable)
     {

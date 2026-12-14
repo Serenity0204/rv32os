@@ -28,7 +28,7 @@ const Word ELF_PF_X = 1u << 0;
 const Word ELF_PF_W = 1u << 1;
 const Word ELF_PF_R = 1u << 2;
 
-struct Elf32Header
+struct ELF32Header
 {
     Byte e_ident[ELF_NIDENT];
     Half e_type;
@@ -46,7 +46,7 @@ struct Elf32Header
     Half e_shstrndx;
 };
 
-struct Elf32ProgramHeader
+struct ELF32ProgramHeader
 {
     Word p_type;
     Word p_offset;
@@ -58,5 +58,5 @@ struct Elf32ProgramHeader
     Word p_align;
 };
 
-static_assert(sizeof(Elf32Header) == 52, "ELF32 header layout");
-static_assert(sizeof(Elf32ProgramHeader) == 32, "ELF32 program header layout");
+static_assert(sizeof(ELF32Header) == 52, "ELF32 header layout");
+static_assert(sizeof(ELF32ProgramHeader) == 32, "ELF32 program header layout");

@@ -37,10 +37,10 @@ void PhysicalMemoryManager::freeFrame(Addr frame)
     this->frameTable[index].clear();
 }
 
-void PhysicalMemoryManager::registerFrameOwner(size_t index, Addr vpn, int ownerPid)
+void PhysicalMemoryManager::registerFrameOwner(size_t index, Addr vpn, int ownerPID)
 {
     if (index >= this->frameTable.size()) PANIC("PPN Out of Bound!");
     this->frameTable[index].allocated = true;
-    this->frameTable[index].ownerPid = ownerPid;
+    this->frameTable[index].ownerPID = ownerPID;
     this->frameTable[index].vpn = vpn;
 }
