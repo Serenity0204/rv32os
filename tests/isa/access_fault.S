@@ -59,7 +59,8 @@ test_main:
     MAP_IMAGE
     li t1, V
     li t2, 0
-    TLB_WRITE t1, t2, (TLB_V | TLB_R | TLB_W)
+    MAP_PAGE t1, t2, (PTE_V | PTE_R | PTE_W | PTE_U)
+    sfence.vma
     EXPECT_TRAP 1f
     ENTER_USER user_load
 user_load:

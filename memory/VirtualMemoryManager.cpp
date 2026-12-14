@@ -16,6 +16,14 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
 
     Process* process = currentThread->getProcess();
     Addr vpn = faultAddr >> 12;
+
+    // beyond the user address space: the page table pool only covers VIRTUAL_MEMORY_SIZE
+    if (faultAddr >= VIRTUAL_MEMORY_SIZE)
+    {
+        LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTid()) + " (PID " + klib::toString(process->getPid()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
+        return false;
+    }
+
     PageTable* pageTable = process->getPageTable();
     auto it = pageTable->find(vpn);
 
@@ -27,16 +35,24 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     }
 
     // if in swap
-    if (this->handleSwapIn(process, vpn)) return true;
+    bool resident = this->handleSwapIn(process, vpn);
 
     // if it's under stack limit, allocate one physical page and set the page table entry
-    if (this->handleStackGrowth(process, faultAddr, vpn)) return true;
+    if (!resident) resident = this->handleStackGrowth(process, faultAddr, vpn);
 
     // check for segments for lazy loading
-    if (this->handleLazyLoading(process, faultAddr, vpn)) return true;
+    if (!resident) resident = this->handleLazyLoading(process, faultAddr, vpn);
 
     // Check if it's a valid heap access
-    if (this->handleHeapGrowth(process, faultAddr, vpn)) return true;
+    if (!resident) resident = this->handleHeapGrowth(process, faultAddr, vpn);
+
+    // resident now (also for copyToGuest demand paging): install the leaf so the walker finds it
+    if (resident)
+    {
+        this->mapPage(process, vpn, (*pageTable)[vpn]);
+        return true;
+    }
+
     // If it's not stack, it's a real crash (SegFault), return false to let the handler handle it
     LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTid()) + " (PID " + klib::toString(process->getPid()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
     return false;
@@ -211,8 +227,8 @@ void VirtualMemoryManager::evictPage()
     PTE& pte = it->second;
     Addr paddr = K_PMM->getFrameAddr(victimIndex);
 
-    // the owner must not reach the frame through a stale translation
-    this->flushTlbPage(info.ownerPid, info.vpn);
+    // the owner (running or not) must not reach the frame through a cached translation; its hardware D joins pte.dirty for the check below
+    this->unmapPage(process, info.vpn, pte);
 
     // read only section or clean page, load from file
     if (!pte.canWrite || (!pte.dirty && !pte.swapped))
@@ -242,34 +258,19 @@ void VirtualMemoryManager::evictPage()
     K_PRP->onFree(victimIndex);
 }
 
-void VirtualMemoryManager::refillTlb(Addr vpn, PTE& pte)
+void VirtualMemoryManager::mapPage(Process* process, Addr vpn, PTE& pte)
 {
+    Sv32PageTable* hwPageTable = process->getHwPageTable();
+    if (hwPageTable->isDirty(vpn)) pte.dirty = true;
     pte.referenced = true;
-
-    Word data = (pte.ppn << 12) | TLB_V;
-    if (pte.canRead) data |= TLB_R;
-    if (pte.canWrite && pte.dirty) data |= TLB_W;
-    if (pte.canExecute) data |= TLB_X;
-
-    CsrAccess::write<CSR_MTLBVPN>(vpn);
-    CsrAccess::write<CSR_MTLBDATA>(data);
-    CsrAccess::write<CSR_MTLBCMD>(TLB_CMD_WRITE);
+    hwPageTable->map(vpn, pte.ppn, pte.canRead, pte.canWrite, pte.canExecute);
+    CsrAccess::sfenceVma(vpn << 12, static_cast<Word>(process->getPid()));
 }
 
-void VirtualMemoryManager::flushTlbPage(int pid, Addr vpn)
+void VirtualMemoryManager::unmapPage(Process* process, Addr vpn, PTE& pte)
 {
-    // borrow masid for the owner, then restore the running process
-    Word currentAsid = CsrAccess::read<CSR_MASID>();
-    CsrAccess::write<CSR_MASID>(static_cast<Word>(pid));
-    CsrAccess::write<CSR_MTLBVPN>(vpn);
-    CsrAccess::write<CSR_MTLBCMD>(TLB_CMD_FLUSH_PAGE);
-    CsrAccess::write<CSR_MASID>(currentAsid);
-}
-
-void VirtualMemoryManager::flushTlbAsid(int pid)
-{
-    Word currentAsid = CsrAccess::read<CSR_MASID>();
-    CsrAccess::write<CSR_MASID>(static_cast<Word>(pid));
-    CsrAccess::write<CSR_MTLBCMD>(TLB_CMD_FLUSH_ASID);
-    CsrAccess::write<CSR_MASID>(currentAsid);
+    Sv32PageTable* hwPageTable = process->getHwPageTable();
+    if (hwPageTable->isDirty(vpn)) pte.dirty = true;
+    hwPageTable->unmap(vpn);
+    CsrAccess::sfenceVma(vpn << 12, static_cast<Word>(process->getPid()));
 }

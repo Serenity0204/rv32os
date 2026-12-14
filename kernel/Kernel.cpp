@@ -252,26 +252,25 @@ PTE* Kernel::resolvePage(Thread* current, Addr addr, AccessType access)
 
 void Kernel::handlePageFault(Addr faultAddr, AccessType access)
 {
-    // classify before resolving, demand paging is counted by the VMM as a page fault
-    PageTable* pageTable = K_PROC_MANAGER->getCurrentThread()->getProcess()->getPageTable();
+    // the walker found no leaf allowing the access: the page is not resident (the VMM brings it in and maps it)
+    // or the access is not allowed (the process dies)
+    Thread* current = K_PROC_MANAGER->getCurrentThread();
+
+    PageTable* pageTable = current->getProcess()->getPageTable();
     auto it = pageTable->find(faultAddr >> 12);
-    bool resident = it != pageTable->end() && it->second.valid;
-    bool wasDirty = resident && it->second.dirty;
+    bool wasResident = it != pageTable->end() && it->second.valid;
 
     // on failure the process threads are TERMINATED, the trap return path switches away
-    PTE* pte = Kernel::resolvePage(K_PROC_MANAGER->getCurrentThread(), faultAddr, access);
+    PTE* pte = Kernel::resolvePage(current, faultAddr, access);
     if (pte == nullptr)
     {
         Kernel::killCurrentProcess();
         return;
     }
 
-    // first write sets dirty and re-installs W, anything else resident is a plain refill
-    if (resident && access == AccessType::Write && !wasDirty) STATS.incDirtyFaults();
-    else if (resident) STATS.incTlbMisses();
-
-    // Retry same PC (mepc) with the translation in the TLB.
-    K_VMM->refillTlb(faultAddr >> 12, *pte);
+    // a page the VMM brought in is already mapped by it. a resident page without a leaf (not expected): map it,
+    // a re-map keeps D. retry same PC (mepc) through the walker
+    if (wasResident) K_VMM->mapPage(current->getProcess(), faultAddr >> 12, *pte);
 }
 
 void Kernel::handleFatalTrap(Word cause, Word tval)

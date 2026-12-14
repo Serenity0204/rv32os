@@ -12,6 +12,11 @@ public:
     static inline Word read();
     template <Word csr>
     static inline void write(Word value);
+
+    // sfence.vma is not a CSR access but the only other privileged instruction the kernel needs.
+    // operands go through "r": x0 is never allocated, so pid 0 stays ASID 0 and vaddr 0 stays page 0 (not "all")
+    static inline void sfenceVma(Addr vaddr, Word asid);
+    static inline void sfenceVmaAsid(Word asid);
 };
 
 template <Word csr>
@@ -26,4 +31,14 @@ template <Word csr>
 inline void CsrAccess::write(Word value)
 {
     asm volatile("csrw %0, %1" : : "i"(csr), "r"(value));
+}
+
+inline void CsrAccess::sfenceVma(Addr vaddr, Word asid)
+{
+    asm volatile("sfence.vma %0, %1" : : "r"(vaddr), "r"(asid) : "memory");
+}
+
+inline void CsrAccess::sfenceVmaAsid(Word asid)
+{
+    asm volatile("sfence.vma zero, %0" : : "r"(asid) : "memory");
 }

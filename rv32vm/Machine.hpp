@@ -56,6 +56,8 @@ public:
     inline uint64_t getInstret() const { return this->instret; }
     // instructions retired in M-mode (the kernel), the rest of instret ran in U-mode
     inline uint64_t getMachineInstret() const { return this->machineInstret; }
+    // page table walks of U-mode accesses
+    inline uint64_t getPageWalks() const { return this->pageWalks; }
 
     // reg
     inline Word readReg(std::size_t index) { return this->regs[index]; }
@@ -86,18 +88,20 @@ private:
     Word mscratch;
     Word mie;
     Word mip;
-    Word tlbVpn;
-    Word tlbData;
-    Word asid;
+    Word satp;
     uint64_t cycle;
     uint64_t instret;
     uint64_t machineInstret;
+    // Sv32 walks started (TLB misses and re-walks), shown in the summary
+    uint64_t pageWalks;
 
     Word fetch();
     void execute(Word instr);
 
-    // memory access for the current mode (M = physical, U = through the TLB), faults raise a trap
+    // memory access for the current mode (M = physical, U = Sv32 through satp with the TLB caching walks, Bare = physical), faults raise a trap
     bool translate(Addr vaddr, AccessType access, Addr& paddr);
+    // Sv32 walk for a U-mode access: caches the leaf in the TLB, a failure raises a page or access fault
+    bool walk(Addr vaddr, AccessType access, Addr& paddr);
     Word loadMemory(Addr vaddr, std::size_t size);
     void storeMemory(Addr vaddr, std::size_t size, Word value);
 
@@ -116,5 +120,4 @@ private:
     // return false when the CSR does not exist (or is read-only for writes)
     bool csrRead(Word csr, Word& value);
     bool csrWrite(Word csr, Word value);
-    void tlbCommand(Word cmd);
 };

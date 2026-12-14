@@ -6,7 +6,7 @@
 
 Features:
 * A 32-bit RISC-V machine (RV32IM + Zicsr) with M and U privilege modes, traps and interrupts
-* A software-managed TLB: the kernel walks its own page tables and refills the TLB
+* Sv32 virtual memory: a hardware page table walker with hardware A/D bits, a 64-entry ASID TLB and sfence.vma
 * Demand paging, page replacement and swap
 * A preemptive round-robin scheduler driven by a timer interrupt
 * Threads, processes, mutexes, join and exit syscalls
@@ -49,7 +49,7 @@ Stdin is the console. A program that reads it sleeps until input arrives while t
  host: ./rv32umos (rv32vm/ + main.cpp + tools/DiskImage)
  +-------------------------------------------------------------+
  | Machine: RV32IM + Zicsr, M/U mode, mret/wfi, traps/irq      |
- |   64-entry ASID TLB (U-mode only, M-mode = physical)        |
+ |   Sv32 MMU: satp walk + 64-entry ASID TLB (U-mode only)     |
  | Bus: RAM 0x8000_0000 (8MB) | CLINT 0x0200_0000              |
  |      UART 0x1000_0000 | BlockDev 0x1000_1000 (DMA, 4K)      |
  |      DebugPort 0x1000_2000 | RTC 0x1000_3000                |
@@ -78,13 +78,13 @@ Stdin is the console. A program that reads it sleeps until input arrives while t
 | `0x1000_3000` | | RTC |
 | `0x8000_0000` | 8 MB | RAM: kernel image, heap and a 64 KB stack below `0x8040_0000`; the 4 MB user frame pool at `0x8040_0000`; BootInfo at the top |
 
-CSRs: the usual M-mode ones plus the custom `mtlbvpn` (0x7C0), `mtlbdata` (0x7C1), `mtlbcmd` (0x7C2, 1 = write entry, 2 = flush page, 3 = flush ASID, 4 = flush all) and `masid` (0x7C3).
+CSRs: the usual M-mode ones plus `satp` (0x180: MODE bit 31, 9-bit ASID, 22-bit root PPN). The combination is non-standard: only M and U exist, yet `satp`, the Sv32 walk and `sfence.vma` behave as in the privileged spec and translate U-mode accesses. M-mode is always physical (no MPRV), and `satp` and `sfence.vma` are illegal in U-mode.
 
 ### Trap flow
-A trap from U-mode enters `trap.S` (`mscratch` = the current thread's trap frame), which calls `Kernel::handleTrap` (syscall, page fault, timer or external interrupt). The scheduler may swap the frame pointer and write `masid`, then `mret` returns to U-mode. There is one kernel stack and the kernel runs with `mstatus.MIE = 0`. When every thread waits for console input the kernel idles in `wfi` until the UART interrupt. Any trap taken in M-mode is a kernel panic.
+A trap from U-mode enters `trap.S` (`mscratch` = the current thread's trap frame), which calls `Kernel::handleTrap` (syscall, page fault, timer or external interrupt). The scheduler may swap the frame pointer and write `satp`, then `mret` returns to U-mode. There is one kernel stack and the kernel runs with `mstatus.MIE = 0`. When every thread waits for console input the kernel idles in `wfi` until the UART interrupt. Any trap taken in M-mode is a kernel panic.
 
-### TLB and paging
-A TLB miss is a page fault (cause 12/13/15). The kernel walks the process `PageTable`, brings the page in through the VMM (lazy ELF load, stack/heap growth, swap in) and refills the TLB through `mtlbvpn/mtlbdata/mtlbcmd`. W is only granted to dirty pages, so the first write is a dirty fault. The ASID is the pid; entries are flushed on eviction and exit.
+### Virtual memory and paging
+In U-mode the MMU walks the two-level Sv32 page table of `satp`, sets A (and D on a store) in the leaf and caches successful walks in the ASID-tagged TLB. A `satp` write does not flush the TLB, `sfence.vma` does, per the spec. The kernel `PageTable` (a HashMap) stays the bookkeeping for swap slots, permissions and lazy loading; resident pages are mirrored into a per-process Sv32 table taken from a pool reserved in `kernel.ld`. The ASID is the pid. A page fault (cause 12/13/15) means only "not resident" (lazy ELF load, stack/heap growth, swap in, after which the leaf is installed) or "not allowed". Eviction unmaps the page, fences that page and ASID, and folds the hardware D bit into the dirty flag.
 
 ### Filesystem
 `mkdisk` packs `programs/*.elf` into `build/disk.img` (layout in `filesystem/DiskLayout.hpp`, 4 KB blocks, swap at the tail). The kernel mounts it through the block device. The ELFs named on the command line are added to the image again at start.
@@ -122,8 +122,6 @@ Logs:=======================================
 User Instructions        :      15584
 Total Syscalls           :          5
 Total Page Faults        :          4
-TLB Misses               :          0
-Dirty Faults             :          0
 Total Page Swap Ins      :          0
 Total Page Swap Outs     :          0
 Context Switches         :          1
@@ -133,9 +131,10 @@ Physical Frames Used     :          4
 --------------------------------------------
  Paging Rate: 0.0257% (Faults/Instr)
 ============================================
-Total Instructions       :     351549
-Kernel Instructions      :     335965
- Kernel Share: 95.57% (Kernel/Total)
+Total Instructions       :     389268
+Kernel Instructions      :     373684
+ Kernel Share: 96.00% (Kernel/Total)
+Page Table Walks         :          8
 ============================================
 ```
 

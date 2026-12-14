@@ -4,20 +4,16 @@
 
 #define SYSCON 0x00100000
 
-// custom TLB CSRs
-#define mtlbvpn 0x7c0
-#define mtlbdata 0x7c1
-#define mtlbcmd 0x7c2
-#define masid 0x7c3
-
-#define TLB_V 1
-#define TLB_R 2
-#define TLB_W 4
-#define TLB_X 8
-#define TLB_CMD_WRITE 1
-#define TLB_CMD_FLUSH_PAGE 2
-#define TLB_CMD_FLUSH_ASID 3
-#define TLB_CMD_FLUSH_ALL 4
+// Sv32 PTE bits and satp MODE (gas knows satp and sfence.vma)
+#define PTE_V 0x01
+#define PTE_R 0x02
+#define PTE_W 0x04
+#define PTE_X 0x08
+#define PTE_U 0x10
+#define PTE_G 0x20
+#define PTE_A 0x40
+#define PTE_D 0x80
+#define SATP_SV32 0x80000000
 
 #define MSTATUS_MIE 0x8
 #define MSTATUS_MPIE 0x80
@@ -63,27 +59,57 @@
     mret
 .endm
 
-// TLB entry for the page of vreg -> page of preg with flags, in the current masid (clobbers t3)
-.macro TLB_WRITE vreg, preg, flags
-    srli t3, \vreg, 12
-    csrw mtlbvpn, t3
-    srli t3, \preg, 12
-    slli t3, t3, 12
-    ori t3, t3, \flags
-    csrw mtlbdata, t3
-    li t3, TLB_CMD_WRITE
-    csrw mtlbcmd, t3
+// satp = Sv32, asid, root pt_root (clobbers t3, t4)
+.macro SV32_ON asid
+    la t3, pt_root
+    srli t3, t3, 12
+    li t4, (SATP_SV32 | ((\asid) << 22))
+    or t3, t3, t4
+    csrw satp, t3
 .endm
 
-// identity map every page of the test image RWX in the current masid (clobbers t1, t3, t4)
+// root PTE of vreg's 4MB region: a megapage leaf to the page of preg (4MB aligned for a valid one),
+// or with no R/W/X a pointer to the table at preg (clobbers t3, t4)
+.macro MAP_MEGA vreg, preg, flags
+    srli t3, \vreg, 22
+    slli t3, t3, 2
+    la t4, pt_root
+    add t4, t4, t3
+    srli t3, \preg, 12
+    slli t3, t3, 10
+    ori t3, t3, \flags
+    sw t3, 0(t4)
+.endm
+
+// 4KB leaf vreg -> page of preg in pt_l2, the root PTE of vreg's region points at pt_l2:
+// every MAP_PAGE of a test shares one 4MB region (clobbers t3, t4)
+.macro MAP_PAGE vreg, preg, flags
+    srli t3, \vreg, 22
+    slli t3, t3, 2
+    la t4, pt_root
+    add t4, t4, t3
+    la t3, pt_l2
+    srli t3, t3, 12
+    slli t3, t3, 10
+    ori t3, t3, PTE_V
+    sw t3, 0(t4)
+    srli t3, \vreg, 12
+    andi t3, t3, 0x3ff
+    slli t3, t3, 2
+    la t4, pt_l2
+    add t4, t4, t3
+    srli t3, \preg, 12
+    slli t3, t3, 10
+    ori t3, t3, \flags
+    sw t3, 0(t4)
+.endm
+
+// identity map the test image (RWX, U, A and D set) with one megapage at the RAM base, Sv32 with asid 0, full fence (clobbers t1, t3, t4)
 .macro MAP_IMAGE
     la t1, _start
-    la t4, _end
-.Lmap\@:
-    TLB_WRITE t1, t1, (TLB_V | TLB_R | TLB_W | TLB_X)
-    li t3, 4096
-    add t1, t1, t3
-    bltu t1, t4, .Lmap\@
+    MAP_MEGA t1, t1, (PTE_V | PTE_R | PTE_W | PTE_X | PTE_U | PTE_A | PTE_D)
+    SV32_ON 0
+    sfence.vma
 .endm
 
     .section .text.init
@@ -111,5 +137,13 @@ fail:
     sw a0, 0(t0)
 .Lfail_hang:
     j .Lfail_hang
+
+// page tables of the Sv32 macros: a root and one second level table (zero at load)
+    .bss
+    .balign 4096
+pt_root:
+    .space 4096
+pt_l2:
+    .space 4096
 
     .text

@@ -79,9 +79,13 @@ void Scheduler::contextSwitch(size_t nextIndex)
     if (prevThread != nullptr && prevThread->getState() == ThreadState::RUNNING) prevThread->setState(ThreadState::READY);
     nextThread->setState(ThreadState::RUNNING);
 
-    // switch address space on process change (or first boot): the TLB is tagged with masid = pid
+    // switch address space on process change (or first boot): satp = Sv32, ASID = pid, root of the process page table.
+    // no fence: TLB entries are tagged with the ASID
     if (prevThread == nullptr || prevThread->getProcess()->getPid() != nextThread->getProcess()->getPid())
-        CsrAccess::write<CSR_MASID>(static_cast<Word>(nextThread->getProcess()->getPid()));
+    {
+        Process* nextProcess = nextThread->getProcess();
+        CsrAccess::write<CSR_SATP>(nextProcess->getHwPageTable()->getSatp(static_cast<Word>(nextProcess->getPid())));
+    }
 
     K_PROC_MANAGER->currentThreadIndex = nextIndex;
 }

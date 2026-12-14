@@ -62,7 +62,7 @@ public:
     [[noreturn]] static void shutdown();
 
     static void handleSyscall(SyscallID id);
-    // page fault trap: refill the TLB, demand page through the VMM first when the page is not resident
+    // page fault trap: demand page through the VMM (which maps the page for the MMU) or kill on a protection fault
     static void handlePageFault(Addr faultAddr, AccessType access);
     // illegal instruction, misaligned, access fault, ebreak from U-mode: kill the process
     static void handleFatalTrap(Word cause, Word tval);
@@ -74,7 +74,7 @@ public:
     static void handleExternalInterrupt();
 
     // Fault-aware guest memory access for syscall handlers.
-    // These walk the current process page table in software (the CPU TLB is
+    // These walk the current process page table in software (the MMU is
     // not involved); a non resident page goes through the VMM like a page
     // fault. Returns false when the access failed and the process was
     // killed (caller must return -1 WITHOUT setting result.error, or the

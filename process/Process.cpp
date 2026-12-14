@@ -1,4 +1,5 @@
 #include "Process.hpp"
+#include "CsrAccess.hpp"
 #include "KernelAlias.hpp"
 
 Process::Process(int id, klib::String name)
@@ -154,7 +155,8 @@ Addr Process::sbrk(int increment)
 void Process::wipeMemory()
 {
     // no translation of this pid may survive, the pid (asid) gets reused
-    K_VMM->flushTlbAsid(this->pcb->pid);
+    this->pcb->hwPageTable->clear();
+    CsrAccess::sfenceVmaAsid(static_cast<Word>(this->pcb->pid));
 
     for (auto const& [vpn, pte] : *this->pcb->pageTable)
     {

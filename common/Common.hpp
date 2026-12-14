@@ -91,6 +91,10 @@ const Addr RTC_TIME_MS = 0x0;
 const size_t VIRTUAL_RAM_MB = 64;
 const Addr VIRTUAL_MEMORY_SIZE = VIRTUAL_RAM_MB * 1024 * 1024;
 
+// hardware page table pages: a root per process plus one second level table per 4MB of user space
+// (4MB = SV32_MEGAPAGE_SIZE in Csr.hpp), the maximum, so the pool never runs out (kernel.ld reserves it)
+const size_t PAGE_TABLE_POOL_PAGES = MAX_PROCESS * (1 + VIRTUAL_MEMORY_SIZE / (4 * 1024 * 1024));
+
 // ============================================================================
 // STACK LAYOUT
 // ============================================================================

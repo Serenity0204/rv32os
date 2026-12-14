@@ -73,6 +73,9 @@ const Word INSTR_ECALL = 0x00000073;
 const Word INSTR_EBREAK = 0x00100073;
 const Word INSTR_MRET = 0x30200073;
 const Word INSTR_WFI = 0x10500073;
+// sfence.vma: funct7 = 0001001, rs2, rs1, func3 = 0, rd = 0, only the register fields vary
+const Word SFENCE_VMA_MASK = 0xFE007FFF;
+const Word SFENCE_VMA_MATCH = 0x12000073;
 
 enum class Func7 : uint8_t
 {

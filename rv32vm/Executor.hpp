@@ -55,6 +55,7 @@ public:
     static void execEBREAK(Machine& cpu, Word instr);
     static void execMRET(Machine& cpu, Word instr);
     static void execWFI(Machine& cpu, Word instr);
+    static void execSFENCEVMA(Machine& cpu, Word instr);
 
     // Load
     static void execLB(Machine& cpu, Word instr);

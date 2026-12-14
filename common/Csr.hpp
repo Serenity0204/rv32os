@@ -11,6 +11,8 @@ enum class PrivilegeMode : Word
 };
 
 // CSR numbers
+// supervisor address translation and protection: the only S-mode CSR, it translates U-mode accesses on this M/U machine
+const Word CSR_SATP = 0x180;
 const Word CSR_MSTATUS = 0x300;
 const Word CSR_MISA = 0x301;
 const Word CSR_MIE = 0x304;
@@ -30,12 +32,6 @@ const Word CSR_CYCLEH = 0xC80;
 const Word CSR_INSTRETH = 0xC82;
 const Word CSR_MHARTID = 0xF14;
 
-// custom M-mode CSRs for the software managed TLB
-const Word CSR_MTLBVPN = 0x7C0;
-const Word CSR_MTLBDATA = 0x7C1;
-const Word CSR_MTLBCMD = 0x7C2;
-const Word CSR_MASID = 0x7C3;
-
 // mstatus bits
 const Word MSTATUS_MIE = 1u << 3;
 const Word MSTATUS_MPIE = 1u << 7;
@@ -49,20 +45,28 @@ const Word MIP_MEIP = 1u << 11;
 // misa: MXL=1 (32 bit), extensions I and M
 const Word MISA_VALUE = (1u << 30) | (1u << ('I' - 'A')) | (1u << ('M' - 'A'));
 
-// TLB page size, translation splits addresses into vpn (bits 31:12) and offset
-const Addr TLB_PAGE_SIZE = 4096;
+// satp: MODE (bit 31, 0 = Bare, 1 = Sv32), ASID (bits 30:22), PPN of the root page table (bits 21:0)
+const Word SATP_MODE_SV32 = 1u << 31;
+const Word SATP_ASID_SHIFT = 22;
+const Word SATP_ASID_MASK = 0x1FF;
+const Word SATP_PPN_MASK = 0x3FFFFF;
 
-// mtlbdata layout: ppn << 12 | flags
-const Word TLB_V = 1u << 0;
-const Word TLB_R = 1u << 1;
-const Word TLB_W = 1u << 2;
-const Word TLB_X = 1u << 3;
+// Sv32: two levels of 1024 PTEs, vpn[1] = vaddr[31:22] indexes the root, vpn[0] = vaddr[21:12] the second level
+const Addr SV32_PAGE_SIZE = 4096;
+const Addr SV32_MEGAPAGE_SIZE = 4096 * 1024;
+const Word SV32_PTES_PER_TABLE = 1024;
+const Word SV32_VPN_MASK = 0x3FF;
 
-// mtlbcmd commands
-const Word TLB_CMD_WRITE = 1;
-const Word TLB_CMD_FLUSH_PAGE = 2;
-const Word TLB_CMD_FLUSH_ASID = 3;
-const Word TLB_CMD_FLUSH_ALL = 4;
+// Sv32 PTE: PPN[31:10] | RSW[9:8] | D A G U X W R V, shared by the walker and the kernel's hardware page table
+const Word PTE_V = 1u << 0;
+const Word PTE_R = 1u << 1;
+const Word PTE_W = 1u << 2;
+const Word PTE_X = 1u << 3;
+const Word PTE_U = 1u << 4;
+const Word PTE_G = 1u << 5;
+const Word PTE_A = 1u << 6;
+const Word PTE_D = 1u << 7;
+const Word PTE_PPN_SHIFT = 10;
 
 // mcause values, interrupts have the top bit set
 const Word CAUSE_INTERRUPT = 1u << 31;

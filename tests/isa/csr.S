@@ -77,20 +77,22 @@ test_main:
     csrr t1, instreth
     CHECK t1, 0, 16
 
-    // TLB CSRs read back, mtlbcmd reads 0
-    li t0, 0x12345
-    csrw mtlbvpn, t0
-    csrr t1, mtlbvpn
-    CHECK t1, 0x12345, 17
-    li t0, 0x80001007
-    csrw mtlbdata, t0
-    csrr t1, mtlbdata
-    CHECK t1, 0x80001007, 18
-    csrwi masid, 5
-    csrr t1, masid
-    CHECK t1, 5, 19
-    csrr t1, mtlbcmd
-    CHECK t1, 0, 20
+    // satp: reset Bare, MODE / 9 bit ASID / 22 bit PPN all implemented (WARL, every value reads back)
+    csrr t1, satp
+    CHECK t1, 0, 17
+    li t0, 0xFFFFFFFF
+    csrw satp, t0
+    csrr t1, satp
+    CHECK t1, 0xFFFFFFFF, 18
+    li t0, 0x12345678
+    csrrw t1, satp, t0
+    csrr t1, satp
+    CHECK t1, 0x12345678, 19
+    li t0, SATP_SV32
+    csrrs t1, satp, t0
+    csrr t1, satp
+    CHECK t1, 0x92345678, 20
+    csrw satp, zero
 
     // unknown CSR is an illegal instruction, mtval = the instruction
     EXPECT_TRAP 1f

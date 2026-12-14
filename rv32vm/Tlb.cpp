@@ -3,15 +3,24 @@
 
 Tlb::Tlb()
 {
-    this->flushAll();
+    this->flush(false, 0, false, 0);
+}
+
+bool Tlb::covers(const Entry& e, Addr vpn)
+{
+    return e.megapage ? (e.vpn >> 10) == (vpn >> 10) : e.vpn == vpn;
+}
+
+bool Tlb::matches(const Entry& e, Word asid, Addr vpn)
+{
+    return e.valid && (e.global || e.asid == asid) && Tlb::covers(e, vpn);
 }
 
 int Tlb::find(Word asid, Addr vpn) const
 {
     for (std::size_t i = 0; i < NUM_ENTRIES; ++i)
     {
-        const Entry& e = this->entries[i];
-        if (e.valid && e.vpn == vpn && e.asid == asid) return static_cast<int>(i);
+        if (Tlb::matches(this->entries[i], asid, vpn)) return static_cast<int>(i);
     }
     return -1;
 }
@@ -21,8 +30,8 @@ bool Tlb::translate(Addr vaddr, Word asid, AccessType access, Addr& paddr)
     Addr vpn = vaddr >> 12;
     std::size_t& hint = (access == AccessType::Execute) ? this->lastFetchHit : this->lastDataHit;
 
-    const Entry* e = &this->entries[hint];
-    if (!(e->valid && e->vpn == vpn && e->asid == asid))
+    Entry* e = &this->entries[hint];
+    if (!Tlb::matches(*e, asid, vpn))
     {
         int index = this->find(asid, vpn);
         if (index == -1) return false;
@@ -32,17 +41,26 @@ bool Tlb::translate(Addr vaddr, Word asid, AccessType access, Addr& paddr)
 
     bool allowed = e->canRead;
     if (access == AccessType::Execute) allowed = e->canExecute;
-    else if (access == AccessType::Write) allowed = e->canWrite;
-    if (!allowed) return false;
+    // a store to a clean page re-walks so the walker sets D
+    else if (access == AccessType::Write) allowed = e->canWrite && e->dirty;
+    if (!allowed || !e->user)
+    {
+        // the walker re-checks the PTE in memory (it may have changed without a fence)
+        e->valid = false;
+        return false;
+    }
 
-    paddr = (e->ppn << 12) | (vaddr & 0xFFF);
+    Addr offsetMask = e->megapage ? SV32_MEGAPAGE_SIZE - 1 : SV32_PAGE_SIZE - 1;
+    paddr = (e->ppn << 12) | (vaddr & offsetMask);
     return true;
 }
 
-void Tlb::write(Word asid, Addr vpn, Word data)
+void Tlb::insert(Word asid, Addr vaddr, Word pte, bool megapage)
 {
-    // refill of an existing translation (e.g. adding W after a store fault) must not duplicate it
+    Addr vpn = vaddr >> 12;
+    // refill of an existing translation (e.g. a store re-walk setting D) must not duplicate it
     int index = this->find(asid, vpn);
+    if (megapage) vpn &= ~static_cast<Addr>(SV32_VPN_MASK);
 
     // otherwise take an empty slot, round-robin only when the TLB is full
     if (index == -1)
@@ -63,31 +81,29 @@ void Tlb::write(Word asid, Addr vpn, Word data)
     }
 
     Entry& e = this->entries[index];
-    e.valid = (data & TLB_V) != 0;
+    e.valid = true;
     e.asid = asid;
     e.vpn = vpn;
-    e.ppn = data >> 12;
-    e.canRead = (data & TLB_R) != 0;
-    e.canWrite = (data & TLB_W) != 0;
-    e.canExecute = (data & TLB_X) != 0;
+    e.ppn = pte >> PTE_PPN_SHIFT;
+    e.megapage = megapage;
+    e.canRead = (pte & PTE_R) != 0;
+    e.canWrite = (pte & PTE_W) != 0;
+    e.canExecute = (pte & PTE_X) != 0;
+    e.user = (pte & PTE_U) != 0;
+    e.global = (pte & PTE_G) != 0;
+    e.dirty = (pte & PTE_D) != 0;
 }
 
-void Tlb::flushPage(Word asid, Addr vpn)
-{
-    int index = this->find(asid, vpn);
-    if (index != -1) this->entries[index].valid = false;
-}
-
-void Tlb::flushAsid(Word asid)
+void Tlb::flush(bool hasAddr, Addr vaddr, bool hasAsid, Word asid)
 {
     for (Entry& e : this->entries)
     {
-        if (e.asid == asid) e.valid = false;
+        if (!e.valid) continue;
+        if (hasAddr && !Tlb::covers(e, vaddr >> 12)) continue;
+        if (hasAsid && (e.global || e.asid != asid)) continue;
+        e.valid = false;
     }
-}
 
-void Tlb::flushAll()
-{
-    for (Entry& e : this->entries) e.valid = false;
-    this->nextVictim = 0;
+    // a full flush also restarts the replacement order
+    if (!hasAddr && !hasAsid) this->nextVictim = 0;
 }

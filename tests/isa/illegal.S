@@ -73,11 +73,11 @@ user_wfi:
 1:
     CHECK s1, 2, 17
 
-    // U-mode: custom TLB CSR
+    // U-mode: satp is a supervisor CSR (bits 9:8 = 1), above U
     EXPECT_TRAP 1f
-    ENTER_USER user_tlb
-user_tlb:
-    csrw mtlbcmd, zero
+    ENTER_USER user_satp
+user_satp:
+    csrr t0, satp
 1:
     CHECK s1, 2, 18
 
@@ -90,6 +90,24 @@ user_ok:
     ecall
 1:
     CHECK s1, 8, 19
+
+    // U-mode: sfence.vma, mtval = the instruction
+    EXPECT_TRAP 1f
+    ENTER_USER user_sfence
+user_sfence:
+    sfence.vma a0, a1
+1:
+    CHECK s1, 2, 20
+    CHECK s2, 0x12b50073, 21
+
+    // sfence.vma encoding with rd != 0 is not an instruction
+    EXPECT_TRAP 1f
+    .word 0x120000f3
+1:
+    CHECK s1, 2, 22
+
+    // sfence.vma in M-mode does not trap
+    sfence.vma
 
     // wfi in M-mode is a nop
     wfi

@@ -357,6 +357,20 @@ void Executor::execWFI(Machine& cpu, Word instr)
     cpu.waitForInterrupt();
 }
 
+void Executor::execSFENCEVMA(Machine& cpu, Word instr)
+{
+    // supervisor instruction: only M-mode runs it on this machine
+    if (cpu.mode != PrivilegeMode::Machine)
+    {
+        cpu.raiseIllegal(instr);
+        return;
+    }
+    // x0 as rs1 / rs2 means every address / every ASID: the register number decides, not the value in it
+    Word rs1 = Decoder::rs1(instr);
+    Word rs2 = Decoder::rs2(instr);
+    cpu.tlb.flush(rs1 != 0, cpu.regs[rs1], rs2 != 0, cpu.regs[rs2] & SATP_ASID_MASK);
+}
+
 // Load
 void Executor::execLB(Machine& cpu, Word instr)
 {

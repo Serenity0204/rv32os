@@ -46,10 +46,11 @@ bad_jal:
     MAP_IMAGE
     li t1, V0
     la t2, page_b
-    TLB_WRITE t1, t2, (TLB_V | TLB_R | TLB_W)
+    MAP_PAGE t1, t2, (PTE_V | PTE_R | PTE_W | PTE_U)
     li t1, V1
     la t2, page_a
-    TLB_WRITE t1, t2, (TLB_V | TLB_R | TLB_W)
+    MAP_PAGE t1, t2, (PTE_V | PTE_R | PTE_W | PTE_U)
+    sfence.vma
 
     // word store/load crossing V0/V1
     EXPECT_TRAP back1

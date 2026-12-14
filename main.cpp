@@ -86,6 +86,8 @@ static void printMachineSummary()
     uint64_t share = (total == 0) ? 0 : (kernel * 10000 + total / 2) / total;
     std::snprintf(line, sizeof(line), " Kernel Share: %llu.%02llu%% (Kernel/Total)\n", static_cast<unsigned long long>(share / 100), static_cast<unsigned long long>(share % 100));
     std::cout << line;
+    std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Page Table Walks", static_cast<unsigned long long>(board->cpu.getPageWalks()));
+    std::cout << line;
     std::cout << "============================================\n";
 }
 

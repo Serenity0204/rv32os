@@ -6,6 +6,7 @@
 #include "PTE.hpp"
 #include "Segment.hpp"
 #include "String.hpp"
+#include "Sv32PageTable.hpp"
 #include "Thread.hpp"
 #include "Vector.hpp"
 
@@ -21,6 +22,8 @@ private:
 
         // shared info
         PageTable* pageTable;
+        // leaves of the resident pages for the MMU, the root lives as long as the slot
+        Sv32PageTable* hwPageTable;
         klib::Vector<Segment> segments;
         klib::Vector<Thread*> threads;
         klib::Vector<Mutex*> mutexList;
@@ -36,6 +39,7 @@ private:
         {
             this->instructionsExecuted = 0;
             this->pageTable = new PageTable();
+            this->hwPageTable = new Sv32PageTable();
             this->programBreak = HEAP_START;
             this->active = false;
             this->executable = nullptr;
@@ -50,6 +54,7 @@ private:
         ~PCB()
         {
             if (this->pageTable != nullptr) delete this->pageTable;
+            if (this->hwPageTable != nullptr) delete this->hwPageTable;
 
             // the process owns its threads
             for (Thread* thread : this->threads) delete thread;
@@ -88,6 +93,7 @@ public:
     inline void setName(klib::String n) { this->pcb->name = n; }
 
     inline PageTable* getPageTable() { return this->pcb->pageTable; }
+    inline Sv32PageTable* getHwPageTable() { return this->pcb->hwPageTable; }
     inline klib::Vector<Segment>& getSegments() { return this->pcb->segments; }
     inline klib::Vector<Thread*>& getThreads() { return this->pcb->threads; }
     inline FileHandleInterface* getExecutable() const { return this->pcb->executable; }

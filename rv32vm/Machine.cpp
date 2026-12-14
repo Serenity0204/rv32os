@@ -13,7 +13,7 @@ Machine::Machine()
 void Machine::reset()
 {
     // reset vector is the RAM base, in M-mode with every CSR cleared
-    this->tlb.flushAll();
+    this->tlb.flush(false, 0, false, 0);
     this->pc = MEMORY_BASE;
     this->nextPC = MEMORY_BASE;
     this->mode = PrivilegeMode::Machine;
@@ -28,12 +28,11 @@ void Machine::reset()
     this->mscratch = 0;
     this->mie = 0;
     this->mip = 0;
-    this->tlbVpn = 0;
-    this->tlbData = 0;
-    this->asid = 0;
+    this->satp = 0;
     this->cycle = 0;
     this->instret = 0;
     this->machineInstret = 0;
+    this->pageWalks = 0;
 }
 
 Word Machine::fetch()
@@ -340,7 +339,7 @@ void Machine::execute(Word instr)
         switch (func3)
         {
         case Func3::ECALL_EBREAK:
-            // the whole word is fixed for these
+            // the whole word is fixed for these, sfence.vma only has register fields
             if (instr == INSTR_ECALL)
                 Executor::execECALL(*this);
             else if (instr == INSTR_EBREAK)
@@ -349,6 +348,8 @@ void Machine::execute(Word instr)
                 Executor::execMRET(*this, instr);
             else if (instr == INSTR_WFI)
                 Executor::execWFI(*this, instr);
+            else if ((instr & SFENCE_VMA_MASK) == SFENCE_VMA_MATCH)
+                Executor::execSFENCEVMA(*this, instr);
             else
                 this->raiseIllegal(instr);
             break;
@@ -524,29 +525,130 @@ void Machine::setInterruptPending(Word bit, bool pending)
         this->mip &= ~bit;
 }
 
+// page fault cause of an access (12 fetch, 13 load, 15 store)
+static Word pageFaultCause(AccessType access)
+{
+    if (access == AccessType::Write) return CAUSE_STORE_PAGE_FAULT;
+    if (access == AccessType::Execute) return CAUSE_INSTR_PAGE_FAULT;
+    return CAUSE_LOAD_PAGE_FAULT;
+}
+
+// access fault cause of an access (1 fetch, 5 load, 7 store)
+static Word accessFaultCause(AccessType access)
+{
+    if (access == AccessType::Write) return CAUSE_STORE_ACCESS_FAULT;
+    if (access == AccessType::Execute) return CAUSE_INSTR_ACCESS_FAULT;
+    return CAUSE_LOAD_ACCESS_FAULT;
+}
+
 bool Machine::translate(Addr vaddr, AccessType access, Addr& paddr)
 {
-    // M-mode accesses are physical
-    if (this->mode == PrivilegeMode::Machine)
+    // M-mode accesses are physical (no MPRV), so are U-mode ones while satp is Bare
+    if (this->mode == PrivilegeMode::Machine || !(this->satp & SATP_MODE_SV32))
     {
         paddr = vaddr;
         return true;
     }
 
-    if (this->tlb.translate(vaddr, this->asid, access, paddr)) return true;
+    Word asid = (this->satp >> SATP_ASID_SHIFT) & SATP_ASID_MASK;
+    if (this->tlb.translate(vaddr, asid, access, paddr)) return true;
 
-    // TLB miss or permission failure
-    Word cause = CAUSE_LOAD_PAGE_FAULT;
-    if (access == AccessType::Write) cause = CAUSE_STORE_PAGE_FAULT;
-    else if (access == AccessType::Execute) cause = CAUSE_INSTR_PAGE_FAULT;
-    this->raiseTrap(cause, vaddr);
-    return false;
+    // miss, or a cached entry that did not allow the access
+    return this->walk(vaddr, access, paddr);
+}
+
+bool Machine::walk(Addr vaddr, AccessType access, Addr& paddr)
+{
+    this->pageWalks++;
+    Word asid = (this->satp >> SATP_ASID_SHIFT) & SATP_ASID_MASK;
+
+    // step 1: the root table, level 1
+    uint64_t table = static_cast<uint64_t>(this->satp & SATP_PPN_MASK) << 12;
+    int level = 1;
+    Word pte = 0;
+    Addr pteAddr = 0;
+    while (true)
+    {
+        Word index = (level == 1) ? (vaddr >> 22) : ((vaddr >> 12) & SV32_VPN_MASK);
+        uint64_t address = table + static_cast<uint64_t>(index) * 4;
+
+        // step 2: the walker reads page tables from RAM only, anything else (or a failed read) is an access fault of the original access type
+        if (address < MEMORY_BASE || address + 4 > static_cast<uint64_t>(MEMORY_BASE) + MEMORY_SIZE || !this->bus.load(static_cast<Addr>(address), 4, pte))
+        {
+            this->raiseTrap(accessFaultCause(access), vaddr);
+            return false;
+        }
+        pteAddr = static_cast<Addr>(address);
+
+        // step 3: invalid, or W without R (reserved)
+        if (!(pte & PTE_V) || (!(pte & PTE_R) && (pte & PTE_W)))
+        {
+            this->raiseTrap(pageFaultCause(access), vaddr);
+            return false;
+        }
+
+        // step 4: R or X makes it a leaf, otherwise it points at the next level
+        if (pte & (PTE_R | PTE_X)) break;
+        if (level == 0)
+        {
+            this->raiseTrap(pageFaultCause(access), vaddr);
+            return false;
+        }
+        level--;
+        table = static_cast<uint64_t>(pte >> PTE_PPN_SHIFT) << 12;
+    }
+
+    // step 5: U-mode needs U, then R / W / X for load / store / fetch (no MXR, no SUM: there is no S-mode)
+    Word needed = PTE_R;
+    if (access == AccessType::Execute) needed = PTE_X;
+    else if (access == AccessType::Write) needed = PTE_W;
+    if (!(pte & PTE_U) || !(pte & needed))
+    {
+        this->raiseTrap(pageFaultCause(access), vaddr);
+        return false;
+    }
+
+    // step 6: a megapage must be 4MB aligned (ppn[0] == 0)
+    Word ppn = pte >> PTE_PPN_SHIFT;
+    if (level == 1 && (ppn & SV32_VPN_MASK) != 0)
+    {
+        this->raiseTrap(pageFaultCause(access), vaddr);
+        return false;
+    }
+
+    // the bus is 32 bit: a physical address above 4GB is an access fault
+    if ((ppn >> 20) != 0)
+    {
+        this->raiseTrap(accessFaultCause(access), vaddr);
+        return false;
+    }
+
+    // step 7: the hardware sets A, and D on a store, and writes the PTE back
+    Word updated = pte | PTE_A;
+    if (access == AccessType::Write) updated |= PTE_D;
+    if (updated != pte)
+    {
+        if (!this->bus.store(pteAddr, 4, updated))
+        {
+            this->raiseTrap(accessFaultCause(access), vaddr);
+            return false;
+        }
+        pte = updated;
+    }
+
+    // only successful walks are cached
+    this->tlb.insert(asid, vaddr, pte, level == 1);
+
+    // step 8: a megapage keeps the low 22 bits of the address
+    Addr offsetMask = (level == 1) ? SV32_MEGAPAGE_SIZE - 1 : SV32_PAGE_SIZE - 1;
+    paddr = (ppn << 12) | (vaddr & offsetMask);
+    return true;
 }
 
 Word Machine::loadMemory(Addr vaddr, std::size_t size)
 {
     // a misaligned access crossing a page is split into bytes, each byte translated on its own
-    if ((vaddr & (TLB_PAGE_SIZE - 1)) + size > TLB_PAGE_SIZE)
+    if ((vaddr & (SV32_PAGE_SIZE - 1)) + size > SV32_PAGE_SIZE)
     {
         Addr paddrs[4];
         for (std::size_t i = 0; i < size; ++i)
@@ -579,7 +681,7 @@ Word Machine::loadMemory(Addr vaddr, std::size_t size)
 void Machine::storeMemory(Addr vaddr, std::size_t size, Word value)
 {
     // same split as loads, every byte is translated before anything is written
-    if ((vaddr & (TLB_PAGE_SIZE - 1)) + size > TLB_PAGE_SIZE)
+    if ((vaddr & (SV32_PAGE_SIZE - 1)) + size > SV32_PAGE_SIZE)
     {
         Addr paddrs[4];
         for (std::size_t i = 0; i < size; ++i)
@@ -653,18 +755,8 @@ bool Machine::csrRead(Word csr, Word& value)
     case CSR_MHARTID:
         value = 0;
         return true;
-    case CSR_MTLBVPN:
-        value = this->tlbVpn;
-        return true;
-    case CSR_MTLBDATA:
-        value = this->tlbData;
-        return true;
-    case CSR_MTLBCMD:
-        // commands complete immediately
-        value = 0;
-        return true;
-    case CSR_MASID:
-        value = this->asid;
+    case CSR_SATP:
+        value = this->satp;
         return true;
     default:
         return false;
@@ -720,44 +812,13 @@ bool Machine::csrWrite(Word csr, Word value)
     case CSR_MINSTRETH:
         this->instret = (this->instret & 0xFFFFFFFFULL) | (static_cast<uint64_t>(value) << 32);
         return true;
-    case CSR_MTLBVPN:
-        this->tlbVpn = value & 0xFFFFF;
-        return true;
-    case CSR_MTLBDATA:
-        this->tlbData = value;
-        return true;
-    case CSR_MTLBCMD:
-        this->tlbCommand(value);
-        return true;
-    case CSR_MASID:
-        // WARL, 9 bits like Sv32
-        this->asid = value & 0x1FF;
+    case CSR_SATP:
+        // WARL, every field is implemented (MODE Bare/Sv32, 9 bit ASID, 22 bit PPN); no TLB flush, entries carry the ASID
+        this->satp = value;
         return true;
     default:
         // unknown or read-only
         return false;
-    }
-}
-
-void Machine::tlbCommand(Word cmd)
-{
-    switch (cmd)
-    {
-    case TLB_CMD_WRITE:
-        this->tlb.write(this->asid, this->tlbVpn, this->tlbData);
-        break;
-    case TLB_CMD_FLUSH_PAGE:
-        this->tlb.flushPage(this->asid, this->tlbVpn);
-        break;
-    case TLB_CMD_FLUSH_ASID:
-        this->tlb.flushAsid(this->asid);
-        break;
-    case TLB_CMD_FLUSH_ALL:
-        this->tlb.flushAll();
-        break;
-    default:
-        // unknown commands are ignored
-        break;
     }
 }
 
