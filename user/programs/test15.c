@@ -1,3 +1,4 @@
+// Spawns test14 with create_process and joins it to check its exit code.
 #include "stdio.h"
 #include "stdlib.h"
 #include "syscall.h"

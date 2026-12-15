@@ -1,3 +1,4 @@
+// Writes to an unmapped address to trigger a segmentation fault.
 #include "stdio.h"
 #include "stdlib.h"
 #include "syscall.h"

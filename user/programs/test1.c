@@ -1,3 +1,4 @@
+// Returns 5! from a recursive factorial as its exit code.
 #include "syscall.h"
 
 long long factorial(int n)

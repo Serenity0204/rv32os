@@ -1,3 +1,4 @@
+// Three threads increment a shared counter under a mutex (target 300).
 #include "stdio.h"
 #include "syscall.h"
 

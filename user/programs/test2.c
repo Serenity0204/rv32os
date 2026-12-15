@@ -1,3 +1,4 @@
+// Builds a small weighted graph in a memory pool and walks it with DFS using function-pointer aggregators.
 /* ===============================
    Manual Memory Pool
    =============================== */

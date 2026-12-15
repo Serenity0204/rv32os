@@ -1,3 +1,4 @@
+// Creates, writes, closes, reopens and reads back a file on the disk.
 #include "stdio.h"
 #include "stdlib.h"
 #include "syscall.h"

@@ -1,3 +1,4 @@
+// Checks that a mutex held by an exited thread is released to a waiting thread.
 #include "stdio.h"
 #include "syscall.h"
 

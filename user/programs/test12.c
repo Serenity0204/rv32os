@@ -1,3 +1,4 @@
+// Touches 2MB of bss to exercise page faults and swapping.
 #include "stdio.h"
 #include "stdlib.h"
 #include "syscall.h"

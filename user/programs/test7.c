@@ -1,3 +1,4 @@
+// Calls exit_group while a worker thread is still running, killing the whole process.
 #include "stdio.h"
 #include "syscall.h"
 

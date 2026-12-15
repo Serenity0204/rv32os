@@ -163,6 +163,16 @@ export class SimDriver
         };
     }
 
+    instret(): number
+    {
+        return this.mod._web_instret();
+    }
+
+    lastError(): string
+    {
+        return this.cString(this.mod._web_last_error());
+    }
+
     reset(): void
     {
         this.mod._web_reset();

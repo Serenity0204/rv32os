@@ -1,3 +1,4 @@
+// Runs two worker threads alongside the main thread to show interleaved scheduling.
 #include "stdio.h"
 #include "stdlib.h"
 #include "syscall.h"

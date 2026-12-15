@@ -1,3 +1,4 @@
+// Creates and joins many threads and cycles malloc, free and calloc to test slot and heap reuse.
 #include "stdio.h"
 #include "stdlib.h"
 #include "syscall.h"

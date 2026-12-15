@@ -1,3 +1,4 @@
+// Creates a thread that sums 1 to 10 and joins it to read the result.
 #include "stdio.h"
 #include "syscall.h"
 

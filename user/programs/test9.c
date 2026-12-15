@@ -1,3 +1,4 @@
+// A worker thread writes to NULL, which should kill the entire process.
 #include "stdio.h"
 #include "syscall.h"
 

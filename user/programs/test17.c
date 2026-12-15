@@ -1,3 +1,4 @@
+// Spawns and joins test14 twelve times to check process slots and frames are reused.
 #include "stdio.h"
 #include "stdlib.h"
 #include "syscall.h"

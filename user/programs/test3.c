@@ -1,3 +1,4 @@
+// Prints an ASCII-art cat in green and exits with code 67.
 #include "stdio.h"
 #include "syscall.h"
 

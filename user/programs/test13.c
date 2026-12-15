@@ -1,3 +1,4 @@
+// Allocates small and 200KB heap blocks with malloc and verifies their contents.
 #include "stdio.h"
 #include "stdlib.h"
 #include "syscall.h" // Using your custom I/O

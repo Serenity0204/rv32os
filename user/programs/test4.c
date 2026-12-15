@@ -1,3 +1,4 @@
+// Interactive mini shell that echoes each line you type until you enter exit.
 #include "stdio.h"
 #include "stdlib.h"
 #include "syscall.h"

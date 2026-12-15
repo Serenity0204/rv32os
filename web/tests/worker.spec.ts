@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import type { RunResult, UiMessage, WorkerMessage } from "../src/sim/protocol";
+import { Runner } from "../src/sim/runner";
+import { disk, kernel, newDriver } from "./helpers";
+
+const decoder = new TextDecoder();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// stands in for the worker: a UI that acks every output message asynchronously
+async function harness()
+{
+    const messages: WorkerMessage[] = [];
+    let text = "";
+    const runner: Runner = new Runner(await newDriver(), kernel, disk, {
+        post: (m) =>
+        {
+            messages.push(m);
+            if (m.type === "output")
+            {
+                text += decoder.decode(m.data, { stream: true });
+                setImmediate(() => runner.handle({ type: "ack", seq: m.seq }));
+            }
+        },
+        schedule: (fn) => void setImmediate(fn),
+        now: () => performance.now(),
+    });
+    const send = (m: UiMessage) => runner.handle(m);
+    const type = (s: string) => send({ type: "input", bytes: new TextEncoder().encode(s) });
+    const waitFor = async (pred: () => boolean, ms = 30000) =>
+    {
+        const end = Date.now() + ms;
+        while (!pred() && Date.now() < end) await sleep(2);
+        expect(pred()).toBe(true);
+    };
+    const results = () => messages.filter((m): m is Extract<WorkerMessage, { type: "result" }> => m.type === "result");
+    const result = (n = 1): RunResult => results()[n - 1].result;
+    const states = () => messages.flatMap((m) => (m.type === "status" ? [m.state] : []));
+    const clearText = () => { text = ""; };
+    return { send, type, waitFor, results, result, states, text: () => text, clearText, messages };
+}
+
+describe("runner", () =>
+{
+    it("test4 echoes a line then exits on 'exit'", async () =>
+    {
+        const h = await harness();
+        h.send({ type: "run", names: ["programs/test4.elf"], logs: false });
+        await h.waitFor(() => h.text().includes("Mini Shell> "));
+        await h.waitFor(() => h.states().includes("waiting"));
+        h.type("hi\n");
+        await h.waitFor(() => h.text().includes("Echo: hi"));
+        h.type("exit\n");
+        await h.waitFor(() => h.results().length === 1);
+        expect(h.text()).toContain("Bye!");
+        expect(h.result().status).toBe("exited");
+        expect(h.result().instret).toBeGreaterThan(0);
+        expect(h.result().exitReport).toContain("MACHINE STATISTICS");
+    });
+
+    it("test4 ends on eof without Bye!", async () =>
+    {
+        const h = await harness();
+        h.send({ type: "run", names: ["programs/test4.elf"], logs: false });
+        await h.waitFor(() => h.states().includes("waiting"));
+        h.send({ type: "eof" });
+        await h.waitFor(() => h.results().length === 1);
+        expect(h.text()).not.toContain("Bye!");
+        expect(h.result().status).toBe("exited");
+    });
+
+    it("test10 streams while test4 waits", async () =>
+    {
+        const h = await harness();
+        h.send({ type: "run", names: ["programs/test4.elf", "programs/test10.elf"], logs: false });
+        await h.waitFor(() => h.text().includes("[Main] SUCCESS."));
+        expect(h.results()).toHaveLength(0);
+        await h.waitFor(() => h.states().at(-1) === "waiting");
+        h.send({ type: "eof" });
+        await h.waitFor(() => h.results().length === 1);
+    });
+
+    it("stop halts a long run", async () =>
+    {
+        const h = await harness();
+        h.send({ type: "run", names: ["programs/test16.elf"], logs: false });
+        await h.waitFor(() => h.states().includes("running"));
+        await sleep(20);
+        h.send({ type: "stop" });
+        await h.waitFor(() => h.results().length === 1);
+        expect(h.result().status).toBe("stopped");
+        const at = h.result().instret;
+        await sleep(100);
+        expect(h.results()).toHaveLength(1);
+        expect(h.result().instret).toBe(at);
+    });
+
+    it("reset allows a fresh run", async () =>
+    {
+        const h = await harness();
+        h.send({ type: "run", names: ["programs/test16.elf"], logs: false });
+        await sleep(20);
+        h.send({ type: "reset" });
+        expect(h.states().at(-1)).toBe("ready");
+        h.clearText();
+        h.send({ type: "run", names: ["programs/test1.elf"], logs: true });
+        await h.waitFor(() => h.results().length === 1);
+        expect(h.result().status).toBe("exited");
+        expect(h.result().exitCode).toBe(0);
+        expect(h.result().logs).toBe(true);
+        expect(h.result().exitReport).toContain("Logs:");
+    });
+
+    it("a second run works without reset", async () =>
+    {
+        const h = await harness();
+        for (let n = 1; n <= 2; ++n)
+        {
+            h.send({ type: "run", names: ["programs/test14.elf"], logs: false });
+            await h.waitFor(() => h.results().length === n);
+            expect(h.result(n).exitCode).toBe(0);
+        }
+        expect(h.text().match(/\[CHILD\]/g)).toHaveLength(2);
+    });
+
+    it("caps output messages at 256KB", async () =>
+    {
+        const h = await harness();
+        h.send({ type: "run", names: ["programs/test3.elf"], logs: false });
+        await h.waitFor(() => h.results().length === 1);
+        for (const m of h.messages) if (m.type === "output") expect(m.data.length).toBeLessThanOrEqual(256 * 1024);
+    });
+});

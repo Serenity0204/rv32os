@@ -1,0 +1,156 @@
+import "./style.css";
+import { byId } from "./lib/dom";
+import { formatCount, formatSeconds } from "./lib/format";
+import { SimClient } from "./sim/client";
+import type { RunResult, UiState, WorkerMessage } from "./sim/protocol";
+import { loadPrograms, type Program } from "./sim/programs";
+import { Controls } from "./ui/controls";
+import { LineDiscipline } from "./ui/lineDiscipline";
+import { Picker } from "./ui/picker";
+import { Status } from "./ui/status";
+import { Term } from "./ui/terminal";
+
+const assetBase = new URL("os/", document.baseURI).href;
+const encoder = new TextEncoder();
+
+const term = new Term(byId("terminal"));
+const status = new Status(byId("status"));
+const line = new LineDiscipline();
+const emptyState = byId("terminal-empty");
+
+let state: UiState = "loading";
+let programs = new Map<string, Program>();
+// the finished run, kept for the results views
+let lastResult: RunResult | null = null;
+// after a reset request, worker messages are stale until it reports ready
+let awaitingReset = false;
+
+const client = new SimClient(onWorkerMessage, (text) => fail(text));
+
+const controls = new Controls(
+    byId("queue"),
+    byId("queue-count"),
+    byId("logs"),
+    byId("run"),
+    byId("stop"),
+    byId("reset"),
+    {
+        run(names, logs)
+        {
+            const paths = names.map((n) => programs.get(n)?.path ?? `programs/${n}.elf`);
+            term.reset();
+            line.reset();
+            lastResult = null;
+            emptyState.classList.add("hidden");
+            document.body.classList.remove("drawer-open");
+            setState("booting");
+            client.send({ type: "run", names: paths, logs });
+            term.focus();
+        },
+        stop: () => client.send({ type: "stop" }),
+        reset()
+        {
+            awaitingReset = true;
+            term.reset();
+            line.reset();
+            lastResult = null;
+            emptyState.classList.remove("hidden");
+            client.send({ type: "reset" });
+        },
+    },
+);
+
+const picker = new Picker(byId("picker"), byId("search"), (name) => controls.add(name));
+
+function setState(next: UiState, detail = {}): void
+{
+    state = next;
+    status.set(next, detail);
+    controls.setState(next);
+}
+
+function fail(message: string): void
+{
+    term.error(message);
+    emptyState.classList.add("hidden");
+    setState("error");
+}
+
+function summarize(result: RunResult): string
+{
+    const stats = `${formatCount(result.instret)} instructions · ${formatSeconds(result.simMs)}`;
+    if (result.status === "stopped") return `stopped · ${stats}`;
+    if (result.status === "error") return `error: ${result.error || "machine fault"} · ${stats}`;
+    return `exited ${result.exitCode} · ${stats}`;
+}
+
+function onWorkerMessage(message: WorkerMessage): void
+{
+    if (message.type === "ready")
+    {
+        setState("ready");
+        return;
+    }
+    if (message.type === "error")
+    {
+        fail(message.message);
+        return;
+    }
+    if (awaitingReset)
+    {
+        if (message.type === "status" && message.state === "ready")
+        {
+            awaitingReset = false;
+            setState("ready");
+        }
+        return;
+    }
+    switch (message.type)
+    {
+        case "output":
+            term.write(message.data, () => client.send({ type: "ack", seq: message.seq }));
+            break;
+        case "status":
+            setState(message.state, { instret: message.instret, mips: message.mips });
+            break;
+        case "result":
+            lastResult = message.result;
+            term.summary(summarize(message.result));
+            setState(message.result.status, { exitCode: message.result.exitCode });
+            break;
+    }
+}
+
+term.onData((data) =>
+{
+    if (state !== "booting" && state !== "running" && state !== "waiting") return;
+    const fx = line.feed(data);
+    if (fx.echo) term.write(fx.echo);
+    for (const chunk of fx.send) client.send({ type: "input", bytes: encoder.encode(chunk) });
+    if (fx.eof) client.send({ type: "eof" });
+    if (fx.interrupt) client.send({ type: "stop" });
+});
+
+const toggleDrawer = (open: boolean) => document.body.classList.toggle("drawer-open", open);
+byId("drawer-toggle").addEventListener("click", () => toggleDrawer(!document.body.classList.contains("drawer-open")));
+byId("backdrop").addEventListener("click", () => toggleDrawer(false));
+
+document.addEventListener("keydown", (e) =>
+{
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey))
+    {
+        e.preventDefault();
+        controls.run();
+    }
+    else if (e.key === "Escape") toggleDrawer(false);
+});
+
+setState("loading");
+client.send({ type: "init", assetBase });
+loadPrograms(assetBase)
+    .then((list) =>
+    {
+        programs = new Map(list.map((p) => [p.name, p]));
+        picker.setPrograms(list);
+    })
+    .catch((e) => picker.fail(`Could not load the program list: ${e instanceof Error ? e.message : e}`));
