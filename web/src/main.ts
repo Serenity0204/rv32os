@@ -5,6 +5,7 @@ import { SimClient } from "./sim/client";
 import type { RunResult, UiState, WorkerMessage } from "./sim/protocol";
 import { loadPrograms, type Program } from "./sim/programs";
 import { Controls } from "./ui/controls";
+import { Hero } from "./ui/hero";
 import { LineDiscipline } from "./ui/lineDiscipline";
 import { Picker } from "./ui/picker";
 import { Results } from "./ui/results";
@@ -16,6 +17,7 @@ const encoder = new TextEncoder();
 
 const term = new Term(byId("terminal"));
 const status = new Status(byId("status"));
+const hero = new Hero(byId("hero"));
 const line = new LineDiscipline();
 const results = new Results(byId("results"));
 const emptyState = byId("terminal-empty");
@@ -66,6 +68,7 @@ function setState(next: UiState, detail = {}): void
 {
     state = next;
     status.set(next, detail);
+    hero.set(next);
     controls.setState(next);
 }
 
