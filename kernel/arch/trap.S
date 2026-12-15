@@ -1,6 +1,5 @@
-// trap entry and exit of the guest kernel
 // mscratch holds the current thread's TrapFrame* while U-mode runs and 0 while the kernel runs.
-// TrapFrame (thread/TrapFrame.hpp): regs[32] at 0 (x<n> at n * 4), pc at 128
+// TrapFrame (kernel/thread/TrapFrame.hpp): regs[32] at 0 (x<n> at n * 4), pc at 128
 
 #define FRAME_PC 128
 
@@ -30,7 +29,6 @@ trapEntry:
     sw t0, FRAME_PC(sp)
 
     // a1:a0 = instret when U-mode stopped: the count read here minus the trapEntry instructions before the read
-    // (straight line, the high half is re-read when the low half wrapped)
 1:
     csrr a1, instreth
     csrr a0, instret
@@ -41,13 +39,10 @@ trapEntry:
     sub a0, a0, t0
     sub a1, a1, t1
 
-    // kernel mode: one kernel stack, nothing of it survives a trap
     csrw mscratch, zero
     la sp, _kstack_top
     call trapHandler
-    // a0 = trap frame to resume, fall through
 
-    // trapReturn(TrapFrame* frame): back to U-mode with the frame's registers at its pc
     .globl trapReturn
 trapReturn:
     csrw mscratch, a0
@@ -71,7 +66,6 @@ trapReturn:
     .irp n, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
     lw x\n, (\n * 4)(sp)
     .endr
-    // sp last, it is the base register
     lw sp, (2 * 4)(sp)
     mret
 
@@ -82,7 +76,6 @@ kernelTrap:
 3:
     j 3b
 
-    // instret when the hart last entered U-mode, written by trapReturn, read by Kernel::handleTrap
     .section .bss
     .align 3
     .globl userEntryInstret

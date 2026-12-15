@@ -18,23 +18,18 @@
 #include <string>
 #include <vector>
 
-// raw mode stops a machine that never powers off
 static const uint64_t RAW_MAX_INSTRUCTIONS = 50000000;
-// host stdin is polled every 64K instructions while a guest waits for input: one poll() syscall per interval
-// costs well under 1% even then, and the latency stays below a millisecond at simulator speed (the quantum is 5000)
+// host stdin is polled every 64K instructions while a guest waits for input
 static const uint64_t UART_POLL_INTERVAL = 65536;
 
-// packed by mkdisk at build time (path set by CMake)
 #ifndef DISK_IMAGE_PATH
 #define DISK_IMAGE_PATH "build/disk.img"
 #endif
 
-// the guest kernel, linked by scripts/compile_kernel.sh (path set by CMake)
 #ifndef KERNEL_IMAGE_PATH
 #define KERNEL_IMAGE_PATH "build/kernel.elf"
 #endif
 
-// the machine: RAM and devices on the bus
 struct Board
 {
     Memory memory;
@@ -49,9 +44,7 @@ struct Board
 
 static Board* board = nullptr;
 static bool printLogs = false;
-// the kernel booted: the summary gets the machine's instruction counts
 static bool kernelBooted = false;
-// -persist: the disk goes back to the image file at exit
 static bool persistDisk = false;
 
 static void buildBoard(std::vector<Byte> diskImage)
@@ -61,7 +54,6 @@ static void buildBoard(std::vector<Byte> diskImage)
     board->cpu.attachCLINT(&board->clint);
     board->cpu.attachUART(&board->uart);
 
-    // physical address map
     Bus& bus = board->cpu.getBus();
     bus.map(MEMORY_BASE, MEMORY_SIZE, &board->memory);
     bus.map(SYSCON_BASE, SYSCON_SIZE, &board->sysCon);
@@ -72,7 +64,7 @@ static void buildBoard(std::vector<Byte> diskImage)
     bus.map(RTC_BASE, RTC_SIZE, &board->rtc);
 }
 
-// counted by the hart, not the kernel: every retired instruction and the share retired in M-mode
+// counted by the hart, not by the kernel
 static void printMachineSummary()
 {
     uint64_t total = board->cpu.getInstret();
@@ -82,7 +74,6 @@ static void printMachineSummary()
     std::cout << line;
     std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Kernel Instructions", static_cast<unsigned long long>(kernel));
     std::cout << line;
-    // kernel / total with 2 decimals, rounded
     uint64_t share = (total == 0) ? 0 : (kernel * 10000 + total / 2) / total;
     std::snprintf(line, sizeof(line), " Kernel Share: %llu.%02llu%% (Kernel/Total)\n", static_cast<unsigned long long>(share / 100), static_cast<unsigned long long>(share % 100));
     std::cout << line;
@@ -91,8 +82,7 @@ static void printMachineSummary()
     std::cout << "============================================\n";
 }
 
-// at exit, also when the kernel halts the machine: console output, logs (-logs only),
-// the stats summary and a panic message, then process_stats.txt
+// at exit, also when the kernel halts the machine
 static void flushBoard()
 {
     if (board == nullptr) return;
@@ -165,7 +155,6 @@ static std::vector<std::string> parseELFFiles(const std::vector<std::string>& ar
     return elfFiles;
 }
 
-// copies the PT_LOAD segments of a bare-metal ELF to their physical addresses, return the entry point or 0
 static Addr loadRawELF(const std::string& filename, Bus& bus)
 {
     std::ifstream file(filename, std::ios::binary);
@@ -189,7 +178,6 @@ static Addr loadRawELF(const std::string& filename, Bus& bus)
         file.seekg(phdr.p_offset);
         if (!file.read(data.data(), phdr.p_filesz)) return 0;
 
-        // file bytes, then zeroed bss
         for (Addr off = 0; off < phdr.p_memsz; ++off)
         {
             Word byte = (off < phdr.p_filesz) ? static_cast<Byte>(data[off]) : 0;
@@ -199,7 +187,6 @@ static Addr loadRawELF(const std::string& filename, Bus& bus)
     return ehdr.e_entry;
 }
 
-// steps the machine until it powers off or maxSteps instructions ran, polling host stdin now and then
 static void runMachine(uint64_t maxSteps)
 {
     Machine& cpu = board->cpu;
@@ -211,7 +198,7 @@ static void runMachine(uint64_t maxSteps)
     }
 }
 
-// bare-metal run: no kernel, M-mode at the ELF entry, traps go to mtvec, the exit code comes from SysCon
+// bare-metal run: no kernel, M-mode at the ELF entry, exit code from SysCon
 static int runRaw(const std::string& filename)
 {
     DiskImage image;
@@ -237,7 +224,6 @@ static int runRaw(const std::string& filename)
     return static_cast<int>(sysCon.getExitCode());
 }
 
-// BootInfo at the top of RAM: what the kernel should launch
 static bool writeBootInfo(const std::vector<std::string>& filenames)
 {
     BootInfo info;
@@ -249,8 +235,7 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
 
     for (const std::string& filename : filenames)
     {
-        // no room in BootInfo, same message as a failed load
-        if (info.numPrograms == static_cast<uint32_t>(MAX_PROCESS) || filename.size() >= MAX_FILE_NAME_LENGTH)
+        if (info.numPrograms == BOOTINFO_MAX_PROGRAMS || filename.size() >= MAX_FILE_NAME_LENGTH)
         {
             std::cout << "Create Process with filename: " << filename << " failed." << std::endl;
             return false;
@@ -263,8 +248,7 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
     return true;
 }
 
-// boots the guest kernel like firmware would: M-mode at its entry, a0 = hart id, a1 = &BootInfo,
-// then runs until the kernel powers the machine off
+// boots the kernel like firmware: M-mode at its entry, a0 = hart id, a1 = &BootInfo
 static int runKernel()
 {
     Machine& cpu = board->cpu;
@@ -294,7 +278,7 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    // the devices print what they collected however the machine stops (poweroff, kernel panic, early return)
+    // the devices print what they collected however the machine stops
     std::atexit(flushBoard);
 
     if (std::string(argv[1]) == "-raw")
@@ -308,8 +292,7 @@ int main(int argc, char* argv[])
     persistDisk = parseEnablePersist(args);
     std::vector<std::string> filenames = parseELFFiles(args);
 
-    // the disk: the build's image, every program from the command line (re)written from the host file
-    // so a rebuilt ELF replaces a stale copy (guest writes stay in memory unless -persist)
+    // every program on the command line is rewritten from the host file, so a rebuilt ELF replaces a stale copy
     DiskImage image;
     if (!image.load(DISK_IMAGE_PATH))
     {
@@ -318,7 +301,6 @@ int main(int argc, char* argv[])
     }
     for (const std::string& filename : filenames)
     {
-        // a missing host file keeps the image's copy
         if (!std::ifstream(filename)) continue;
         image.removeFile(filename);
         image.addHostFile(filename, filename);

@@ -1,5 +1,4 @@
-// UART receive: IER.ERBFI raises mip.MEIP (no PLIC) while a byte is buffered or host stdin ended,
-// LSR.DR / LSR.EOF (bit 7, custom) report it, wfi waits for host input when the UART can wake it.
+// UART receive: IER.ERBFI raises MEIP while a byte is buffered or stdin ended (LSR.EOF = bit 7, custom)
 // stdin is tests/isa/uart.in = "ab\n" (scripts/run_isa_tests.sh)
 #include "common.h"
 
@@ -18,7 +17,6 @@ test_main:
     csrw mtvec, t0
     li s0, UART
 
-    // reset: IER = 0, MEIP clear
     lbu t1, UART_IER(s0)
     CHECK t1, 0, 1
     csrr t1, mip
@@ -76,7 +74,6 @@ back1:
     CHECK t1, 0, 12
     csrw mstatus, zero
 
-    // the bytes, in order
     lbu t1, UART_LSR(s0)
     andi t1, t1, (LSR_DR | LSR_EOF)
     CHECK t1, LSR_DR, 13
@@ -101,7 +98,6 @@ back1:
     lbu t1, UART_LSR(s0)
     andi t1, t1, (LSR_DR | LSR_EOF)
     CHECK t1, LSR_EOF, 19
-    // end of input is permanent, RBR reads 0
     lbu t1, UART_RBR(s0)
     CHECK t1, 0, 20
     lbu t1, UART_LSR(s0)
@@ -111,7 +107,6 @@ back1:
     li t2, MIP_MEIP
     and t1, t1, t2
     CHECK t1, MIP_MEIP, 22
-    // IER off clears MEIP; wfi with nothing able to fire is a nop
     sb zero, UART_IER(s0)
     csrr t1, mip
     li t2, MIP_MEIP
@@ -123,8 +118,7 @@ back1:
 1:
     PASS
 
-// records s1 = mcause, s3 = mepc, s6 = mip, masks the UART (MEIP would stay pending and re-trap after mret)
-// and resumes in M-mode at s4
+// s1 = mcause, s3 = mepc, s6 = mip; masks the UART so MEIP does not re-trap, resumes at s4
     .balign 4
 uart_handler:
     csrr s1, mcause

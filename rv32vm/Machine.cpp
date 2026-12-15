@@ -12,7 +12,6 @@ Machine::Machine()
 
 void Machine::reset()
 {
-    // reset vector is the RAM base, in M-mode with every CSR cleared
     this->tlb.flush(false, 0, false, 0);
     this->pc = MEMORY_BASE;
     this->nextPC = MEMORY_BASE;
@@ -334,12 +333,10 @@ void Machine::execute(Word instr)
         Executor::execJALR(*this, instr);
         break;
 
-    // System Instructions (ECALL, EBREAK, MRET, WFI, CSR)
     case Opcode::SYSTEM:
         switch (func3)
         {
         case Func3::ECALL_EBREAK:
-            // the whole word is fixed for these, sfence.vma only has register fields
             if (instr == INSTR_ECALL)
                 Executor::execECALL(*this);
             else if (instr == INSTR_EBREAK)
@@ -403,14 +400,12 @@ void Machine::step()
     this->clearTrap();
     this->cycle++;
 
-    // an enabled pending interrupt is taken before the next instruction
     if ((this->mip & this->mie) != 0 && this->checkInterrupts()) return;
 
     // the mode the instruction runs in (mret leaves M-mode but retires as a kernel instruction)
     PrivilegeMode executingMode = this->mode;
     Word instr = this->fetch();
 
-    // a faulting fetch does not execute
     if (!this->trap.pending)
     {
         this->nextPC = this->pc + 4;
@@ -428,13 +423,11 @@ void Machine::step()
     this->instret++;
     if (executingMode == PrivilegeMode::Machine) this->machineInstret++;
 
-    // mtime advanced, the CLINT compares it with mtimecmp
     if (this->clint != nullptr) this->clint->tick(this->instret);
 }
 
 void Machine::raiseTrap(Word cause, Word value)
 {
-    // the first fault of an instruction wins
     if (this->trap.pending) return;
     this->trap.pending = true;
     this->trap.cause = cause;
@@ -447,7 +440,6 @@ void Machine::enterTrap()
     this->mcause = this->trap.cause;
     this->mtval = this->trap.value;
 
-    // MPIE <- MIE, MIE <- 0, MPP <- mode
     Word previousMie = (this->mstatus & MSTATUS_MIE) ? MSTATUS_MPIE : 0;
     this->mstatus &= ~(MSTATUS_MIE | MSTATUS_MPIE | MSTATUS_MPP);
     this->mstatus |= previousMie | (static_cast<Word>(this->mode) << MSTATUS_MPP_SHIFT);
@@ -468,14 +460,12 @@ bool Machine::checkInterrupts()
     else
         return false;
 
-    // pc has not executed yet, mepc points at it
     this->enterTrap();
     return true;
 }
 
 Addr Machine::doMret()
 {
-    // mode <- MPP, MIE <- MPIE, MPIE <- 1, MPP <- U
     Word mpp = (this->mstatus & MSTATUS_MPP) >> MSTATUS_MPP_SHIFT;
     this->mode = (mpp == static_cast<Word>(PrivilegeMode::Machine)) ? PrivilegeMode::Machine : PrivilegeMode::User;
 
@@ -487,20 +477,18 @@ Addr Machine::doMret()
 
 void Machine::waitForInterrupt()
 {
-    // an enabled interrupt is already pending (MIE does not matter for wfi): nothing to wait for
     if ((this->mip & this->mie) != 0) return;
 
     bool timerWake = this->clint != nullptr && (this->mie & MIP_MTIP) && this->clint->isArmed();
     bool inputWake = this->uart != nullptr && (this->mie & MIP_MEIP) && this->uart->canInterrupt();
     if (inputWake)
     {
-        // input that is already there wakes the hart now
         this->uart->readHostInput(0);
         if ((this->mip & this->mie) != 0) return;
     }
-    // the timer is the nearer event: the idle hart jumps ahead to mtimecmp (stdin is checked again by the next wfi or the run loop)
+    // the timer is nearer: the idle hart jumps ahead to mtimecmp
     if (timerWake) this->clint->idleUntilDeadline(this->instret);
-    // only the UART can wake the hart: block on host stdin (returns with a byte or end of input, MEIP pending)
+    // only the UART can wake the hart: block on host stdin (MEIP pending on return)
     else if (inputWake) this->uart->readHostInput(-1);
     // nothing enabled can ever fire: wfi is a nop
 }
@@ -525,7 +513,6 @@ void Machine::setInterruptPending(Word bit, bool pending)
         this->mip &= ~bit;
 }
 
-// page fault cause of an access (12 fetch, 13 load, 15 store)
 static Word pageFaultCause(AccessType access)
 {
     if (access == AccessType::Write) return CAUSE_STORE_PAGE_FAULT;
@@ -533,7 +520,6 @@ static Word pageFaultCause(AccessType access)
     return CAUSE_LOAD_PAGE_FAULT;
 }
 
-// access fault cause of an access (1 fetch, 5 load, 7 store)
 static Word accessFaultCause(AccessType access)
 {
     if (access == AccessType::Write) return CAUSE_STORE_ACCESS_FAULT;
@@ -553,7 +539,6 @@ bool Machine::translate(Addr vaddr, AccessType access, Addr& paddr)
     Word asid = (this->satp >> SATP_ASID_SHIFT) & SATP_ASID_MASK;
     if (this->tlb.translate(vaddr, asid, access, paddr)) return true;
 
-    // miss, or a cached entry that did not allow the access
     return this->walk(vaddr, access, paddr);
 }
 
@@ -562,7 +547,6 @@ bool Machine::walk(Addr vaddr, AccessType access, Addr& paddr)
     this->pageWalks++;
     Word asid = (this->satp >> SATP_ASID_SHIFT) & SATP_ASID_MASK;
 
-    // step 1: the root table, level 1
     uint64_t table = static_cast<uint64_t>(this->satp & SATP_PPN_MASK) << 12;
     int level = 1;
     Word pte = 0;
@@ -572,7 +556,7 @@ bool Machine::walk(Addr vaddr, AccessType access, Addr& paddr)
         Word index = (level == 1) ? (vaddr >> 22) : ((vaddr >> 12) & SV32_VPN_MASK);
         uint64_t address = table + static_cast<uint64_t>(index) * 4;
 
-        // step 2: the walker reads page tables from RAM only, anything else (or a failed read) is an access fault of the original access type
+        // the walker reads page tables from RAM only, anything else is an access fault of the original access
         if (address < MEMORY_BASE || address + 4 > static_cast<uint64_t>(MEMORY_BASE) + MEMORY_SIZE || !this->bus.load(static_cast<Addr>(address), 4, pte))
         {
             this->raiseTrap(accessFaultCause(access), vaddr);
@@ -587,7 +571,6 @@ bool Machine::walk(Addr vaddr, AccessType access, Addr& paddr)
             return false;
         }
 
-        // step 4: R or X makes it a leaf, otherwise it points at the next level
         if (pte & (PTE_R | PTE_X)) break;
         if (level == 0)
         {
@@ -598,7 +581,7 @@ bool Machine::walk(Addr vaddr, AccessType access, Addr& paddr)
         table = static_cast<uint64_t>(pte >> PTE_PPN_SHIFT) << 12;
     }
 
-    // step 5: U-mode needs U, then R / W / X for load / store / fetch (no MXR, no SUM: there is no S-mode)
+    // U-mode needs U, then R / W / X (no MXR, no SUM: there is no S-mode)
     Word needed = PTE_R;
     if (access == AccessType::Execute) needed = PTE_X;
     else if (access == AccessType::Write) needed = PTE_W;
@@ -608,7 +591,6 @@ bool Machine::walk(Addr vaddr, AccessType access, Addr& paddr)
         return false;
     }
 
-    // step 6: a megapage must be 4MB aligned (ppn[0] == 0)
     Word ppn = pte >> PTE_PPN_SHIFT;
     if (level == 1 && (ppn & SV32_VPN_MASK) != 0)
     {
@@ -623,7 +605,7 @@ bool Machine::walk(Addr vaddr, AccessType access, Addr& paddr)
         return false;
     }
 
-    // step 7: the hardware sets A, and D on a store, and writes the PTE back
+    // the hardware sets A, and D on a store, and writes the PTE back
     Word updated = pte | PTE_A;
     if (access == AccessType::Write) updated |= PTE_D;
     if (updated != pte)
@@ -636,10 +618,8 @@ bool Machine::walk(Addr vaddr, AccessType access, Addr& paddr)
         pte = updated;
     }
 
-    // only successful walks are cached
     this->tlb.insert(asid, vaddr, pte, level == 1);
 
-    // step 8: a megapage keeps the low 22 bits of the address
     Addr offsetMask = (level == 1) ? SV32_MEGAPAGE_SIZE - 1 : SV32_PAGE_SIZE - 1;
     paddr = (ppn << 12) | (vaddr & offsetMask);
     return true;
@@ -680,7 +660,6 @@ Word Machine::loadMemory(Addr vaddr, std::size_t size)
 
 void Machine::storeMemory(Addr vaddr, std::size_t size, Word value)
 {
-    // same split as loads, every byte is translated before anything is written
     if ((vaddr & (SV32_PAGE_SIZE - 1)) + size > SV32_PAGE_SIZE)
     {
         Addr paddrs[4];
@@ -776,13 +755,11 @@ bool Machine::csrWrite(Word csr, Word value)
         return true;
     }
     case CSR_MISA:
-        // fixed, writes are ignored
         return true;
     case CSR_MIE:
         this->mie = value & (MIP_MTIP | MIP_MEIP);
         return true;
     case CSR_MTVEC:
-        // direct mode only
         this->mtvec = value & ~3u;
         return true;
     case CSR_MSCRATCH:
@@ -813,11 +790,10 @@ bool Machine::csrWrite(Word csr, Word value)
         this->instret = (this->instret & 0xFFFFFFFFULL) | (static_cast<uint64_t>(value) << 32);
         return true;
     case CSR_SATP:
-        // WARL, every field is implemented (MODE Bare/Sv32, 9 bit ASID, 22 bit PPN); no TLB flush, entries carry the ASID
+        // WARL: MODE Bare/Sv32, 9 bit ASID, 22 bit PPN; no TLB flush, entries carry the ASID
         this->satp = value;
         return true;
     default:
-        // unknown or read-only
         return false;
     }
 }

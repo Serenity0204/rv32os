@@ -1,26 +1,22 @@
-// access faults: physical addresses no bus device claims (load 5, store 7, fetch 1),
-// also through a U-mode translation to an unmapped physical page; SysCon reads 0
+// access faults (load 5, store 7, fetch 1) on addresses no device claims, also via U-mode translation
 #include "common.h"
 
 #define RAM_END 0x80800000
 #define V 0x40000000
 
 test_main:
-    // load from address 0
     EXPECT_TRAP 1f
     lw t0, 0(zero)
 1:
     CHECK s1, 5, 1
     CHECK s2, 0, 2
 
-    // store to address 0
     EXPECT_TRAP 1f
     sw t0, 0(zero)
 1:
     CHECK s1, 7, 3
     CHECK s2, 0, 4
 
-    // just past the RAM
     li t1, RAM_END
     EXPECT_TRAP 1f
     lb t0, 0(t1)
@@ -36,7 +32,6 @@ test_main:
     CHECK s1, 5, 7
     CHECK s2, RAM_END, 8
 
-    // the last RAM word is fine
     li t1, RAM_END - 4
     sw t1, 0(t1)
     lw t0, 0(t1)
@@ -50,7 +45,6 @@ test_main:
     CHECK s2, 0, 11
     CHECK s3, 0, 12
 
-    // SysCon reads 0 and does not fault
     li t1, SYSCON
     lw t0, 0(t1)
     CHECK t0, 0, 13

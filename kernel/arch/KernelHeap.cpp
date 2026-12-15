@@ -3,7 +3,6 @@
 #include "KernelPanic.hpp"
 #include <new>
 
-// kernel/arch/kernel.ld
 extern "C" char _kheap_start[];
 extern "C" char _kheap_end[];
 
@@ -25,7 +24,6 @@ void* KernelHeap::allocate(size_t size)
 {
     if (!KernelHeap::initialized) KernelHeap::init();
 
-    // header + payload rounded up to the granularity (a free block must fit its header)
     if (size > KernelHeap::freeBytes) return nullptr;
     size_t needed = (size + KernelHeap::ALIGNMENT + KernelHeap::ALIGNMENT - 1) & ~(KernelHeap::ALIGNMENT - 1);
 
@@ -36,7 +34,6 @@ void* KernelHeap::allocate(size_t size)
 
         if (block->size - needed >= 2 * KernelHeap::ALIGNMENT)
         {
-            // split, the tail stays free in the same list position
             Block* rest = reinterpret_cast<Block*>(reinterpret_cast<char*>(block) + needed);
             rest->size = block->size - needed;
             rest->next = block->next;
@@ -59,7 +56,6 @@ void KernelHeap::free(void* ptr)
     Block* block = reinterpret_cast<Block*>(static_cast<char*>(ptr) - KernelHeap::ALIGNMENT);
     KernelHeap::freeBytes += block->size;
 
-    // address ordered insert
     Block* prev = nullptr;
     Block* next = KernelHeap::freeList;
     while (next != nullptr && next < block)
@@ -71,7 +67,6 @@ void KernelHeap::free(void* ptr)
     if (prev != nullptr) prev->next = block;
     else KernelHeap::freeList = block;
 
-    // merge with the following, then with the preceding free block
     if (next != nullptr && reinterpret_cast<char*>(block) + block->size == reinterpret_cast<char*>(next))
     {
         block->size += next->size;

@@ -1,0 +1,56 @@
+#pragma once
+#include "Platform.hpp"
+
+// Max process
+const int MAX_PROCESS = 8;
+const int MAX_THREADS = 5;
+
+// 4kb
+const Addr KERNEL_PAGE_SIZE = 4096;
+
+// Safety gap between stacks (4096)
+const Addr GUARD_PAGE_SIZE = KERNEL_PAGE_SIZE;
+
+// user frame pool managed by the PMM: 4 MB at the top of RAM
+const size_t FRAME_POOL_KB = 4096;
+const Addr FRAME_POOL_SIZE = FRAME_POOL_KB * 1024;
+const Addr FRAME_POOL_BASE = MEMORY_BASE + MEMORY_SIZE - FRAME_POOL_SIZE;
+
+// Currently 64 MB Virtual Space
+const size_t VIRTUAL_RAM_MB = 64;
+const Addr VIRTUAL_MEMORY_SIZE = VIRTUAL_RAM_MB * 1024 * 1024;
+
+// hardware page table pages: a root per process plus one second level table per 4MB of user space (must match kernel.ld)
+const size_t PAGE_TABLE_POOL_PAGES = MAX_PROCESS * (1 + VIRTUAL_MEMORY_SIZE / (4 * 1024 * 1024));
+
+// ============================================================================
+// STACK LAYOUT
+// ============================================================================
+// Stack 32 mb, grows top to down
+const Addr STACK_TOP = VIRTUAL_MEMORY_SIZE;
+const Addr STACK_REGION_BOTTOM = VIRTUAL_MEMORY_SIZE / 2;
+
+// Main Thread gets fixed 25%, what child gets depending on the num of threads
+const Addr MAIN_STACK_SIZE = VIRTUAL_MEMORY_SIZE / 4;
+const Addr THREAD_STACK_SIZE = ((VIRTUAL_MEMORY_SIZE / 4) / (MAX_THREADS - 1)) - GUARD_PAGE_SIZE;
+
+// ============================================================================
+// HEAP LAYOUT
+// ============================================================================
+// First 16mb is elf, heap start at 16mb, grows upward till 32mb
+const Addr HEAP_START = VIRTUAL_MEMORY_SIZE / 4;
+const Addr HEAP_MAX_LIMIT = STACK_REGION_BOTTOM;
+
+// instructions per quantum (CLINT timer interrupt)
+const int SCHED_QUANTUM_INSTRUCTIONS = 5000;
+
+// fd table size
+const size_t FD_TABLE_SIZE = 1024;
+
+// FD
+enum FileDescriptor : int
+{
+    STDIN = 0,
+    STDOUT = 1,
+    STDERR = 2
+};

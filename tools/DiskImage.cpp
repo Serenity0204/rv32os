@@ -28,7 +28,6 @@ bool DiskImage::load(const std::string& path)
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) return false;
 
-    // same geometry as this machine's disk
     std::size_t size = static_cast<std::size_t>(NUM_DISK_BLOCKS) * BLOCK_SIZE;
     if (static_cast<std::size_t>(file.tellg()) != size) return false;
     std::vector<Byte> bytes(size);
@@ -113,7 +112,6 @@ bool DiskImage::addFile(const std::string& name, const std::vector<Byte>& conten
     if (name.empty() || name.size() >= MAX_FILE_NAME_LENGTH || this->hasFile(name)) return false;
     SuperBlock sb = this->readSuperBlock();
 
-    // blocks taken by existing files and a free directory slot
     std::vector<bool> used(sb.swapStart - sb.dataStart, false);
     uint32_t freeSlot = sb.dirBlocks * DIR_ENTRIES_PER_BLOCK;
     for (uint32_t i = 0; i < sb.dirBlocks * DIR_ENTRIES_PER_BLOCK; ++i)

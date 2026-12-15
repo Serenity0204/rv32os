@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Common.hpp"
+#include "Platform.hpp"
 #include <array>
 
 #include <cstddef>

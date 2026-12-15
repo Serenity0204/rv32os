@@ -1,10 +1,9 @@
 #pragma once
 #include "Bus.hpp"
-#include "Common.hpp"
+#include "Platform.hpp"
 #include <string>
 
-// side channel for the kernel's diagnostics: write the channel number, then bytes to DATA.
-// the simulator collects every channel and decides at exit what to print or save
+// side channel for the kernel's diagnostics: write the channel number, then bytes to DATA
 class DebugPort : public BusDevice
 {
 public:

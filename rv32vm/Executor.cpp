@@ -263,7 +263,6 @@ void Executor::accessCSR(Machine& cpu, Word instr, Word operand, CSROp op)
     Word csr = instr >> 20;
     Word rd = Decoder::rd(instr);
 
-    // csrrs/csrrc with x0 (or uimm 0) only read
     bool writes = (op == CSROp::Write) || Decoder::rs1(instr) != 0;
 
     // csr bits 9:8 hold the lowest privilege allowed, bits 11:10 == 3 mean read-only
@@ -310,7 +309,6 @@ void Executor::execCSRRC(Machine& cpu, Word instr)
 }
 void Executor::execCSRRWI(Machine& cpu, Word instr)
 {
-    // the rs1 field is a 5 bit unsigned immediate
     Executor::accessCSR(cpu, instr, Decoder::rs1(instr), CSROp::Write);
 }
 void Executor::execCSRRSI(Machine& cpu, Word instr)
@@ -325,7 +323,6 @@ void Executor::execCSRRCI(Machine& cpu, Word instr)
 // System
 void Executor::execECALL(Machine& cpu)
 {
-    // only traps, the kernel reads the syscall id from a7
     Word cause = (cpu.mode == PrivilegeMode::User) ? CAUSE_ECALL_FROM_U : CAUSE_ECALL_FROM_M;
     cpu.raiseTrap(cause, 0);
 }
@@ -347,19 +344,16 @@ void Executor::execMRET(Machine& cpu, Word instr)
 
 void Executor::execWFI(Machine& cpu, Word instr)
 {
-    // U-mode may not stall the hart
     if (cpu.mode != PrivilegeMode::Machine)
     {
         cpu.raiseIllegal(instr);
         return;
     }
-    // time passes until an interrupt is pending, it is taken (if enabled) before the next instruction
     cpu.waitForInterrupt();
 }
 
 void Executor::execSFENCEVMA(Machine& cpu, Word instr)
 {
-    // supervisor instruction: only M-mode runs it on this machine
     if (cpu.mode != PrivilegeMode::Machine)
     {
         cpu.raiseIllegal(instr);
@@ -388,7 +382,6 @@ void Executor::execLB(Machine& cpu, Word instr)
 }
 void Executor::execLH(Machine& cpu, Word instr)
 {
-    // x0 still performs the access so it can fault
     Word rd = Decoder::rd(instr);
     Word rs1 = Decoder::rs1(instr);
     Word imm = Decoder::immI(instr);
@@ -402,7 +395,6 @@ void Executor::execLH(Machine& cpu, Word instr)
 
 void Executor::execLW(Machine& cpu, Word instr)
 {
-    // x0 still performs the access so it can fault
     Word rd = Decoder::rd(instr);
     Word rs1 = Decoder::rs1(instr);
     Word imm = Decoder::immI(instr);
@@ -414,7 +406,6 @@ void Executor::execLW(Machine& cpu, Word instr)
 }
 void Executor::execLBU(Machine& cpu, Word instr)
 {
-    // x0 still performs the access so it can fault
     Word rd = Decoder::rd(instr);
     Word rs1 = Decoder::rs1(instr);
     Word imm = Decoder::immI(instr);
@@ -426,7 +417,6 @@ void Executor::execLBU(Machine& cpu, Word instr)
 }
 void Executor::execLHU(Machine& cpu, Word instr)
 {
-    // x0 still performs the access so it can fault
     Word rd = Decoder::rd(instr);
     Word rs1 = Decoder::rs1(instr);
     Word imm = Decoder::immI(instr);
@@ -477,7 +467,6 @@ void Executor::execJAL(Machine& cpu, Word instr)
 
     Addr returnAddrPC = cpu.pc + 4;
 
-    // a misaligned target traps before rd is written
     if (!cpu.jumpTo(cpu.pc + imm)) return;
     if (rd != 0) cpu.regs.write(rd, returnAddrPC);
 }

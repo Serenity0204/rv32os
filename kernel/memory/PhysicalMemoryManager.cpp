@@ -1,0 +1,45 @@
+#include "PhysicalMemoryManager.hpp"
+#include "KernelPanic.hpp"
+
+void PhysicalMemoryManager::init()
+{
+    for (Addr frame = FRAME_POOL_BASE; frame < FRAME_POOL_BASE + FRAME_POOL_SIZE; frame += KERNEL_PAGE_SIZE)
+        this->freeFrames.push_back(frame);
+
+    size_t totalFrames = FRAME_POOL_SIZE / KERNEL_PAGE_SIZE;
+    this->frameTable.resize(totalFrames);
+}
+
+FrameAllocInfo PhysicalMemoryManager::allocateFrame()
+{
+    // status = false to trigger swap
+    FrameAllocInfo info;
+    if (this->freeFrames.empty())
+    {
+        info.paddr = 0;
+        info.status = false;
+        return info;
+    }
+
+    Addr frame = this->freeFrames.back();
+    this->freeFrames.pop_back();
+    info.paddr = frame;
+    info.status = true;
+    return info;
+}
+
+void PhysicalMemoryManager::freeFrame(Addr frame)
+{
+    size_t index = this->getFrameIndex(frame);
+    if (frame < FRAME_POOL_BASE || index >= this->frameTable.size()) PANIC("PPN Out of Bound!");
+    this->freeFrames.push_back(frame);
+    this->frameTable[index].clear();
+}
+
+void PhysicalMemoryManager::registerFrameOwner(size_t index, Addr vpn, int ownerPID)
+{
+    if (index >= this->frameTable.size()) PANIC("PPN Out of Bound!");
+    this->frameTable[index].allocated = true;
+    this->frameTable[index].ownerPID = ownerPID;
+    this->frameTable[index].vpn = vpn;
+}

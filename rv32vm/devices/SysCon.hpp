@@ -1,6 +1,6 @@
 #pragma once
 #include "Bus.hpp"
-#include "Common.hpp"
+#include "Platform.hpp"
 
 // system controller: a store to offset 0 powers the machine off, the stored value is the exit code
 class SysCon : public BusDevice

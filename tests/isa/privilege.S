@@ -1,5 +1,4 @@
-// M/U privilege: mret to U-mode, ecall from U, mstatus stacking on trap entry and mret,
-// mret staying in M-mode
+// M/U privilege: mret to U, ecall from U, mstatus stacking on trap and mret
 #include "common.h"
 
 test_main:
@@ -14,7 +13,6 @@ test_main:
     ENTER_USER user1
 
 user1:
-    // user code runs, counters are readable, stores work through the TLB
     csrr a4, cycle
     add a3, a2, a2
     la t0, result
@@ -34,12 +32,10 @@ back1:
     li t0, (MSTATUS_MPP | MSTATUS_MPIE | MSTATUS_MIE)
     and t1, s5, t0
     CHECK t1, MSTATUS_MPIE, 5
-    // the handler mret restored MIE from MPIE and set MPIE
     csrr t1, mstatus
     and t1, t1, t0
     CHECK t1, (MSTATUS_MPIE | MSTATUS_MIE), 6
 
-    // mret with MPP = M stays in M-mode: CSR access still works afterwards
     csrw mstatus, zero
     li t0, MSTATUS_MPP
     csrs mstatus, t0
@@ -51,12 +47,9 @@ back1:
 in_m:
     EXPECT_TRAP 1f
     csrr t1, mstatus
-    // MPP becomes U after mret
     CHECK t1, MSTATUS_MPIE, 8
-    // no trap happened
     CHECK s1, -1, 9
 1:
-    // ecall from U again, a second round trip works
     EXPECT_TRAP back2
     ENTER_USER user2
 user2:

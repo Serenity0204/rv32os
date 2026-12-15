@@ -14,7 +14,6 @@ typedef union header
     long long align; // forces 8-byte alignment of blocks
 } Header;
 
-// grow the heap by at least this many units per sbrk
 #define MIN_GROW_UNITS 1024
 
 static Header base;
@@ -27,7 +26,6 @@ unsigned int strlen(const char* str)
     return len;
 }
 
-// ask the kernel for more heap and put it on the free list
 static Header* growHeap(unsigned int units)
 {
     if (units < MIN_GROW_UNITS) units = MIN_GROW_UNITS;
@@ -46,7 +44,6 @@ void* malloc(int size)
 {
     if (size <= 0) return (void*)0;
 
-    // round up to whole headers, plus one for the header itself
     unsigned int units = ((unsigned int)size + sizeof(Header) - 1) / sizeof(Header) + 1;
 
     if (freeList == (Header*)0)
@@ -63,12 +60,10 @@ void* malloc(int size)
         {
             if (p->s.size == units)
             {
-                // exact fit, unlink
                 prev->s.next = p->s.next;
             }
             else
             {
-                // split, hand out the tail
                 p->s.size -= units;
                 p += p->s.size;
                 p->s.size = units;
@@ -77,7 +72,6 @@ void* malloc(int size)
             return (void*)(p + 1);
         }
 
-        // wrapped around the free list, need more memory
         if (p == freeList)
         {
             p = growHeap(units);
@@ -92,15 +86,12 @@ void free(void* ptr)
 
     Header* block = (Header*)ptr - 1;
 
-    // find the free blocks around this one (list is sorted by address)
     Header* p = freeList;
     for (; !(block > p && block < p->s.next); p = p->s.next)
     {
-        // at the end of the list, block is before the first or after the last
         if (p >= p->s.next && (block > p || block < p->s.next)) break;
     }
 
-    // merge with the upper neighbour
     if (block + block->s.size == p->s.next)
     {
         block->s.size += p->s.next->s.size;
@@ -111,7 +102,6 @@ void free(void* ptr)
         block->s.next = p->s.next;
     }
 
-    // merge with the lower neighbour
     if (p + p->s.size == block)
     {
         p->s.size += block->s.size;
@@ -129,7 +119,6 @@ void* calloc(int count, int size)
 {
     if (count <= 0 || size <= 0) return (void*)0;
 
-    // count * size must not overflow
     if (count > INT_MAX / size) return (void*)0;
     int total = count * size;
     void* p = malloc(total);
@@ -147,17 +136,14 @@ void* realloc(void* ptr, int size)
         return (void*)0;
     }
 
-    // usable bytes of the old block
     Header* block = (Header*)ptr - 1;
     unsigned int oldSize = (block->s.size - 1) * sizeof(Header);
 
-    // still fits, keep it in place
     if (oldSize >= (unsigned int)size) return ptr;
 
     void* p = malloc(size);
     if (p == (void*)0) return (void*)0;
 
-    // copy min(old, new) bytes
     unsigned int n = (oldSize < (unsigned int)size) ? oldSize : (unsigned int)size;
     memcpy(p, ptr, n);
     free(ptr);

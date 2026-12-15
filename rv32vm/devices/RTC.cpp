@@ -11,5 +11,4 @@ Word RTC::load(Addr offset, std::size_t)
 
 void RTC::store(Addr, std::size_t, Word)
 {
-    // read-only
 }

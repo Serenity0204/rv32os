@@ -1,28 +1,20 @@
-// Sv32: two-level walk, megapages, PTE permission/reserved checks, hardware A/D, walk access faults,
-// TLB caching of successful walks, ASID tagging, sfence.vma forms and the G bit, Bare mode,
-// cross-page splitting, round-robin and empty-slot replacement of the 64 TLB entries
+// Sv32: walk, megapages, PTE checks, hardware A/D, TLB caching, ASIDs, sfence.vma, G bit, TLB replacement
 #include "common.h"
 
-// 4KB leaves live in pt_l2 under the root entry of this 4MB region, offsets:
-// +0x0000 probe, +0x1000 second, +0x2000 global, +0x3000 not cached, +0x4000 re-walk, +0x5000 A/D,
-// +0x6000 / +0x7000 cross pair, +0x8000 leaf above 32 bits, +0x9000 code, +0xA000 W only, +0xB000 U = 0,
-// +0xC000 level 0 non-leaf, +0xD000 X only, +0xE000 V = 0
+// 4KB leaves under V live in pt_l2; +0x9000 is the user code page
 #define V 0x40000000
-// 64 pages of the replacement tests, same region
 #define VRR 0x40100000
-// megapage, misaligned superpage, megapage pointing at a table outside RAM
 #define VMEGA 0x40800000
 #define VMIS 0x40C00000
 #define VBAD 0x41000000
 
-// 4KB leaf of the address addr -> physical page of sym (clobbers t1, t2, t3, t4)
 .macro MAP addr, sym, flags
     li t1, \addr
     la t2, \sym
     MAP_PAGE t1, t2, \flags
 .endm
 
-// 64 leaves VRR + i * 4K -> physical page of sym (clobbers t0, t1, t2, t3, t4, t6)
+// 64 leaves VRR + i * 4K -> sym (clobbers t0-t4, t6)
 .macro MAP_RR sym
     li t1, VRR
     la t2, \sym
@@ -35,7 +27,6 @@
     bnez t0, .Lrr\@
 .endm
 
-// rd = the second level PTE of addr (clobbers t3)
 .macro LEAF addr, rd
     li \rd, \addr
     srli t3, \rd, 12
@@ -46,7 +37,6 @@
     lw \rd, 0(\rd)
 .endm
 
-// rd = the address of the second level PTE of addr (clobbers t3)
 .macro LEAF_PTR addr, rd
     li \rd, \addr
     srli t3, \rd, 12
@@ -56,7 +46,6 @@
     add \rd, \rd, t3
 .endm
 
-// rd = the root PTE of addr (clobbers t3)
 .macro ROOT addr, rd
     li \rd, \addr
     srli t3, \rd, 22
@@ -66,14 +55,12 @@
     lw \rd, 0(\rd)
 .endm
 
-// the leaf bits selected by mask must equal value
 .macro LEAF_BITS addr, mask, value, code
     LEAF \addr, t1
     andi t1, t1, \mask
     CHECK t1, \value, \code
 .endm
 
-// U-mode load of addr into a2, then back to M (s1 = 8 on success, else the cause, s2 = mtval)
 .macro PROBE addr
     li a0, \addr
     li a2, 0
@@ -82,7 +69,6 @@
 .Lp\@:
 .endm
 
-// same with the address in a register (not t0, a2)
 .macro PROBE_REG reg
     mv a0, \reg
     li a2, 0
@@ -91,7 +77,6 @@
 .Lp\@:
 .endm
 
-// U-mode store of value
 .macro STORE addr, value
     li a0, \addr
     li a1, \value
@@ -100,7 +85,6 @@
 .Ls\@:
 .endm
 
-// U-mode execution at addr
 .macro FETCH addr
     li a5, 0
     EXPECT_TRAP .Lf\@
@@ -108,7 +92,6 @@
 .Lf\@:
 .endm
 
-// U-mode loads of count consecutive pages from addr
 .macro TOUCH addr, count
     li a0, \addr
     li a1, \count
@@ -117,21 +100,18 @@
 .Lt\@:
 .endm
 
-// the load works and returns value
 .macro LOAD_OK addr, value, code
     PROBE \addr
     CHECK s1, 8, \code
     CHECK a2, \value, \code
 .endm
 
-// the load faults with cause, mtval = addr
 .macro LOAD_FAULT addr, cause, code
     PROBE \addr
     CHECK s1, \cause, \code
     CHECK s2, \addr, \code
 .endm
 
-// the store faults with cause, mtval = addr
 .macro STORE_FAULT addr, cause, code
     STORE \addr, 0
     CHECK s1, \cause, \code
@@ -139,7 +119,6 @@
 .endm
 
 test_main:
-    // page contents to tell the mappings apart
     la t0, page_a
     li t1, 0x5A5A
     sw t1, 0(t0)
@@ -150,14 +129,12 @@ test_main:
     li t1, 0x7C7C
     sw t1, 0(t0)
 
-    // A. satp is Bare from reset: U-mode is physical
     la a3, page_a
     PROBE_REG a3
     CHECK s1, 8, 1
     CHECK a2, 0x5A5A, 2
     LOAD_FAULT V, 5, 3
 
-    // B. Sv32 on: M-mode stays physical, a leaf does not map anything for it
     MAP_IMAGE
     MAP V, page_a, (PTE_V | PTE_R | PTE_U | PTE_A)
     sfence.vma
@@ -167,7 +144,6 @@ test_main:
 1:
     CHECK s1, 5, 4
 
-    // C. two-level walk
     LOAD_OK V, 0x5A5A, 5
 
     // D. hardware A/D: a read sets A, a store to the clean cached entry re-walks and sets D
@@ -191,22 +167,18 @@ test_main:
     STORE_FAULT V + 8, 15, 12
     LEAF_BITS V, PTE_D, 0, 13
 
-    // F. W without R is reserved: load and store page fault
     MAP V + 0xA000, page_a, (PTE_V | PTE_W | PTE_U)
     sfence.vma
     LOAD_FAULT V + 0xA000, 13, 14
     STORE_FAULT V + 0xA000, 15, 15
 
-    // G. V = 0: never mapped, then a leaf without V
     LOAD_FAULT V + 0xE000, 13, 16
     MAP V + 0xE000, page_a, (PTE_R | PTE_W | PTE_U | PTE_A)
     LOAD_FAULT V + 0xE000, 13, 17
 
-    // H. U = 0: U-mode may not use it
     MAP V + 0xB000, page_a, (PTE_V | PTE_R | PTE_A)
     LOAD_FAULT V + 0xB000, 13, 18
 
-    // I. a non-leaf at level 0 is a page fault
     MAP V + 0xC000, page_a, (PTE_V | PTE_U)
     LOAD_FAULT V + 0xC000, 13, 19
 
@@ -224,7 +196,6 @@ test_main:
     CHECK a5, 0x99, 23
     LEAF_BITS V + 0x9000, (PTE_A | PTE_D), PTE_A, 24
 
-    // K. X only: a load faults (no MXR)
     MAP V + 0xD000, page_a, (PTE_V | PTE_X | PTE_U | PTE_A)
     LOAD_FAULT V + 0xD000, 13, 25
 
@@ -269,7 +240,6 @@ test_main:
     sfence.vma
     LOAD_FAULT V + 0x8000, 5, 34
 
-    // P1. cached walks and ASIDs: asid 1 caches V -> page_a
     MAP V, page_a, (PTE_V | PTE_R | PTE_U | PTE_A)
     sfence.vma
     SV32_ON 1
@@ -277,11 +247,9 @@ test_main:
     // P2. the leaf changes without a fence: the cached translation stays
     MAP V, page_b, (PTE_V | PTE_R | PTE_U | PTE_A)
     LOAD_OK V, 0x5A5A, 36
-    // P3. a satp write does not flush
     csrr t0, satp
     csrw satp, t0
     LOAD_OK V, 0x5A5A, 37
-    // P4. asid 2 has its own entries, asid 1 keeps its own
     SV32_ON 2
     LOAD_OK V, 0x6B6B, 38
     SV32_ON 1
@@ -295,7 +263,6 @@ test_main:
     LOAD_OK V, 0x7C7C, 40
     SV32_ON 1
     LOAD_OK V, 0x5A5A, 41
-    // P6. sfence.vma asid 1: asid 1 re-walks, asid 2 keeps page_c
     MAP V, page_b, (PTE_V | PTE_R | PTE_U | PTE_A)
     li t0, 1
     sfence.vma zero, t0
@@ -315,12 +282,11 @@ test_main:
     LOAD_OK V, 0x5A5A, 46
     SV32_ON 1
     LOAD_OK V + 0x1000, 0x6B6B, 47
-    // P8. full fence
     MAP V, page_b, (PTE_V | PTE_R | PTE_U | PTE_A)
     sfence.vma
     LOAD_OK V, 0x6B6B, 48
     LOAD_OK V + 0x1000, 0x7C7C, 49
-    // P9. the register number decides, not its value: x0 means all, a register holding 0 means asid 0 / page 0
+    // P9. x0 means all, a register holding 0 means asid 0 / page 0
     SV32_ON 0
     LOAD_OK V, 0x6B6B, 50
     SV32_ON 1
@@ -354,7 +320,6 @@ test_main:
     sfence.vma t1, zero
     LOAD_OK V + 0x2000, 0x6B6B, 59
 
-    // Q. a failed walk is not cached: mapping the page later needs no fence
     LOAD_FAULT V + 0x3000, 13, 60
     MAP V + 0x3000, page_a, (PTE_V | PTE_R | PTE_U | PTE_A)
     LOAD_OK V + 0x3000, 0x5A5A, 61
@@ -392,9 +357,7 @@ test_main:
     lbu t1, 1(t0)
     CHECK t1, 0x11, 73
 
-    // T. round-robin once the TLB is full: after a fence the code is slot 0 and VRR + 0..62 are slots 1..63,
-    // VRR + 63 evicts slot 0 (the code), walking the code again evicts slot 1 (VRR + 0).
-    // the leaves change without a fence, a cached entry still shows page_a
+    // T. round-robin: code is slot 0, VRR + 0..62 slots 1..63; VRR + 63 evicts the code, the code walk evicts VRR + 0
     MAP_RR page_a
     sfence.vma
     SV32_ON 3
@@ -408,8 +371,7 @@ test_main:
     // this walk took slot 2 (VRR + 1)
     LOAD_OK VRR + 0x1000, 0x6B6B, 79
 
-    // U. an empty slot is used before round-robin: asid 4 fills slots 0..31, asid 5 slots 32..63,
-    // freeing asid 5 and walking 31 more pages of asid 4 must not evict any asid 4 entry
+    // U. empty slots are used before round-robin: freeing asid 5 and walking 31 more asid 4 pages evicts no asid 4 entry
     MAP_RR page_a
     sfence.vma
     SV32_ON 4
@@ -430,7 +392,6 @@ test_main:
 
     PASS
 
-// U-mode routines, each ends with ecall
 user_load:
     lw a2, 0(a0)
     ecall
@@ -439,7 +400,6 @@ user_store:
     sw a1, 0(a0)
     ecall
 
-// a1 loads, one page apart
 user_touch:
 1:
     lw t0, 0(a0)
@@ -449,7 +409,6 @@ user_touch:
     bnez a1, 1b
     ecall
 
-// a code page of its own, mapped executable at V + 0x9000
     .balign 4096
 user_code:
     li a5, 0x99

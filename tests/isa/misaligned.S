@@ -1,5 +1,4 @@
-// misaligned accesses: allowed inside a page, split into per byte translations across pages;
-// misaligned jump targets trap with cause 0
+// misaligned data accesses work (split per byte across pages); misaligned jump targets trap with cause 0
 #include "common.h"
 
 #define V0 0x40000000
@@ -7,7 +6,6 @@
 #define V2 0x40002000
 
 test_main:
-    // M-mode misaligned word inside a page
     la t0, page_a
     li t1, 0x11223344
     sw t1, 5(t0)
@@ -32,7 +30,6 @@ bad_jalr:
     CHECK_REG s3, t1, 6
     CHECK ra, 0x55, 7
 
-    // misaligned jal target (jal x0, +2)
     EXPECT_TRAP 1f
 bad_jal:
     .word 0x0020006f
@@ -52,7 +49,6 @@ bad_jal:
     MAP_PAGE t1, t2, (PTE_V | PTE_R | PTE_W | PTE_U)
     sfence.vma
 
-    // word store/load crossing V0/V1
     EXPECT_TRAP back1
     ENTER_USER user1
 user1:
@@ -66,7 +62,6 @@ back1:
     CHECK s1, 8, 10
     CHECK a2, 0xAABBCCDD, 11
     CHECK a3, 0xBBCC, 12
-    // bytes landed in the right physical pages
     la t0, page_b
     li t1, 4094
     add t0, t0, t1

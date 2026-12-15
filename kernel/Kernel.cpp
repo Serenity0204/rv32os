@@ -20,7 +20,6 @@ SwapManager* Kernel::swap = nullptr;
 PageReplacementPolicy* Kernel::pageReplacementPolicy = nullptr;
 VFSInterface* Kernel::vfs = nullptr;
 HAL* Kernel::hal = nullptr;
-// called by trap.S
 extern "C" TrapFrame* trapHandler(uint64_t userExitInstret)
 {
     return Kernel::handleTrap(userExitInstret);
@@ -55,23 +54,19 @@ void Kernel::initKernelSubsystem(HAL* hal)
 
 TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
 {
-    // CPU usage: the instructions retired in U-mode since the last trap return belong to the thread that ran them
-    // (trap.S takes both instret samples, without its own instructions)
+    // CPU usage: instructions retired in U-mode since the last trap return
     uint64_t userInstructions = userExitInstret - userEntryInstret;
     Thread* self = K_PROC_MANAGER->getCurrentThread();
     self->getProcess()->addInstructions(userInstructions);
     STATS.addInstructions(userInstructions);
 
-    // the CPU is in M-mode with mcause/mtval set, mepc is in the trap frame
     Word cause = CSRAccess::read<CSR_MCAUSE>();
     Word tval = CSRAccess::read<CSR_MTVAL>();
     switch (cause)
     {
     case CAUSE_MACHINE_TIMER_INT:
-        // end of the quantum, the trap frame's pc is the next instruction to run
         break;
     case CAUSE_MACHINE_EXTERNAL_INT:
-        // the UART: the trap frame's pc is the next instruction to run, like the timer
         Kernel::handleExternalInterrupt();
         break;
     case CAUSE_ECALL_FROM_U:
@@ -88,16 +83,13 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
         Kernel::handlePageFault(tval, AccessType::Write);
         break;
     default:
-        // illegal instruction, misaligned, access fault, ebreak: the process dies, not the machine
         Kernel::handleFatalTrap(cause, tval);
         break;
     }
 
-    // mtime counts kernel instructions too: the quantum may also run out while the kernel works for the thread
     bool timerExpired = cause == CAUSE_MACHINE_TIMER_INT || (CSRAccess::read<CSR_MIP>() & MIP_MTIP);
 
     // back to U-mode at the trap frame's pc: retries a faulting instruction, or the instruction after an ecall.
-    // a killed or blocked thread is switched away, its trap frame keeps where it stopped
     if (self->getState() != ThreadState::RUNNING || timerExpired) K_SCHEDULER->preempt();
     return Kernel::enterUser(timerExpired);
 }
@@ -125,14 +117,11 @@ bool Kernel::currentRunning()
 void Kernel::idle()
 {
     LOG(KERNEL, INFO, "Idle: waiting for console input.");
-    // nothing to preempt; an armed timer would end every wfi at once
     CLINT_HAL->disarmTimer();
     UART_HAL->setRxInterrupt(true);
-    // mstatus.MIE stays 0: wfi wakes on mip & mie anyway and the interrupt is handled here. it is never taken
-    // as a trap (mscratch is 0 while the kernel runs, trap.S would treat it as a kernel fault and panic)
+    // MIE stays 0: wfi wakes on mip & mie anyway, taking the interrupt as a trap would panic (mscratch is 0)
     while (!(CSRAccess::read<CSR_MIP>() & MIP_MEIP)) asm volatile("wfi" ::: "memory");
     Kernel::handleExternalInterrupt();
-    // the thread that runs next gets a full quantum
     Kernel::handleTimerInterrupt();
 }
 
@@ -147,7 +136,6 @@ TrapFrame* Kernel::resumeFrame()
         if (K_SCHEDULER->checkAllTerminated()) return nullptr;
         if (Kernel::currentRunning()) return &K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
 
-        // nothing can run: only console input can still wake a thread, anything else is a deadlock
         if (!K_PROC_MANAGER->hasConsoleWaiters())
         {
             LOG(SCHEDULER, ERROR, "Stall: current thread not runnable and no READY thread.");
@@ -159,14 +147,12 @@ TrapFrame* Kernel::resumeFrame()
 
 void Kernel::shutdown()
 {
-    // stats on the debug port, then the machine stops
     STATS.printSummary();
     SYSCON_HAL->halt(0);
 }
 
 void Kernel::handleSyscall(SyscallID id)
 {
-    // arguments and results live in the caller's trap frame
     TrapFrame& frame = K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
     SyscallContext ctx;
     ctx.id = id;
@@ -182,7 +168,6 @@ void Kernel::handleSyscall(SyscallID id)
     if (result.hasReturnValue)
         frame.regs[10] = result.returnValue;
 
-    // step over the ecall, the trap return resumes at the frame's pc
     if (result.advancePC)
         frame.pc += 4;
 
@@ -191,7 +176,6 @@ void Kernel::handleSyscall(SyscallID id)
         bool killed = K_PROC_MANAGER->killProcess(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPID());
         if (!killed) PANIC("Failed to kill process after Syscall Error!");
     }
-    // no preempt here: the trap return path switches away from a blocked or terminated thread
 }
 
 void Kernel::killCurrentProcess()
@@ -202,7 +186,6 @@ void Kernel::killCurrentProcess()
 
 void Kernel::handleTimerInterrupt()
 {
-    // next quantum (also clears the pending interrupt)
     CLINT_HAL->armTimer(SCHED_QUANTUM_INSTRUCTIONS);
 }
 
@@ -216,8 +199,7 @@ void Kernel::waitForConsole(Thread* thread)
 
 void Kernel::handleExternalInterrupt()
 {
-    // the UART is the only source and its line stays high until the input is read: mask it, the woken
-    // readers re-run their read and block (re-enabling it) if another reader took the input first
+    // level-triggered: mask it; woken readers re-block (re-enabling it) if another reader took the input
     UART_HAL->setRxInterrupt(false);
     K_PROC_MANAGER->wakeConsoleWaiters();
 }
@@ -227,7 +209,6 @@ PTE* Kernel::resolvePage(Thread* current, Addr addr, AccessType access)
     PageTable* pageTable = current->getProcess()->getPageTable();
     Addr vpn = addr >> 12;
 
-    // not resident: demand paging (swap in, stack/heap growth, lazy load) or segfault
     auto it = pageTable->find(vpn);
     if (it == pageTable->end() || !it->second.valid)
     {
@@ -245,22 +226,18 @@ PTE* Kernel::resolvePage(Thread* current, Addr addr, AccessType access)
         return nullptr;
     }
 
-    // first write marks the page dirty
     if (access == AccessType::Write) pte.dirty = true;
     return &pte;
 }
 
 void Kernel::handlePageFault(Addr faultAddr, AccessType access)
 {
-    // the walker found no leaf allowing the access: the page is not resident (the VMM brings it in and maps it)
-    // or the access is not allowed (the process dies)
     Thread* current = K_PROC_MANAGER->getCurrentThread();
 
     PageTable* pageTable = current->getProcess()->getPageTable();
     auto it = pageTable->find(faultAddr >> 12);
     bool wasResident = it != pageTable->end() && it->second.valid;
 
-    // on failure the process threads are TERMINATED, the trap return path switches away
     PTE* pte = Kernel::resolvePage(current, faultAddr, access);
     if (pte == nullptr)
     {
@@ -268,8 +245,7 @@ void Kernel::handlePageFault(Addr faultAddr, AccessType access)
         return;
     }
 
-    // a page the VMM brought in is already mapped by it. a resident page without a leaf (not expected): map it,
-    // a re-map keeps D. retry same PC (mepc) through the walker
+    // a resident page without a leaf (not expected): map it, keeping D, and retry the same pc
     if (wasResident) K_VMM->mapPage(current->getProcess(), faultAddr >> 12, *pte);
 }
 
@@ -291,7 +267,6 @@ bool Kernel::translateGuest(Thread* thread, Addr addr, AccessType access, Addr& 
 
 bool Kernel::copyGuest(Thread* thread, Addr addr, Byte* data, size_t n, bool toGuest)
 {
-    // one translation per page, then a straight copy of the part inside it
     size_t done = 0;
     while (done < n)
     {
@@ -330,7 +305,6 @@ bool Kernel::storeGuestWord(Addr addr, Word value)
 
 bool Kernel::storeThreadWord(Thread* thread, Addr addr, Word value)
 {
-    // little endian
     Byte bytes[4];
     for (int i = 0; i < 4; ++i) bytes[i] = static_cast<Byte>((value >> (i * 8)) & 0xFF);
     return Kernel::copyGuest(thread, addr, bytes, 4, true);
@@ -359,7 +333,6 @@ bool Kernel::readGuestString(Addr addr, klib::String& out, size_t maxLen)
     Thread* current = K_PROC_MANAGER->getCurrentThread();
     Byte chunkBytes[256];
 
-    // the terminator may be at offset maxLen at the latest, scanned in chunks that stay inside a page
     size_t offset = 0;
     while (offset <= maxLen)
     {
@@ -381,6 +354,5 @@ bool Kernel::readGuestString(Addr addr, klib::String& out, size_t maxLen)
         offset += chunk;
     }
 
-    // no terminator within maxLen, do not hand out a truncated string
     return false;
 }

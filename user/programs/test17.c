@@ -2,7 +2,7 @@
 #include "stdlib.h"
 #include "syscall.h"
 
-// more rounds than MAX_PROCESS (8) so process slots must be reused
+// more rounds than MAX_PROCESS: slots are reused
 #define ROUNDS 12
 #define PAGE_INTS 1024
 
@@ -10,7 +10,7 @@ int main()
 {
     putstr("[PARENT] Spawning and joining children in a loop...\n");
 
-    // a fresh heap page per round; a double freed frame shared with a child would corrupt it
+    // a double freed frame shared with a child would corrupt this page
     int* pages[ROUNDS];
 
     for (int round = 0; round < ROUNDS; round++)
@@ -42,7 +42,6 @@ int main()
             return 1;
         }
 
-        // the exit code stays available to a second joiner
         status = 0;
         result = join_process(pid, &status);
         if (result != 1 || status != 99)

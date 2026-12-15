@@ -1,6 +1,4 @@
-// CLINT timer: mtime counts retired instructions, MTIP follows mtime >= mtimecmp,
-// the interrupt needs mie.MTIE (and mstatus.MIE in M-mode, never in U-mode), mcause has the
-// interrupt bit, wfi sleeps until the timer fires even with interrupts globally disabled
+// CLINT timer: mtime counts retired instructions, MTIP = mtime >= mtimecmp, wfi sleeps until it fires
 #include "common.h"
 
 #define CLINT_MTIMECMP 0x02004000
@@ -8,7 +6,7 @@
 #define MIP_MTIP 0x80
 #define CAUSE_TIMER 0x80000007
 
-// mtimecmp = mtime + delta (clobbers t0, t1, t2): low = max first so no early interrupt
+// mtimecmp = mtime + delta (clobbers t0, t1, t2)
 .macro ARM_TIMER delta
     li t0, CLINT_MTIME
     lw t1, 0(t0)
@@ -29,11 +27,10 @@
 .endm
 
 test_main:
-    // the timer handler replaces the common one: it must silence the timer before mret
+    // the handler must disarm the timer before mret
     la t0, timer_handler
     csrw mtvec, t0
 
-    // mtime advances by one per retired instruction
     li t0, CLINT_MTIME
     lw t1, 0(t0)
     nop
@@ -42,7 +39,6 @@ test_main:
     sub t3, t2, t1
     CHECK t3, 3, 1
 
-    // reset: mtimecmp is the maximum, nothing pending
     li t0, CLINT_MTIMECMP
     lw t1, 0(t0)
     CHECK t1, -1, 2
@@ -66,7 +62,6 @@ test_main:
     nop
     CHECK s1, -1, 6
     csrc mstatus, t0
-    // writing mtimecmp back to the maximum clears MTIP
     DISARM_TIMER
     csrr t1, mip
     andi t1, t1, MIP_MTIP
@@ -94,20 +89,17 @@ back1:
     csrr t1, mip
     andi t1, t1, MIP_MTIP
     CHECK t1, 0, 10
-    // mepc is inside the loop, the loop really ran
     la t0, loop1
     bltu s3, t0, bad_mepc
     la t0, loop1_end
     bgeu s3, t0, bad_mepc
     beqz a1, bad_count
-    // trap entry: MPIE = 1 (MIE was on), MIE = 0, MPP = M
     li t0, (MSTATUS_MPP | MSTATUS_MPIE | MSTATUS_MIE)
     and t1, s5, t0
     CHECK t1, (MSTATUS_MPP | MSTATUS_MPIE), 11
-    // the interrupt came at the deadline: mtime >= mtimecmp when the handler ran
     bltu s7, s8, bad_time
 
-    // U-mode: taken with mstatus.MIE = 0 (M-mode interrupts are always enabled below M)
+    // U-mode: taken with mstatus.MIE = 0
     MAP_IMAGE
     csrw mstatus, zero
     li a1, 0
@@ -126,7 +118,6 @@ back2:
     la t0, loop2_end
     bgeu s3, t0, bad_mepc
     beqz a1, bad_count
-    // MPP = U
     li t0, MSTATUS_MPP
     and t1, s5, t0
     CHECK t1, 0, 13
@@ -144,7 +135,7 @@ back2:
     csrr t1, mip
     andi t1, t1, MIP_MTIP
     CHECK t1, MIP_MTIP, 15
-    // time jumped ahead to the deadline while the hart slept (armed a few instructions before s9)
+    // time jumped to the deadline while sleeping
     sub t1, s10, s9
     li t2, 990
     bltu t1, t2, bad_time
@@ -181,8 +172,7 @@ bad_time:
     li a0, 22
     j fail
 
-// records s1 = mcause, s2 = mtval, s3 = mepc, s5 = mstatus, s6 = mip, s7 = mtime, s8 = mtimecmp,
-// disarms the timer and resumes in M-mode at s4
+// s1 = mcause, s2 = mtval, s3 = mepc, s5 = mstatus, s6 = mip, s7 = mtime, s8 = mtimecmp; resumes at s4
     .balign 4
 timer_handler:
     csrr s1, mcause

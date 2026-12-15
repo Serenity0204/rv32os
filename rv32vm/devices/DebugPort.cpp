@@ -10,7 +10,6 @@ void DebugPort::store(Addr offset, std::size_t, Word value)
 {
     if (offset == DEBUGPORT_CHANNEL)
     {
-        // unknown channels are ignored
         if (value < DEBUG_NUM_CHANNELS) this->current = value;
         return;
     }

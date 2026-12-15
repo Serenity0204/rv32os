@@ -1,25 +1,20 @@
 #pragma once
 #include "Common.hpp"
 
-// the kernel's dynamic memory on [_kheap_start, _kheap_end) (kernel/arch/kernel.ld):
-// first-fit on an address ordered free list, freed blocks merge with their free neighbours.
-// global operator new/delete allocate here
+// first-fit allocator on an address ordered free list over [_kheap_start, _kheap_end); backs global new/delete
 class KernelHeap
 {
 public:
     KernelHeap() = delete;
 
-    // nullptr when no free block is large enough
     static void* allocate(size_t size);
     static void free(void* ptr);
 
     inline static size_t getFreeBytes() { return KernelHeap::freeBytes; }
 
 private:
-    // a free block, or the header of an allocated one (only size is used then)
     struct Block
     {
-        // whole block, header included
         size_t size;
         Block* next;
     };

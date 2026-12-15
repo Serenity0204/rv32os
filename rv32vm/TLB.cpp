@@ -45,7 +45,6 @@ bool TLB::translate(Addr vaddr, Word asid, AccessType access, Addr& paddr)
     else if (access == AccessType::Write) allowed = e->canWrite && e->dirty;
     if (!allowed || !e->user)
     {
-        // the walker re-checks the PTE in memory (it may have changed without a fence)
         e->valid = false;
         return false;
     }
@@ -58,11 +57,9 @@ bool TLB::translate(Addr vaddr, Word asid, AccessType access, Addr& paddr)
 void TLB::insert(Word asid, Addr vaddr, Word pte, bool megapage)
 {
     Addr vpn = vaddr >> 12;
-    // refill of an existing translation (e.g. a store re-walk setting D) must not duplicate it
     int index = this->find(asid, vpn);
     if (megapage) vpn &= ~static_cast<Addr>(SV32_VPN_MASK);
 
-    // otherwise take an empty slot, round-robin only when the TLB is full
     if (index == -1)
     {
         for (std::size_t i = 0; i < NUM_ENTRIES; ++i)
@@ -104,6 +101,5 @@ void TLB::flush(bool hasAddr, Addr vaddr, bool hasASID, Word asid)
         e.valid = false;
     }
 
-    // a full flush also restarts the replacement order
     if (!hasAddr && !hasASID) this->nextVictim = 0;
 }

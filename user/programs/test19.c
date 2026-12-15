@@ -12,7 +12,6 @@ void holder(void* arg)
     holderReady = 1;
     putstr("   [Holder] Locked the mutex, exiting without unlocking.\n");
 
-    // keep the lock for a few quanta so the others block on it
     for (volatile int j = 0; j < 20000; j++);
 
     thread_exit(7);
@@ -40,7 +39,6 @@ int main()
     while (!holderReady);
     int t2 = thread_create(waiter, (void*)0);
 
-    // blocks until the holder dies and its lock is handed over
     mutex_lock(&lock);
     acquired++;
     putstr("[Main] Got the mutex.\n");

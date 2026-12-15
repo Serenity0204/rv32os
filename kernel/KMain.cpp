@@ -1,0 +1,103 @@
+#include "BootInfo.hpp"
+#include "CSRAccess.hpp"
+#include "Format.hpp"
+#include "HAL.hpp"
+#include "Kernel.hpp"
+#include "KernelAlias.hpp"
+#include "Logger.hpp"
+#include "PhysMem.hpp"
+#include "Stats.hpp"
+#include "SystemConfig.hpp"
+#include "Trap.hpp"
+
+// the kernel's boot path: kmain (boot.S) -> init -> loadBootPrograms -> start, which enters U-mode for good.
+static_assert(BOOTINFO_MAX_PROGRAMS <= static_cast<uint32_t>(MAX_PROCESS), "BootInfo holds more programs than the kernel has process slots");
+
+static BootInfo bootInfo = {};
+static HAL* hal = nullptr;
+
+alignas(BLOCK_SIZE) static Byte dmaBuffer[BLOCK_SIZE];
+
+static void consoleSink(const char* text, size_t length)
+{
+    UART_HAL->write(reinterpret_cast<const Byte*>(text), length);
+}
+
+static void initMachine()
+{
+    hal = new HAL();
+    hal->registerDevice(new BlockDriver(BLOCKDEV_BASE, reinterpret_cast<Addr>(dmaBuffer)));
+    hal->registerDevice(new SysConDriver(SYSCON_BASE));
+    hal->registerDevice(new UARTDriver(UART_BASE));
+    hal->registerDevice(new CLINTDriver(CLINT_BASE));
+    hal->registerDevice(new RTCDriver(RTC_BASE));
+    hal->registerDevice(new DebugPortDriver(DEBUGPORT_BASE));
+
+    DebugPortDriver* debugPort = hal->getDevice<DebugPortDriver>(DeviceType::DebugPort);
+    Logger::getInstance().attach(debugPort);
+    STATS.attach(debugPort);
+}
+
+static void readBootInfo(Addr bootInfoAddr)
+{
+    // BootInfo sits in the frame pool: copy it before any frame is handed out
+    PhysMem::copyOut(bootInfoAddr, &bootInfo, sizeof(BootInfo));
+    if (bootInfo.magic != BOOTINFO_MAGIC)
+    {
+        bootInfo.numPrograms = 0;
+        bootInfo.flags = 0;
+        return;
+    }
+    if (bootInfo.numPrograms > static_cast<uint32_t>(MAX_PROCESS)) bootInfo.numPrograms = MAX_PROCESS;
+
+    Logger::getInstance().setEnabled(bootInfo.flags & BOOTINFO_FLAG_LOGS);
+}
+
+static void init(Addr bootInfoAddr)
+{
+    initMachine();
+    readBootInfo(bootInfoAddr);
+    Kernel::initKernelSubsystem(hal);
+    klib::setPrintSink(consoleSink);
+}
+
+static void loadBootPrograms()
+{
+    for (uint32_t i = 0; i < bootInfo.numPrograms; ++i)
+    {
+        char* name = bootInfo.names[i];
+        name[MAX_FILE_NAME_LENGTH - 1] = '\0';
+        if (K_PROC_MANAGER->createProcess(name)) continue;
+
+        klib::kprintf("Create Process with filename: %s failed.\n", name);
+        SYSCON_HAL->halt(1);
+    }
+}
+
+[[noreturn]] static void start()
+{
+    bool hasReady = !K_PROC_MANAGER->activeThreads.empty();
+    if (!hasReady)
+    {
+        LOG(KERNEL, WARNING, "No READY processes.");
+        Kernel::shutdown();
+    }
+
+    CSRAccess::write<CSR_MSTATUS>(CSRAccess::read<CSR_MSTATUS>() & ~MSTATUS_MPP);
+
+    // M-mode interrupts are always on in U-mode; the kernel itself runs with mstatus.MIE = 0
+    CSRAccess::write<CSR_MIE>(MIP_MTIP | MIP_MEIP);
+
+    LOG(KERNEL, INFO, "rv32os Booting...");
+    LOG(KERNEL, INFO, "Simulation started...");
+    K_SCHEDULER->preempt();
+
+    trapReturn(Kernel::enterUser(true));
+}
+
+extern "C" void kmain(Word, Addr bootInfoAddr)
+{
+    init(bootInfoAddr);
+    loadBootPrograms();
+    start();
+}

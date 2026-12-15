@@ -2,7 +2,7 @@
 #include "stdlib.h"
 #include "syscall.h"
 
-// more rounds than MAX_THREADS (5) so thread slots must be reused
+// more rounds than MAX_THREADS: slots are reused
 #define ROUNDS 12
 #define BATCH 4
 
@@ -10,7 +10,6 @@ void worker(void* arg)
 {
     int id = (int)arg;
 
-    // use some stack so a reused slot really runs on it
     volatile int scratch[64];
     for (int i = 0; i < 64; i++) scratch[i] = id + i;
 
@@ -95,7 +94,7 @@ int main()
     }
     if (sbrk(0) != brk) return fail("heap grew although every block was freed");
 
-    // small neighbours must coalesce back into one block big enough for a large request
+    // small neighbours must coalesce
     char* small[64];
     for (int i = 0; i < 64; i++)
     {

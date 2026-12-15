@@ -7,7 +7,6 @@ Memory::Memory()
 
 Word Memory::load(Addr offset, std::size_t size)
 {
-    // the bus only routes accesses that fit inside the RAM
     Word value = 0;
     for (std::size_t i = 0; i < size; ++i)
     {

@@ -8,7 +8,6 @@
 [[noreturn]] inline void panic_impl(const klib::String& reason, const char* file, int line)
 {
     // straight to the devices, kernel state may be broken: the message is formatted on the stack
-    // (cut at the buffer size), written to the panic channel, then the machine powers off
     char message[512];
     int length = klib::ksnprintf(message, sizeof(message), "[KERNEL PANIC] Message: \"%s\" (%s:%d)\n", reason.c_str(), file, line);
     size_t shown = klib::min(static_cast<size_t>(length), sizeof(message) - 1);

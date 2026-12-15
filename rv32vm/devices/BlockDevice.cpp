@@ -2,7 +2,6 @@
 
 BlockDevice::BlockDevice(Bus* bus, std::vector<Byte> image) : bus(bus), data(std::move(image))
 {
-    // whole blocks only
     this->numBlocks = static_cast<Word>(this->data.size() / BLOCK_SIZE);
 }
 

@@ -12,13 +12,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_compile_options(-Wall -Wextra)
 
-# the host side: the simulator and the disk tools (the kernel is a guest program, built below)
-# common/ holds the machine constants and BootInfo, filesystem/ the on-disk layout mkdisk writes
 include_directories(
     rv32vm
     rv32vm/devices
-    common
-    filesystem
+    platform
     tools
 )
 
@@ -29,18 +26,14 @@ file(GLOB_RECURSE SOURCES
 )
 
 add_executable(rv32os ${SOURCES})
-# the disk image mkdisk packs and the kernel compile_kernel.sh links below
 target_compile_definitions(rv32os PRIVATE DISK_IMAGE_PATH="${CMAKE_BINARY_DIR}/disk.img" KERNEL_IMAGE_PATH="${CMAKE_BINARY_DIR}/kernel.elf")
 
-# host tool: packs the program ELFs into the disk image, stays in the build dir
 add_executable(mkdisk tools/mkdisk.cpp tools/DiskImage.cpp)
 set_target_properties(mkdisk PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 file(GLOB PROGRAM_SOURCES "user/programs/*.c")
-# every program links the user lib, relink when any lib file changes
 file(GLOB_RECURSE USER_LIB_FILES "user/lib/*.c" "user/lib/*.S" "user/lib/*.h")
 set(PROGRAM_BINS "")
-# disk names of the programs, relative to the source dir (programs/<name>.elf)
 set(PROGRAM_DISK_NAMES "")
 
 foreach(SOURCE_FILE ${PROGRAM_SOURCES})
@@ -59,7 +52,6 @@ foreach(SOURCE_FILE ${PROGRAM_SOURCES})
     list(APPEND PROGRAM_DISK_NAMES "programs/${NAME_WE}.elf")
 endforeach()
 
-# every program on one disk image, stored as programs/<name>.elf
 set(DISK_IMAGE "${CMAKE_BINARY_DIR}/disk.img")
 add_custom_command(
     OUTPUT ${DISK_IMAGE}
@@ -71,13 +63,8 @@ add_custom_command(
 
 add_custom_target(programs ALL DEPENDS ${PROGRAM_BINS} ${DISK_IMAGE})
 
-# the guest kernel: freestanding RV32, relinked when any kernel or klib file changes
 set(KERNEL_IMAGE "${CMAKE_BINARY_DIR}/kernel.elf")
-file(GLOB_RECURSE KERNEL_FILES
-    "RV32OS.cpp" "RV32OS.hpp"
-    "common/*.hpp" "filesystem/*" "hal/*" "kernel/*" "klib/*"
-    "memory/*" "process/*" "scheduler/*" "sync/*" "syscall/*" "thread/*"
-)
+file(GLOB_RECURSE KERNEL_FILES "kernel/*" "platform/*")
 add_custom_command(
     OUTPUT ${KERNEL_IMAGE}
     COMMAND ${CMAKE_SOURCE_DIR}/scripts/compile_kernel.sh ${KERNEL_IMAGE}

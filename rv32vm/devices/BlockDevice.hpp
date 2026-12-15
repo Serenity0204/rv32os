@@ -1,11 +1,9 @@
 #pragma once
 #include "Bus.hpp"
-#include "Common.hpp"
+#include "Platform.hpp"
 #include <vector>
 
-// block device backed by host memory (a disk image loaded at startup, written back only with -persist).
-// a command moves one BLOCK_SIZE block between the disk and physical RAM at PADDR (DMA over the bus)
-// and completes before the store returns, STATUS reports the result
+// block device backed by host memory: a command DMAs one block between disk and RAM, completes before the store returns
 class BlockDevice : public BusDevice
 {
 public:
@@ -15,7 +13,6 @@ public:
     Word load(Addr offset, std::size_t size) override;
     void store(Addr offset, std::size_t size, Word value) override;
 
-    // the raw blocks, saved back to the image file
     inline const std::vector<Byte>& getData() const { return this->data; }
 
 private:

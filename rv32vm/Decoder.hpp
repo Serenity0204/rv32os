@@ -1,5 +1,5 @@
 #pragma once
-#include "Common.hpp"
+#include "Platform.hpp"
 
 enum class Opcode : uint8_t
 {
@@ -68,7 +68,6 @@ enum class Func3 : uint8_t
     REMU = 0x7,
 };
 
-// SYSTEM instructions with func3 = 0 are identified by the whole word
 const Word INSTR_ECALL = 0x00000073;
 const Word INSTR_EBREAK = 0x00100073;
 const Word INSTR_MRET = 0x30200073;

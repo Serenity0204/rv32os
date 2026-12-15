@@ -1,0 +1,20 @@
+#pragma once
+#include "BlockDriver.hpp"
+#include "Vector.hpp"
+
+class SwapManager
+{
+public:
+    SwapManager(BlockDriver* disk, size_t diskNumBlocks, size_t swapNumBlocks);
+
+    int swapOut(Addr paddr);
+    void swapIn(Addr paddr, int slot);
+    void freeSlot(int slot);
+
+private:
+    BlockDriver* disk;
+    size_t swapStartBlock;
+    size_t swapSize;
+    klib::Vector<bool> allocationMap;
+    size_t nextFree = 0;
+};

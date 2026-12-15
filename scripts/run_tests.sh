@@ -14,7 +14,6 @@ if [ ! -x "$BIN" ]; then
     exit 1
 fi
 
-# checked for every test (logs are on, so kernel errors are visible)
 GLOBAL_SPECS=("-KERNEL PANIC" "-Deadlock" "-Stall:" "-Unknown Opcode" "-Illegal instruction")
 
 PASSED=0
@@ -23,7 +22,6 @@ FAILED_NAMES=""
 SELECTED=" $* "
 
 # check_test <name> <timeout seconds> <output file> <exit status> <elapsed seconds> <extra failure reasons> <spec>...
-# same specs as run_test, reasons is failure text the caller already found ("\n    text" per reason)
 check_test() {
     local name="$1"
     local limit="$2"
@@ -213,8 +211,7 @@ run_test test19 10 "" "programs/test19.elf" \
     "-FAILURE" \
     "+terminated with code 0"
 
-# stdin no longer stalls the machine: test4 waits on a FIFO that is held open but empty, test10 must finish
-# meanwhile; then "exit" ends test4 and the whole run
+# stdin must not stall the machine: test4 waits on an empty FIFO while test10 finishes, then "exit" ends both
 run_stdin_test() {
     local name="stdin_idle"
     local limit=20

@@ -4,7 +4,6 @@
     .section .text.init
     .globl _start
 _start:
-    // the single kernel stack (kernel.ld)
     la sp, _kstack_top
 
     // zero bss (word aligned, kernel.ld pads it to 16 bytes)
@@ -35,7 +34,6 @@ _start:
     j 3b
 4:
 
-    // kmain(hartid, bootinfo) does not return
     mv a0, s0
     mv a1, s1
     call kmain

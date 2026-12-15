@@ -53,7 +53,6 @@ void CLINT::store(Addr offset, std::size_t, Word value)
         this->mtimecmp = (this->mtimecmp & 0xFFFFFFFFULL) | (static_cast<uint64_t>(value) << 32);
         break;
     default:
-        // mtime is read-only here
         return;
     }
     this->updateTimer();

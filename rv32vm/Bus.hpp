@@ -1,5 +1,5 @@
 #pragma once
-#include "Common.hpp"
+#include "Platform.hpp"
 #include <vector>
 
 // a device that answers physical accesses, offset is relative to its base on the bus
@@ -20,7 +20,6 @@ public:
 
     void map(Addr base, Addr size, BusDevice* device);
 
-    // return false on access fault
     bool load(Addr paddr, std::size_t size, Word& value);
     bool store(Addr paddr, std::size_t size, Word value);
 

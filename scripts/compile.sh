@@ -39,7 +39,6 @@ MATH_SRC="${LIB_DIR}/math.c"
 MATH_OBJ="${LIB_DIR}/math.o"
 
 # Toolchain Variables
-# RISCV_PREFIX selects the cross toolchain (default riscv64-unknown-elf-)
 RISCV_PREFIX="${RISCV_PREFIX:-riscv64-unknown-elf-}"
 CC="${RISCV_PREFIX}gcc"
 LD="${RISCV_PREFIX}ld"
@@ -58,7 +57,6 @@ LDFLAGS="-m elf32lriscv -T scripts/linker.ld -nostdlib"
 
 echo "--- Building $SOURCE_FILE in directory: $DIR_NAME ---"
 # Step 1: Compile Helpers (start.S, syscalls.c, stdio.c, stdlib.c, string/file/ctype/math)
-# a lib object is rebuilt when it is missing or older than its source or any lib header
 LIB_HEADERS=$(ls ${LIB_DIR}/*.h ${LIB_DIR}/sys/*.h 2>/dev/null)
 LIB_BUILT=0
 compile_lib() {

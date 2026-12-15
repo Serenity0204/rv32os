@@ -1,5 +1,5 @@
 #pragma once
-#include "Common.hpp"
+#include "Platform.hpp"
 
 class Machine;
 
@@ -99,6 +99,5 @@ private:
         Clear
     };
 
-    // shared by the CSR instructions, operand is rs1 or the zero extended uimm
     static void accessCSR(Machine& cpu, Word instr, Word operand, CSROp op);
 };
