@@ -1,0 +1,193 @@
+// DOM-free driver around the wasm machine; runs in Node and in a Worker
+export enum RunStatus
+{
+    Running = 0,
+    WaitingInput = 1,
+    PoweredOff = 2,
+    Error = 3,
+}
+
+export enum Channel
+{
+    Log = 0,
+    ProcessStats = 1,
+    Summary = 2,
+    Panic = 3,
+}
+
+export interface RunLimits
+{
+    // total instruction budget for this call
+    maxInstructions?: number;
+    // wall clock limit in ms for this call
+    maxMillis?: number;
+    // instructions per web_run slice
+    slice?: number;
+}
+
+export interface SimResult
+{
+    exitCode: number;
+    instret: number;
+    kernelInstret: number;
+    summary: string;
+    processStats: string;
+    log: string;
+    panic: string;
+    machineSummary: string;
+    // what native prints after the UART output at exit
+    exitReport: string;
+}
+
+export interface Rv32osModule
+{
+    HEAPU8: Uint8Array;
+    _malloc(size: number): number;
+    _free(ptr: number): void;
+    _web_reset(): void;
+    _web_load_disk(ptr: number, len: number): void;
+    _web_boot(kernel: number, len: number, names: number, logs: number): number;
+    _web_run(budget: number): number;
+    _web_push_input(ptr: number, len: number): void;
+    _web_input_eof(): void;
+    _web_output_ptr(): number;
+    _web_output_len(): number;
+    _web_output_clear(): void;
+    _web_channel_ptr(channel: number): number;
+    _web_channel_len(channel: number): number;
+    _web_machine_summary(): number;
+    _web_exit_report_ptr(): number;
+    _web_exit_report_len(): number;
+    _web_instret(): number;
+    _web_kernel_instret(): number;
+    _web_exit_code(): number;
+    _web_last_error(): number;
+}
+
+export type ModuleFactory = () => Promise<Rv32osModule>;
+
+const DEFAULT_SLICE = 65536;
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+
+export class SimDriver
+{
+    private constructor(private mod: Rv32osModule) {}
+
+    static async create(factory: ModuleFactory): Promise<SimDriver>
+    {
+        return new SimDriver(await factory());
+    }
+
+    loadDisk(disk: Uint8Array): void
+    {
+        this.withBytes(disk, (ptr) => this.mod._web_load_disk(ptr, disk.length));
+    }
+
+    // names are the disk paths of the programs, e.g. programs/test4.elf
+    boot(kernel: Uint8Array, names: string[], logs: boolean): void
+    {
+        const list = encoder.encode(names.join("\n") + "\0");
+        const rc = this.withBytes(kernel, (kernelPtr) =>
+            this.withBytes(list, (namesPtr) => this.mod._web_boot(kernelPtr, kernel.length, namesPtr, logs ? 1 : 0)));
+        if (rc !== 0) throw new Error(this.cString(this.mod._web_last_error()) || `boot failed (${rc})`);
+    }
+
+    // runs slices until the machine is not RUNNING or a limit is reached (then RUNNING is returned)
+    run(limits: RunLimits = {}): RunStatus
+    {
+        const slice = limits.slice ?? DEFAULT_SLICE;
+        const maxInstructions = limits.maxInstructions ?? Infinity;
+        const deadline = limits.maxMillis === undefined ? Infinity : performance.now() + limits.maxMillis;
+        let spent = 0;
+        for (;;)
+        {
+            const budget = Math.min(slice, maxInstructions - spent);
+            if (budget <= 0) return RunStatus.Running;
+            const status = this.mod._web_run(budget) as RunStatus;
+            spent += budget;
+            if (status !== RunStatus.Running) return status;
+            if (performance.now() >= deadline) return RunStatus.Running;
+        }
+    }
+
+    pushInput(data: string | Uint8Array): void
+    {
+        const bytes = typeof data === "string" ? encoder.encode(data) : data;
+        if (bytes.length === 0) return;
+        this.withBytes(bytes, (ptr) => this.mod._web_push_input(ptr, bytes.length));
+    }
+
+    eof(): void
+    {
+        this.mod._web_input_eof();
+    }
+
+    // UART bytes produced since the last call
+    takeOutput(): Uint8Array
+    {
+        const len = this.mod._web_output_len();
+        const ptr = this.mod._web_output_ptr();
+        const out = this.mod.HEAPU8.slice(ptr, ptr + len);
+        this.mod._web_output_clear();
+        return out;
+    }
+
+    takeOutputText(): string
+    {
+        return decoder.decode(this.takeOutput());
+    }
+
+    channel(channel: Channel): string
+    {
+        const len = this.mod._web_channel_len(channel);
+        if (len === 0) return "";
+        const ptr = this.mod._web_channel_ptr(channel);
+        return decoder.decode(this.mod.HEAPU8.subarray(ptr, ptr + len));
+    }
+
+    result(): SimResult
+    {
+        const reportPtr = this.mod._web_exit_report_ptr();
+        const reportLen = this.mod._web_exit_report_len();
+        return {
+            exitCode: this.mod._web_exit_code(),
+            instret: this.mod._web_instret(),
+            kernelInstret: this.mod._web_kernel_instret(),
+            summary: this.channel(Channel.Summary),
+            processStats: this.channel(Channel.ProcessStats),
+            log: this.channel(Channel.Log),
+            panic: this.channel(Channel.Panic),
+            machineSummary: this.cString(this.mod._web_machine_summary()),
+            exitReport: decoder.decode(this.mod.HEAPU8.subarray(reportPtr, reportPtr + reportLen)),
+        };
+    }
+
+    reset(): void
+    {
+        this.mod._web_reset();
+    }
+
+    private cString(ptr: number): string
+    {
+        const heap = this.mod.HEAPU8;
+        let end = ptr;
+        while (heap[end] !== 0) ++end;
+        return decoder.decode(heap.subarray(ptr, end));
+    }
+
+    // the heap can move when the module grows memory, so the copy happens after malloc
+    private withBytes<T>(bytes: Uint8Array, use: (ptr: number) => T): T
+    {
+        const ptr = this.mod._malloc(bytes.length || 1);
+        this.mod.HEAPU8.set(bytes, ptr);
+        try
+        {
+            return use(ptr);
+        }
+        finally
+        {
+            this.mod._free(ptr);
+        }
+    }
+}

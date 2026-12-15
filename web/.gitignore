@@ -1,0 +1,8 @@
+node_modules
+dist
+src/generated
+public/os
+.vitest
+coverage
+tests/.tmp
+*.tsbuildinfo
