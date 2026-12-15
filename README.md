@@ -162,6 +162,15 @@ bash clean.sh
 * Stdin is the console; end of input makes `read` return 0.
 * New program: add `user/programs/<name>.c` (only `user/lib/` available) and rebuild. Use Release unless debugging the machine.
 
+## Web demo
+Live at https://serenity0204.github.io/rv32os/: the same simulator compiled to WebAssembly runs the kernel and the programs in the browser.
+```bash
+bash build.sh                                    # kernel, programs, disk
+bash web/wasm/build.sh                           # web/src/generated/rv32os.{mjs,wasm}, needs Emscripten (web/wasm/EMSDK_VERSION)
+cd web && npm ci && npm run assets && npm run dev
+```
+* A new `user/programs/*.c` appears in the page after `bash build.sh` and `npm run assets`. Put a `// description` comment on its first line to label it.
+
 ## Testing
 ```bash
 bash scripts/run_tests.sh [names]        # 19 programs + test4_eof + stdin_idle

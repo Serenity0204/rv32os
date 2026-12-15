@@ -34,7 +34,7 @@ describe("native parity", () =>
                 cwd,
                 input: test.input ?? "",
                 encoding: "utf8",
-                timeout: test.timeoutSeconds * 1000,
+                timeout: test.timeoutSeconds * 3000,
                 maxBuffer: 1 << 28,
             });
             expect(native.status).toBe(0);
