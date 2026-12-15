@@ -7,6 +7,7 @@ import { loadPrograms, type Program } from "./sim/programs";
 import { Controls } from "./ui/controls";
 import { LineDiscipline } from "./ui/lineDiscipline";
 import { Picker } from "./ui/picker";
+import { Results } from "./ui/results";
 import { Status } from "./ui/status";
 import { Term } from "./ui/terminal";
 
@@ -16,16 +17,15 @@ const encoder = new TextEncoder();
 const term = new Term(byId("terminal"));
 const status = new Status(byId("status"));
 const line = new LineDiscipline();
+const results = new Results(byId("results"));
 const emptyState = byId("terminal-empty");
 
 let state: UiState = "loading";
 let programs = new Map<string, Program>();
-// the finished run, kept for the results views
-let lastResult: RunResult | null = null;
 // after a reset request, worker messages are stale until it reports ready
 let awaitingReset = false;
 
-const client = new SimClient(onWorkerMessage, (text) => fail(text));
+const client = new SimClient(onWorkerMessage, (text) => fail(text, true));
 
 const controls = new Controls(
     byId("queue"),
@@ -40,7 +40,7 @@ const controls = new Controls(
             const paths = names.map((n) => programs.get(n)?.path ?? `programs/${n}.elf`);
             term.reset();
             line.reset();
-            lastResult = null;
+            results.setRunning();
             emptyState.classList.add("hidden");
             document.body.classList.remove("drawer-open");
             setState("booting");
@@ -53,7 +53,7 @@ const controls = new Controls(
             awaitingReset = true;
             term.reset();
             line.reset();
-            lastResult = null;
+            results.clear();
             emptyState.classList.remove("hidden");
             client.send({ type: "reset" });
         },
@@ -69,9 +69,11 @@ function setState(next: UiState, detail = {}): void
     controls.setState(next);
 }
 
-function fail(message: string): void
+function fail(message: string, fatal = false): void
 {
-    term.error(message);
+    term.error(fatal ? `${message}\nThe simulator worker is not usable. Reload the page to try again.` : message);
+    if (fatal) controls.setDead();
+    results.abort();
     emptyState.classList.add("hidden");
     setState("error");
 }
@@ -93,7 +95,7 @@ function onWorkerMessage(message: WorkerMessage): void
     }
     if (message.type === "error")
     {
-        fail(message.message);
+        fail(message.message, message.fatal);
         return;
     }
     if (awaitingReset)
@@ -114,7 +116,8 @@ function onWorkerMessage(message: WorkerMessage): void
             setState(message.state, { instret: message.instret, mips: message.mips });
             break;
         case "result":
-            lastResult = message.result;
+            if (message.result.panic.trim()) term.error(message.result.panic.trim());
+            results.setResult(message.result);
             term.summary(summarize(message.result));
             setState(message.result.status, { exitCode: message.result.exitCode });
             break;

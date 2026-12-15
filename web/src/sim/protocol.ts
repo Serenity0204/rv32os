@@ -28,4 +28,4 @@ export type WorkerMessage =
     | { type: "output"; seq: number; data: Uint8Array }
     | { type: "status"; state: WorkerState; instret: number; mips: number }
     | { type: "result"; result: RunResult }
-    | { type: "error"; message: string };
+    | { type: "error"; message: string; fatal?: boolean };

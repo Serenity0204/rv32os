@@ -16,6 +16,7 @@ export class Controls
 {
     private queue: string[] = [];
     private state: UiState = "loading";
+    private dead = false;
 
     constructor(
         private chips: HTMLElement,
@@ -52,12 +53,19 @@ export class Controls
         this.render();
     }
 
+    // the worker cannot run anything any more; only a page reload helps
+    setDead(): void
+    {
+        this.dead = true;
+        this.render();
+    }
+
     private render(): void
     {
         const live = LIVE.includes(this.state);
-        this.runButton.disabled = live || this.state === "loading" || this.queue.length === 0;
-        this.stopButton.disabled = !live;
-        this.resetButton.disabled = this.state === "loading";
+        this.runButton.disabled = this.dead || live || this.state === "loading" || this.queue.length === 0;
+        this.stopButton.disabled = this.dead || !live;
+        this.resetButton.disabled = this.dead || this.state === "loading";
         this.logs.disabled = live;
         this.count.textContent = `${this.queue.length}/${MAX_QUEUE}`;
         this.count.classList.toggle("full", this.queue.length >= MAX_QUEUE);

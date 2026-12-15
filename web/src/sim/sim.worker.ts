@@ -2,6 +2,7 @@ import createRv32os from "../generated/rv32os.mjs";
 import wasmUrl from "../generated/rv32os.wasm?url";
 import { SimDriver, type ModuleFactory } from "./driver";
 import type { UiMessage, WorkerMessage } from "./protocol";
+import { maybeGunzip } from "./bytes";
 import { Runner } from "./runner";
 
 const scope = self as unknown as {
@@ -22,9 +23,9 @@ function post(message: WorkerMessage, transfer: Transferable[] = []): void
 async function fetchBytes(url: string, gunzip: boolean): Promise<Uint8Array>
 {
     const response = await fetch(url);
-    if (!response.ok || !response.body) throw new Error(`${url}: HTTP ${response.status}`);
-    const body = gunzip ? response.body.pipeThrough(new DecompressionStream("gzip")) : response.body;
-    return new Uint8Array(await new Response(body).arrayBuffer());
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return gunzip ? maybeGunzip(bytes) : bytes;
 }
 
 async function init(assetBase: string): Promise<void>
@@ -51,7 +52,7 @@ scope.onmessage = (event) =>
     const message = event.data;
     if (message.type === "init")
     {
-        init(message.assetBase).catch((e) => post({ type: "error", message: e instanceof Error ? e.message : String(e) }));
+        init(message.assetBase).catch((e) => post({ type: "error", message: e instanceof Error ? e.message : String(e), fatal: true }));
         return;
     }
     runner?.handle(message);
