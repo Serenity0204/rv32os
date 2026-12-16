@@ -116,7 +116,7 @@ TrapFrame* Kernel::enterUser(bool newQuantum)
 
 bool Kernel::currentRunning()
 {
-    return K_PROC_MANAGER->currentThreadIndex != -1 && K_PROC_MANAGER->getCurrentThread()->getState() == ThreadState::RUNNING;
+    return K_PROC_MANAGER->getCurrentThreadOrNull() != nullptr && K_PROC_MANAGER->getCurrentThread()->getState() == ThreadState::RUNNING;
 }
 
 void Kernel::idle()

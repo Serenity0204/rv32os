@@ -1,5 +1,6 @@
 #pragma once
 #include "HashMap.hpp"
+#include "Platform.hpp"
 #include "Process.hpp"
 #include "String.hpp"
 #include "Vector.hpp"
@@ -13,12 +14,15 @@ public:
 
     klib::Vector<Process*> processList;
     klib::Vector<Thread*> activeThreads;
-    int currentThreadIndex = -1;
+    Thread* current[MAX_HARTS] = {};
 
 public:
     ProcessManager();
     ~ProcessManager();
     Thread* getCurrentThread();
+    Thread* getCurrentThreadOrNull();
+    void setCurrentThread(Thread* thread);
+    bool isCurrentOnOtherHart(Thread* thread);
     bool killProcess(int pid);
     bool createProcess(const klib::String& filename);
     bool terminateProcess(int pid, int exitCode, bool crashed);

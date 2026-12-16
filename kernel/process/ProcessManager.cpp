@@ -1,4 +1,5 @@
 #include "ProcessManager.hpp"
+#include "CSRAccess.hpp"
 #include "Common.hpp"
 #include "Format.hpp"
 #include "Kernel.hpp"
@@ -9,9 +10,29 @@
 
 Thread* ProcessManager::getCurrentThread()
 {
-    if (currentThreadIndex == -1) PANIC("Current thread index is -1");
-    if (static_cast<size_t>(currentThreadIndex) >= activeThreads.size()) PANIC("Current thread index out of bound");
-    return this->activeThreads[this->currentThreadIndex];
+    Thread* thread = this->current[CSRAccess::read<CSR_MHARTID>()];
+    if (thread == nullptr) PANIC("No current thread on this hart");
+    return thread;
+}
+
+Thread* ProcessManager::getCurrentThreadOrNull()
+{
+    return this->current[CSRAccess::read<CSR_MHARTID>()];
+}
+
+void ProcessManager::setCurrentThread(Thread* thread)
+{
+    this->current[CSRAccess::read<CSR_MHARTID>()] = thread;
+}
+
+bool ProcessManager::isCurrentOnOtherHart(Thread* thread)
+{
+    size_t self = CSRAccess::read<CSR_MHARTID>();
+    for (size_t h = 0; h < MAX_HARTS; ++h)
+    {
+        if (h != self && this->current[h] == thread) return true;
+    }
+    return false;
 }
 
 ProcessManager::ProcessManager()
@@ -120,27 +141,21 @@ void ProcessManager::removeActiveThread(Thread* thread)
     if (index == -1) return;
     this->activeThreads.erase(this->activeThreads.begin() + index);
 
-    if (index == this->currentThreadIndex) this->currentThreadIndex = -1;
-    else if (index < this->currentThreadIndex) this->currentThreadIndex--;
+    for (size_t h = 0; h < MAX_HARTS; ++h)
+    {
+        if (this->current[h] == thread) this->current[h] = nullptr;
+    }
 }
 
 void ProcessManager::reapTerminatedThreads()
 {
-    Thread* current = (this->currentThreadIndex == -1) ? nullptr : this->activeThreads[this->currentThreadIndex];
+    Thread* self = this->getCurrentThreadOrNull();
 
-    size_t removed = this->activeThreads.removeIf([](Thread* t)
-                                                  { return t->getState() == ThreadState::TERMINATED; });
+    size_t removed = this->activeThreads.removeIf([this](Thread* t)
+                                                  { return t->getState() == ThreadState::TERMINATED && !this->isCurrentOnOtherHart(t); });
     if (removed == 0) return;
 
-    this->currentThreadIndex = -1;
-    for (size_t i = 0; i < this->activeThreads.size(); ++i)
-    {
-        if (this->activeThreads[i] == current)
-        {
-            this->currentThreadIndex = static_cast<int>(i);
-            break;
-        }
-    }
+    if (self != nullptr && self->getState() == ThreadState::TERMINATED) this->setCurrentThread(nullptr);
 }
 
 bool ProcessManager::hasConsoleWaiters()

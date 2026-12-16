@@ -13,8 +13,16 @@ void Scheduler::preempt()
         return;
     }
 
-    int prevIndex = K_PROC_MANAGER->currentThreadIndex;
-    int nextIndex = prevIndex;
+    Thread* prev = K_PROC_MANAGER->getCurrentThreadOrNull();
+    int nextIndex = -1;
+    for (size_t i = 0; i < K_PROC_MANAGER->activeThreads.size(); ++i)
+    {
+        if (K_PROC_MANAGER->activeThreads[i] == prev)
+        {
+            nextIndex = static_cast<int>(i);
+            break;
+        }
+    }
     size_t attempts = 0;
     bool found = false;
     size_t count = K_PROC_MANAGER->activeThreads.size();
@@ -65,8 +73,7 @@ void Scheduler::contextSwitch(size_t nextIndex)
 {
     STATS.incContextSwitches();
 
-    int prevIndex = K_PROC_MANAGER->currentThreadIndex;
-    Thread* prevThread = (prevIndex != -1) ? K_PROC_MANAGER->activeThreads[prevIndex] : nullptr;
+    Thread* prevThread = K_PROC_MANAGER->getCurrentThreadOrNull();
     Thread* nextThread = K_PROC_MANAGER->activeThreads[nextIndex];
 
     if (prevThread != nullptr && prevThread->getState() == ThreadState::RUNNING) prevThread->setState(ThreadState::READY);
@@ -79,15 +86,13 @@ void Scheduler::contextSwitch(size_t nextIndex)
         CSRAccess::write<CSR_SATP>(nextProcess->getHwPageTable()->getSATP(static_cast<Word>(nextProcess->getPID())));
     }
 
-    K_PROC_MANAGER->currentThreadIndex = nextIndex;
+    K_PROC_MANAGER->setCurrentThread(nextThread);
 }
 
 bool Scheduler::checkCurrentThreadRunnable()
 {
-    if (K_PROC_MANAGER->currentThreadIndex == -1) return false;
-    Thread* current = K_PROC_MANAGER->getCurrentThread();
-    if (current->getState() == ThreadState::RUNNING) return true;
-    return false;
+    Thread* current = K_PROC_MANAGER->getCurrentThreadOrNull();
+    return current != nullptr && current->getState() == ThreadState::RUNNING;
 }
 
 bool Scheduler::checkAllTerminated()
