@@ -32,6 +32,8 @@ void Machine::reset()
     this->instret = 0;
     this->machineInstret = 0;
     this->pageWalks = 0;
+    this->reservationValid = false;
+    this->reservationAddr = 0;
 }
 
 Word Machine::fetch()
@@ -374,6 +376,53 @@ void Machine::execute(Word instr)
         }
         break;
 
+    case Opcode::AMO:
+        if (func3 != Func3::AMO_W)
+        {
+            this->raiseIllegal(instr);
+            break;
+        }
+        switch (Decoder::func5(instr))
+        {
+        case Func5::LR:
+            Executor::execLR(*this, instr);
+            break;
+        case Func5::SC:
+            Executor::execSC(*this, instr);
+            break;
+        case Func5::AMOSWAP:
+            Executor::execAMOSWAP(*this, instr);
+            break;
+        case Func5::AMOADD:
+            Executor::execAMOADD(*this, instr);
+            break;
+        case Func5::AMOXOR:
+            Executor::execAMOXOR(*this, instr);
+            break;
+        case Func5::AMOAND:
+            Executor::execAMOAND(*this, instr);
+            break;
+        case Func5::AMOOR:
+            Executor::execAMOOR(*this, instr);
+            break;
+        case Func5::AMOMIN:
+            Executor::execAMOMIN(*this, instr);
+            break;
+        case Func5::AMOMAX:
+            Executor::execAMOMAX(*this, instr);
+            break;
+        case Func5::AMOMINU:
+            Executor::execAMOMINU(*this, instr);
+            break;
+        case Func5::AMOMAXU:
+            Executor::execAMOMAXU(*this, instr);
+            break;
+        default:
+            this->raiseIllegal(instr);
+            break;
+        }
+        break;
+
     // Memory Ordering Instructions (FENCE)
     case Opcode::MISC_MEM:
         switch (func3)
@@ -444,6 +493,7 @@ void Machine::enterTrap()
     this->mstatus &= ~(MSTATUS_MIE | MSTATUS_MPIE | MSTATUS_MPP);
     this->mstatus |= previousMie | (static_cast<Word>(this->mode) << MSTATUS_MPP_SHIFT);
     this->mode = PrivilegeMode::Machine;
+    this->reservationValid = false;
     this->pc = this->mtvec;
 }
 
@@ -468,6 +518,7 @@ Addr Machine::doMret()
 {
     Word mpp = (this->mstatus & MSTATUS_MPP) >> MSTATUS_MPP_SHIFT;
     this->mode = (mpp == static_cast<Word>(PrivilegeMode::Machine)) ? PrivilegeMode::Machine : PrivilegeMode::User;
+    this->reservationValid = false;
 
     Word restoredMie = (this->mstatus & MSTATUS_MPIE) ? MSTATUS_MIE : 0;
     this->mstatus &= ~(MSTATUS_MIE | MSTATUS_MPP);
@@ -666,6 +717,7 @@ void Machine::storeMemory(Addr vaddr, std::size_t size, Word value)
         for (std::size_t i = 0; i < size; ++i)
         {
             if (!this->translate(vaddr + i, AccessType::Write, paddrs[i])) return;
+            if ((paddrs[i] & ~3u) == this->reservationAddr) this->reservationValid = false;
         }
 
         for (std::size_t i = 0; i < size; ++i)
@@ -681,7 +733,18 @@ void Machine::storeMemory(Addr vaddr, std::size_t size, Word value)
 
     Addr paddr = 0;
     if (!this->translate(vaddr, AccessType::Write, paddr)) return;
+    if ((paddr & ~3u) == this->reservationAddr) this->reservationValid = false;
     if (!this->bus.store(paddr, size, value)) this->raiseTrap(CAUSE_STORE_ACCESS_FAULT, vaddr);
+}
+
+bool Machine::translateAtomic(Addr vaddr, AccessType access, Addr& paddr)
+{
+    if (vaddr & 3)
+    {
+        this->raiseTrap(access == AccessType::Write ? CAUSE_STORE_MISALIGNED : CAUSE_LOAD_MISALIGNED, vaddr);
+        return false;
+    }
+    return this->translate(vaddr, access, paddr);
 }
 
 bool Machine::csrRead(Word csr, Word& value)

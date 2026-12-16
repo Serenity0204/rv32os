@@ -31,6 +31,11 @@ Func7 Decoder::func7(Word instr)
     return static_cast<Func7>(Utils::extractBits(instr, 25, 31));
 }
 
+Func5 Decoder::func5(Word instr)
+{
+    return static_cast<Func5>(Utils::extractBits(instr, 27, 31));
+}
+
 uint32_t Decoder::immI(Word instr)
 {
     uint32_t imm = Utils::extractBits(instr, 20, 31);

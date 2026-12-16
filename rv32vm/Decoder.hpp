@@ -14,6 +14,7 @@ enum class Opcode : uint8_t
     JAL = 0x6F,
     SYSTEM = 0x73,
     MISC_MEM = 0x0F,
+    AMO = 0x2F,
 };
 
 enum class Func3 : uint8_t
@@ -66,6 +67,9 @@ enum class Func3 : uint8_t
     DIVU = 0x5,
     REM = 0x6,
     REMU = 0x7,
+
+    // A Extension
+    AMO_W = 0x2,
 };
 
 const Word INSTR_ECALL = 0x00000073;
@@ -75,6 +79,22 @@ const Word INSTR_WFI = 0x10500073;
 // sfence.vma: funct7 = 0001001, rs2, rs1, func3 = 0, rd = 0, only the register fields vary
 const Word SFENCE_VMA_MASK = 0xFE007FFF;
 const Word SFENCE_VMA_MATCH = 0x12000073;
+
+// A extension: funct5 is instr[31:27], aq/rl are ignored
+enum class Func5 : uint8_t
+{
+    AMOADD = 0x00,
+    AMOSWAP = 0x01,
+    LR = 0x02,
+    SC = 0x03,
+    AMOXOR = 0x04,
+    AMOOR = 0x08,
+    AMOAND = 0x0C,
+    AMOMIN = 0x10,
+    AMOMAX = 0x14,
+    AMOMINU = 0x18,
+    AMOMAXU = 0x1C,
+};
 
 enum class Func7 : uint8_t
 {
@@ -97,6 +117,7 @@ public:
     static uint32_t rs2(Word instr);
     static Func3 func3(Word instr);
     static Func7 func7(Word instr);
+    static Func5 func5(Word instr);
     static uint32_t immI(Word instr);
     static uint32_t immS(Word instr);
     static uint32_t immB(Word instr);

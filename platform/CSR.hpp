@@ -40,8 +40,8 @@ const Word MSTATUS_MPP = 3u << MSTATUS_MPP_SHIFT;
 const Word MIP_MTIP = 1u << 7;
 const Word MIP_MEIP = 1u << 11;
 
-// misa: MXL=1 (32 bit), extensions I and M
-const Word MISA_VALUE = (1u << 30) | (1u << ('I' - 'A')) | (1u << ('M' - 'A'));
+// misa: MXL=1 (32 bit), extensions A, I and M
+const Word MISA_VALUE = (1u << 30) | (1u << ('A' - 'A')) | (1u << ('I' - 'A')) | (1u << ('M' - 'A'));
 
 // satp: MODE (bit 31, 0 = Bare, 1 = Sv32), ASID (bits 30:22), PPN of the root page table (bits 21:0)
 const Word SATP_MODE_SV32 = 1u << 31;
@@ -72,7 +72,9 @@ const Word CAUSE_INSTR_MISALIGNED = 0;
 const Word CAUSE_INSTR_ACCESS_FAULT = 1;
 const Word CAUSE_ILLEGAL_INSTR = 2;
 const Word CAUSE_BREAKPOINT = 3;
+const Word CAUSE_LOAD_MISALIGNED = 4;
 const Word CAUSE_LOAD_ACCESS_FAULT = 5;
+const Word CAUSE_STORE_MISALIGNED = 6;
 const Word CAUSE_STORE_ACCESS_FAULT = 7;
 const Word CAUSE_ECALL_FROM_U = 8;
 const Word CAUSE_ECALL_FROM_M = 11;

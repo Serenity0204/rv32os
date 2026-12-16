@@ -697,3 +697,111 @@ void Executor::execREMU(Machine& cpu, Word instr)
 
     cpu.regs.write(rd, dividend % divisor);
 }
+
+// A Extension
+void Executor::execLR(Machine& cpu, Word instr)
+{
+    Word rd = Decoder::rd(instr);
+    Addr addr = cpu.regs[Decoder::rs1(instr)];
+
+    Addr paddr = 0;
+    if (!cpu.translateAtomic(addr, AccessType::Read, paddr)) return;
+
+    Word val = 0;
+    if (!cpu.bus.load(paddr, 4, val))
+    {
+        cpu.raiseTrap(CAUSE_LOAD_ACCESS_FAULT, addr);
+        return;
+    }
+    cpu.reservationValid = true;
+    cpu.reservationAddr = paddr;
+    cpu.regs.write(rd, val);
+}
+
+void Executor::execSC(Machine& cpu, Word instr)
+{
+    Word rd = Decoder::rd(instr);
+    Addr addr = cpu.regs[Decoder::rs1(instr)];
+    Word src = cpu.regs[Decoder::rs2(instr)];
+
+    Addr paddr = 0;
+    if (!cpu.translateAtomic(addr, AccessType::Write, paddr)) return;
+
+    bool success = cpu.reservationValid && cpu.reservationAddr == paddr;
+    cpu.reservationValid = false;
+    if (success && !cpu.bus.store(paddr, 4, src))
+    {
+        cpu.raiseTrap(CAUSE_STORE_ACCESS_FAULT, addr);
+        return;
+    }
+    cpu.regs.write(rd, success ? 0 : 1);
+}
+
+void Executor::execAMO(Machine& cpu, Word instr, Word (*combine)(Word old, Word operand))
+{
+    Word rd = Decoder::rd(instr);
+    Addr addr = cpu.regs[Decoder::rs1(instr)];
+    Word src = cpu.regs[Decoder::rs2(instr)];
+
+    Addr paddr = 0;
+    if (!cpu.translateAtomic(addr, AccessType::Write, paddr)) return;
+
+    Word old = 0;
+    if (!cpu.bus.load(paddr, 4, old))
+    {
+        cpu.raiseTrap(CAUSE_STORE_ACCESS_FAULT, addr);
+        return;
+    }
+    if (!cpu.bus.store(paddr, 4, combine(old, src)))
+    {
+        cpu.raiseTrap(CAUSE_STORE_ACCESS_FAULT, addr);
+        return;
+    }
+    if (cpu.reservationAddr == paddr) cpu.reservationValid = false;
+    cpu.regs.write(rd, old);
+}
+
+void Executor::execAMOSWAP(Machine& cpu, Word instr)
+{
+    execAMO(cpu, instr, [](Word, Word operand) { return operand; });
+}
+
+void Executor::execAMOADD(Machine& cpu, Word instr)
+{
+    execAMO(cpu, instr, [](Word old, Word operand) { return old + operand; });
+}
+
+void Executor::execAMOXOR(Machine& cpu, Word instr)
+{
+    execAMO(cpu, instr, [](Word old, Word operand) { return old ^ operand; });
+}
+
+void Executor::execAMOAND(Machine& cpu, Word instr)
+{
+    execAMO(cpu, instr, [](Word old, Word operand) { return old & operand; });
+}
+
+void Executor::execAMOOR(Machine& cpu, Word instr)
+{
+    execAMO(cpu, instr, [](Word old, Word operand) { return old | operand; });
+}
+
+void Executor::execAMOMIN(Machine& cpu, Word instr)
+{
+    execAMO(cpu, instr, [](Word old, Word operand) { return static_cast<int32_t>(old) < static_cast<int32_t>(operand) ? old : operand; });
+}
+
+void Executor::execAMOMAX(Machine& cpu, Word instr)
+{
+    execAMO(cpu, instr, [](Word old, Word operand) { return static_cast<int32_t>(old) > static_cast<int32_t>(operand) ? old : operand; });
+}
+
+void Executor::execAMOMINU(Machine& cpu, Word instr)
+{
+    execAMO(cpu, instr, [](Word old, Word operand) { return old < operand ? old : operand; });
+}
+
+void Executor::execAMOMAXU(Machine& cpu, Word instr)
+{
+    execAMO(cpu, instr, [](Word old, Word operand) { return old > operand ? old : operand; });
+}

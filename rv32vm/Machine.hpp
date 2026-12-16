@@ -85,6 +85,8 @@ private:
     uint64_t instret;
     uint64_t machineInstret;
     uint64_t pageWalks;
+    bool reservationValid;
+    Addr reservationAddr;
 
     Word fetch();
     void execute(Word instr);
@@ -94,6 +96,8 @@ private:
     bool walk(Addr vaddr, AccessType access, Addr& paddr);
     Word loadMemory(Addr vaddr, std::size_t size);
     void storeMemory(Addr vaddr, std::size_t size, Word value);
+    // atomics trap on misalignment instead of splitting
+    bool translateAtomic(Addr vaddr, AccessType access, Addr& paddr);
 
     // traps
     void raiseTrap(Word cause, Word value);

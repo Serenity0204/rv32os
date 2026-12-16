@@ -91,6 +91,19 @@ public:
     static void execREM(Machine& cpu, Word instr);
     static void execREMU(Machine& cpu, Word instr);
 
+    // A Extension
+    static void execLR(Machine& cpu, Word instr);
+    static void execSC(Machine& cpu, Word instr);
+    static void execAMOSWAP(Machine& cpu, Word instr);
+    static void execAMOADD(Machine& cpu, Word instr);
+    static void execAMOXOR(Machine& cpu, Word instr);
+    static void execAMOAND(Machine& cpu, Word instr);
+    static void execAMOOR(Machine& cpu, Word instr);
+    static void execAMOMIN(Machine& cpu, Word instr);
+    static void execAMOMAX(Machine& cpu, Word instr);
+    static void execAMOMINU(Machine& cpu, Word instr);
+    static void execAMOMAXU(Machine& cpu, Word instr);
+
 private:
     enum class CSROp
     {
@@ -100,4 +113,5 @@ private:
     };
 
     static void accessCSR(Machine& cpu, Word instr, Word operand, CSROp op);
+    static void execAMO(Machine& cpu, Word instr, Word (*combine)(Word old, Word operand));
 };

@@ -29,7 +29,7 @@ test_main:
     csrr t1, mhartid
     CHECK t1, 0, 8
     csrr t1, misa
-    CHECK t1, 0x40001100, 9
+    CHECK t1, 0x40001101, 9
 
     csrr t2, mtvec
     ori t0, t2, 3

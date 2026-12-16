@@ -10,8 +10,8 @@ BIN=./rv32os
 OUT_DIR=build/isa
 RISCV_PREFIX="${RISCV_PREFIX:-riscv64-unknown-elf-}"
 CC="${RISCV_PREFIX}gcc"
-# gcc 10 still has the CSR instructions in rv32im (no separate zicsr)
-CFLAGS="-march=rv32im -mabi=ilp32 -nostdlib -nostartfiles -mno-relax -Itests/isa -T tests/isa/link.ld"
+# gcc 10 still has the CSR instructions in rv32ima (no separate zicsr)
+CFLAGS="-march=rv32ima -mabi=ilp32 -nostdlib -nostartfiles -mno-relax -Itests/isa -T tests/isa/link.ld"
 
 if [ ! -x "$BIN" ]; then
     echo "Error: $BIN not found, run bash build.sh first"
