@@ -13,6 +13,9 @@ const size_t PHYSICAL_RAM_KB = 8192;
 const Addr MEMORY_SIZE = PHYSICAL_RAM_KB * 1024;
 const Addr MEMORY_BASE = 0x80000000;
 
+// harts a cluster can hold
+const size_t MAX_HARTS = 4;
+
 // SysCon on the bus: writing a word powers the machine off with that exit code
 const Addr SYSCON_BASE = 0x00100000;
 const Addr SYSCON_SIZE = 0x1000;
@@ -20,7 +23,8 @@ const Addr SYSCON_SIZE = 0x1000;
 // ============================================================================
 // MMIO DEVICES
 // ============================================================================
-// CLINT: mtime = retired instructions, MTIP is pending while mtime >= mtimecmp (64 bit, lo word first)
+// CLINT: mtime is the shared machine time (steps of the hart loop plus time skipped while every hart waits in wfi)
+// mtimecmp is per hart at CLINT_MTIMECMP + 8 * hart, MTIP of a hart is pending while mtime >= its mtimecmp (64 bit, lo word first)
 const Addr CLINT_BASE = 0x02000000;
 const Addr CLINT_SIZE = 0x10000;
 const Addr CLINT_MTIMECMP = 0x4000;

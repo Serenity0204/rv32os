@@ -1,6 +1,7 @@
 #include "BlockDevice.hpp"
 #include "BootInfo.hpp"
 #include "CLINT.hpp"
+#include "Cluster.hpp"
 #include "DebugPort.hpp"
 #include "DiskImage.hpp"
 #include "Machine.hpp"
@@ -34,9 +35,10 @@ struct Board
 {
     Memory memory;
     SysCon sysCon;
-    Machine cpu;
-    CLINT clint{&cpu};
-    UART uart{&cpu};
+    Cluster cluster{1};
+    CLINT clint;
+    // no PLIC: external interrupts go to hart 0 only
+    UART uart{&cluster.hart(0)};
     DebugPort debugPort;
     RTC rtc;
     std::unique_ptr<BlockDevice> disk;
@@ -50,11 +52,12 @@ static bool persistDisk = false;
 static void buildBoard(std::vector<Byte> diskImage)
 {
     board = new Board();
-    board->disk.reset(new BlockDevice(&board->cpu.getBus(), std::move(diskImage)));
-    board->cpu.attachCLINT(&board->clint);
-    board->cpu.attachUART(&board->uart);
+    board->disk.reset(new BlockDevice(&board->cluster.getBus(), std::move(diskImage)));
+    board->clint.attachHart(0, &board->cluster.hart(0));
+    board->cluster.attachCLINT(&board->clint);
+    board->cluster.attachUART(&board->uart);
 
-    Bus& bus = board->cpu.getBus();
+    Bus& bus = board->cluster.getBus();
     bus.map(MEMORY_BASE, MEMORY_SIZE, &board->memory);
     bus.map(SYSCON_BASE, SYSCON_SIZE, &board->sysCon);
     bus.map(CLINT_BASE, CLINT_SIZE, &board->clint);
@@ -67,8 +70,8 @@ static void buildBoard(std::vector<Byte> diskImage)
 // counted by the hart, not by the kernel
 static void printMachineSummary()
 {
-    uint64_t total = board->cpu.getInstret();
-    uint64_t kernel = board->cpu.getMachineInstret();
+    uint64_t total = board->cluster.getInstret();
+    uint64_t kernel = board->cluster.getMachineInstret();
     char line[128];
     std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Total Instructions", static_cast<unsigned long long>(total));
     std::cout << line;
@@ -77,7 +80,7 @@ static void printMachineSummary()
     uint64_t share = (total == 0) ? 0 : (kernel * 10000 + total / 2) / total;
     std::snprintf(line, sizeof(line), " Kernel Share: %llu.%02llu%% (Kernel/Total)\n", static_cast<unsigned long long>(share / 100), static_cast<unsigned long long>(share % 100));
     std::cout << line;
-    std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Page Table Walks", static_cast<unsigned long long>(board->cpu.getPageWalks()));
+    std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Page Table Walks", static_cast<unsigned long long>(board->cluster.getPageWalks()));
     std::cout << line;
     std::cout << "============================================\n";
 }
@@ -189,11 +192,11 @@ static Addr loadRawELF(const std::string& filename, Bus& bus)
 
 static void runMachine(uint64_t maxSteps)
 {
-    Machine& cpu = board->cpu;
+    Cluster& cluster = board->cluster;
     SysCon& sysCon = board->sysCon;
     for (uint64_t steps = 1; steps <= maxSteps && !sysCon.isPoweredOff(); ++steps)
     {
-        cpu.step();
+        cluster.step();
         if ((steps & (UART_POLL_INTERVAL - 1)) == 0) board->uart.pollInput();
     }
 }
@@ -203,10 +206,10 @@ static int runRaw(const std::string& filename)
 {
     DiskImage image;
     buildBoard(image.getData());
-    Machine& cpu = board->cpu;
+    Machine& cpu = board->cluster.hart(0);
     SysCon& sysCon = board->sysCon;
 
-    Addr entry = loadRawELF(filename, cpu.getBus());
+    Addr entry = loadRawELF(filename, board->cluster.getBus());
     if (entry == 0)
     {
         std::cout << "Loading raw ELF: " << filename << " failed." << std::endl;
@@ -251,10 +254,10 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
 // boots the kernel like firmware: M-mode at its entry, a0 = hart id, a1 = &BootInfo
 static int runKernel()
 {
-    Machine& cpu = board->cpu;
+    Machine& cpu = board->cluster.hart(0);
     SysCon& sysCon = board->sysCon;
 
-    Addr entry = loadRawELF(KERNEL_IMAGE_PATH, cpu.getBus());
+    Addr entry = loadRawELF(KERNEL_IMAGE_PATH, board->cluster.getBus());
     if (entry == 0)
     {
         std::cerr << "Loading the kernel " << KERNEL_IMAGE_PATH << " failed." << std::endl;

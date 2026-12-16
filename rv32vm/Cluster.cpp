@@ -1,0 +1,98 @@
+#include "Cluster.hpp"
+#include "CLINT.hpp"
+#include "UART.hpp"
+#include <algorithm>
+
+Cluster::Cluster(std::size_t numHarts)
+{
+    numHarts = std::min(std::max<std::size_t>(numHarts, 1), MAX_HARTS);
+    for (std::size_t i = 0; i < numHarts; ++i) this->harts.push_back(std::make_unique<Machine>(i, *this));
+}
+
+void Cluster::step()
+{
+    bool allWaiting = true;
+    for (std::unique_ptr<Machine>& hart : this->harts)
+    {
+        if (hart->isWaiting())
+        {
+            if (hart->pendingInterrupts() == 0) continue;
+            hart->wake();
+        }
+        hart->step();
+        if (!hart->isWaiting()) allWaiting = false;
+    }
+
+    if (this->clint != nullptr) this->clint->advance(1);
+    if (allWaiting) this->idle();
+}
+
+void Cluster::idle()
+{
+    bool pending = false;
+    bool timerWake = false;
+    bool inputWake = false;
+    uint64_t deadline = UINT64_MAX;
+    for (std::size_t i = 0; i < this->harts.size(); ++i)
+    {
+        Machine& hart = *this->harts[i];
+        if (hart.pendingInterrupts() != 0) pending = true;
+        if (this->clint != nullptr && (hart.getInterruptEnable() & MIP_MTIP) && this->clint->isArmed(i))
+        {
+            timerWake = true;
+            deadline = std::min(deadline, this->clint->getDeadline(i));
+        }
+        if (this->uart != nullptr && (hart.getInterruptEnable() & MIP_MEIP) && this->uart->canInterrupt()) inputWake = true;
+    }
+    if (pending) return;
+
+    if (inputWake)
+    {
+        this->uart->readHostInput(0);
+        for (std::unique_ptr<Machine>& hart : this->harts)
+        {
+            if (hart->pendingInterrupts() != 0) return;
+        }
+    }
+    // the timer is nearer: the idle harts jump ahead to the earliest mtimecmp
+    if (timerWake) this->clint->advanceTo(deadline);
+    // only the UART can wake a hart: block on host stdin (MEIP pending on return)
+    else if (inputWake) this->uart->readHostInput(-1);
+    // nothing enabled can ever fire: wfi is a nop
+    else
+    {
+        for (std::unique_ptr<Machine>& hart : this->harts) hart->wake();
+    }
+}
+
+void Cluster::invalidateReservation(Addr paddr)
+{
+    Addr word = paddr & ~3u;
+    for (std::unique_ptr<Machine>& hart : this->harts) hart->clearReservation(word);
+}
+
+void Cluster::flushTLBs(bool hasAddr, Addr vaddr, bool hasASID, Word asid)
+{
+    for (std::unique_ptr<Machine>& hart : this->harts) hart->flushTLB(hasAddr, vaddr, hasASID, asid);
+}
+
+uint64_t Cluster::getInstret() const
+{
+    uint64_t total = 0;
+    for (const std::unique_ptr<Machine>& hart : this->harts) total += hart->getInstret();
+    return total;
+}
+
+uint64_t Cluster::getMachineInstret() const
+{
+    uint64_t total = 0;
+    for (const std::unique_ptr<Machine>& hart : this->harts) total += hart->getMachineInstret();
+    return total;
+}
+
+uint64_t Cluster::getPageWalks() const
+{
+    uint64_t total = 0;
+    for (const std::unique_ptr<Machine>& hart : this->harts) total += hart->getPageWalks();
+    return total;
+}

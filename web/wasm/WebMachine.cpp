@@ -1,6 +1,7 @@
 #include "BlockDevice.hpp"
 #include "BootInfo.hpp"
 #include "CLINT.hpp"
+#include "Cluster.hpp"
 #include "DebugPort.hpp"
 #include "DiskImage.hpp"
 #include "HostIO.hpp"
@@ -33,9 +34,10 @@ struct Board
 {
     Memory memory;
     SysCon sysCon;
-    Machine cpu;
-    CLINT clint{&cpu};
-    UART uart{&cpu};
+    Cluster cluster{1};
+    CLINT clint;
+    // no PLIC: external interrupts go to hart 0 only
+    UART uart{&cluster.hart(0)};
     DebugPort debugPort;
     RTC rtc;
     std::unique_ptr<BlockDevice> disk;
@@ -55,11 +57,12 @@ static std::string report;
 static void buildBoard(std::vector<Byte> diskImage)
 {
     board = new Board();
-    board->disk.reset(new BlockDevice(&board->cpu.getBus(), std::move(diskImage)));
-    board->cpu.attachCLINT(&board->clint);
-    board->cpu.attachUART(&board->uart);
+    board->disk.reset(new BlockDevice(&board->cluster.getBus(), std::move(diskImage)));
+    board->clint.attachHart(0, &board->cluster.hart(0));
+    board->cluster.attachCLINT(&board->clint);
+    board->cluster.attachUART(&board->uart);
 
-    Bus& bus = board->cpu.getBus();
+    Bus& bus = board->cluster.getBus();
     bus.map(MEMORY_BASE, MEMORY_SIZE, &board->memory);
     bus.map(SYSCON_BASE, SYSCON_SIZE, &board->sysCon);
     bus.map(CLINT_BASE, CLINT_SIZE, &board->clint);
@@ -134,8 +137,8 @@ static std::string machineSummary()
 {
     std::string text;
     if (board == nullptr) return text;
-    uint64_t total = board->cpu.getInstret();
-    uint64_t kernel = board->cpu.getMachineInstret();
+    uint64_t total = board->cluster.getInstret();
+    uint64_t kernel = board->cluster.getMachineInstret();
     char line[128];
     std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Total Instructions", static_cast<unsigned long long>(total));
     text += line;
@@ -144,7 +147,7 @@ static std::string machineSummary()
     uint64_t share = (total == 0) ? 0 : (kernel * 10000 + total / 2) / total;
     std::snprintf(line, sizeof(line), " Kernel Share: %llu.%02llu%% (Kernel/Total)\n", static_cast<unsigned long long>(share / 100), static_cast<unsigned long long>(share % 100));
     text += line;
-    std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Page Table Walks", static_cast<unsigned long long>(board->cpu.getPageWalks()));
+    std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Page Table Walks", static_cast<unsigned long long>(board->cluster.getPageWalks()));
     text += line;
     text += "============================================\n";
     return text;
@@ -198,16 +201,16 @@ EMSCRIPTEN_KEEPALIVE int web_boot(const uint8_t* kernel, uint32_t kernelLen, con
         return 1;
     }
 
-    Addr entry = loadRawELF(kernel, kernelLen, board->cpu.getBus());
+    Addr entry = loadRawELF(kernel, kernelLen, board->cluster.getBus());
     if (entry == 0)
     {
         lastError = "Loading the kernel failed.";
         dropBoard();
         return 2;
     }
-    board->cpu.setPC(entry);
-    board->cpu.writeReg(10, 0);
-    board->cpu.writeReg(11, BOOTINFO_ADDR);
+    board->cluster.hart(0).setPC(entry);
+    board->cluster.hart(0).writeReg(10, 0);
+    board->cluster.hart(0).writeReg(11, BOOTINFO_ADDR);
     kernelBooted = true;
     return 0;
 }
@@ -216,7 +219,7 @@ EMSCRIPTEN_KEEPALIVE int web_boot(const uint8_t* kernel, uint32_t kernelLen, con
 EMSCRIPTEN_KEEPALIVE int web_run(uint32_t budget)
 {
     if (board == nullptr || failed) return RUN_ERROR;
-    Machine& cpu = board->cpu;
+    Cluster& cluster = board->cluster;
     SysCon& sysCon = board->sysCon;
     int status = RUN_RUNNING;
     try
@@ -224,7 +227,7 @@ EMSCRIPTEN_KEEPALIVE int web_run(uint32_t budget)
         for (uint32_t done = 0; done < budget && !sysCon.isPoweredOff(); ++done)
         {
             ++steps;
-            cpu.step();
+            cluster.step();
             if ((steps & (UART_POLL_INTERVAL - 1)) == 0) board->uart.pollInput();
         }
         if (sysCon.isPoweredOff()) status = RUN_POWERED_OFF;
@@ -314,12 +317,12 @@ EMSCRIPTEN_KEEPALIVE uint32_t web_exit_report_len()
 
 EMSCRIPTEN_KEEPALIVE double web_instret()
 {
-    return board ? static_cast<double>(board->cpu.getInstret()) : 0;
+    return board ? static_cast<double>(board->cluster.getInstret()) : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE double web_kernel_instret()
 {
-    return board ? static_cast<double>(board->cpu.getMachineInstret()) : 0;
+    return board ? static_cast<double>(board->cluster.getMachineInstret()) : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE int web_exit_code()

@@ -1,42 +1,39 @@
 #include "CLINT.hpp"
 #include "Machine.hpp"
 
-CLINT::CLINT(Machine* cpu) : cpu(cpu)
+CLINT::CLINT()
 {
+    for (uint64_t& cmp : this->mtimecmp) cmp = UINT64_MAX;
 }
 
-uint64_t CLINT::getTime() const
+void CLINT::updateTimers()
 {
-    return this->cpu->getInstret() + this->idleTime;
-}
-
-void CLINT::updateTimer()
-{
-    this->timerPending = this->getTime() >= this->mtimecmp;
-    this->cpu->setInterruptPending(MIP_MTIP, this->timerPending);
-}
-
-void CLINT::idleUntilDeadline(uint64_t instret)
-{
-    // a timer that never fires would sleep forever, treat wfi as a nop then
-    if (this->mtimecmp == UINT64_MAX) return;
-    uint64_t now = instret + this->idleTime;
-    if (now < this->mtimecmp) this->idleTime += this->mtimecmp - now;
-    this->updateTimer();
+    this->nextDeadline = UINT64_MAX;
+    for (std::size_t i = 0; i < MAX_HARTS; ++i)
+    {
+        bool pending = this->mtime >= this->mtimecmp[i];
+        if (pending != this->timerPending[i])
+        {
+            this->timerPending[i] = pending;
+            if (this->harts[i] != nullptr) this->harts[i]->setInterruptPending(MIP_MTIP, pending);
+        }
+        if (!pending && this->mtimecmp[i] < this->nextDeadline) this->nextDeadline = this->mtimecmp[i];
+    }
 }
 
 Word CLINT::load(Addr offset, std::size_t)
 {
+    if (offset >= CLINT_MTIMECMP && offset < CLINT_MTIMECMP + 8 * MAX_HARTS)
+    {
+        uint64_t cmp = this->mtimecmp[(offset - CLINT_MTIMECMP) / 8];
+        return ((offset & 4) != 0) ? static_cast<Word>(cmp >> 32) : static_cast<Word>(cmp);
+    }
     switch (offset)
     {
-    case CLINT_MTIMECMP:
-        return static_cast<Word>(this->mtimecmp);
-    case CLINT_MTIMECMPH:
-        return static_cast<Word>(this->mtimecmp >> 32);
     case CLINT_MTIME:
-        return static_cast<Word>(this->getTime());
+        return static_cast<Word>(this->mtime);
     case CLINT_MTIMEH:
-        return static_cast<Word>(this->getTime() >> 32);
+        return static_cast<Word>(this->mtime >> 32);
     default:
         return 0;
     }
@@ -44,16 +41,11 @@ Word CLINT::load(Addr offset, std::size_t)
 
 void CLINT::store(Addr offset, std::size_t, Word value)
 {
-    switch (offset)
-    {
-    case CLINT_MTIMECMP:
-        this->mtimecmp = (this->mtimecmp & 0xFFFFFFFF00000000ULL) | value;
-        break;
-    case CLINT_MTIMECMPH:
-        this->mtimecmp = (this->mtimecmp & 0xFFFFFFFFULL) | (static_cast<uint64_t>(value) << 32);
-        break;
-    default:
-        return;
-    }
-    this->updateTimer();
+    if (offset < CLINT_MTIMECMP || offset >= CLINT_MTIMECMP + 8 * MAX_HARTS) return;
+    uint64_t& cmp = this->mtimecmp[(offset - CLINT_MTIMECMP) / 8];
+    if ((offset & 4) != 0)
+        cmp = (cmp & 0xFFFFFFFFULL) | (static_cast<uint64_t>(value) << 32);
+    else
+        cmp = (cmp & 0xFFFFFFFF00000000ULL) | value;
+    this->updateTimers();
 }

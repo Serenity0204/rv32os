@@ -6,8 +6,7 @@
 #include "RegFile.hpp"
 #include "TLB.hpp"
 
-class CLINT;
-class UART;
+class Cluster;
 class Executor;
 
 struct Trap
@@ -21,7 +20,7 @@ class Machine
 {
 public:
     friend class Executor;
-    Machine();
+    Machine(std::size_t hartId, Cluster& cluster);
     ~Machine() = default;
 
     void step();
@@ -45,10 +44,17 @@ public:
 
     void setInterruptPending(Word bit, bool pending);
 
-    // the CLINT derives mtime from instret and is told when an instruction retires
-    inline void attachCLINT(CLINT* timer) { this->clint = timer; }
-    // the UART is the only external interrupt source; wfi may wait on host stdin for it
-    inline void attachUART(UART* serial) { this->uart = serial; }
+    // wfi parks the hart until an enabled interrupt is pending, the cluster decides when to resume it
+    inline bool isWaiting() const { return this->waiting; }
+    inline void wake() { this->waiting = false; }
+    inline Word pendingInterrupts() const { return this->mip & this->mie; }
+    inline Word getInterruptEnable() const { return this->mie; }
+    inline void flushTLB(bool hasAddr, Addr vaddr, bool hasASID, Word asid) { this->tlb.flush(hasAddr, vaddr, hasASID, asid); }
+    inline void clearReservation(Addr paddr)
+    {
+        if (this->reservationAddr == paddr) this->reservationValid = false;
+    }
+
     inline uint64_t getInstret() const { return this->instret; }
     // instructions retired in M-mode (the kernel), the rest of instret ran in U-mode
     inline uint64_t getMachineInstret() const { return this->machineInstret; }
@@ -63,14 +69,15 @@ public:
 
 private:
     RegFile regs;
-    Bus bus;
+    std::size_t hartId;
+    Cluster& cluster;
+    Bus& bus;
     TLB tlb;
     Addr pc;
     Addr nextPC;
     PrivilegeMode mode;
     Trap trap;
-    CLINT* clint = nullptr;
-    UART* uart = nullptr;
+    bool waiting;
 
     Word mstatus;
     Word mtvec;

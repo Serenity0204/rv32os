@@ -1,11 +1,10 @@
 #include "Machine.hpp"
-#include "CLINT.hpp"
+#include "Cluster.hpp"
 #include "Decoder.hpp"
 #include "Executor.hpp"
-#include "UART.hpp"
 #include <iostream>
 
-Machine::Machine()
+Machine::Machine(std::size_t hartId, Cluster& cluster) : hartId(hartId), cluster(cluster), bus(cluster.getBus())
 {
     this->reset();
 }
@@ -34,6 +33,7 @@ void Machine::reset()
     this->pageWalks = 0;
     this->reservationValid = false;
     this->reservationAddr = 0;
+    this->waiting = false;
 }
 
 Word Machine::fetch()
@@ -471,8 +471,6 @@ void Machine::step()
     this->pc = this->nextPC;
     this->instret++;
     if (executingMode == PrivilegeMode::Machine) this->machineInstret++;
-
-    if (this->clint != nullptr) this->clint->tick(this->instret);
 }
 
 void Machine::raiseTrap(Word cause, Word value)
@@ -528,20 +526,7 @@ Addr Machine::doMret()
 
 void Machine::waitForInterrupt()
 {
-    if ((this->mip & this->mie) != 0) return;
-
-    bool timerWake = this->clint != nullptr && (this->mie & MIP_MTIP) && this->clint->isArmed();
-    bool inputWake = this->uart != nullptr && (this->mie & MIP_MEIP) && this->uart->canInterrupt();
-    if (inputWake)
-    {
-        this->uart->readHostInput(0);
-        if ((this->mip & this->mie) != 0) return;
-    }
-    // the timer is nearer: the idle hart jumps ahead to mtimecmp
-    if (timerWake) this->clint->idleUntilDeadline(this->instret);
-    // only the UART can wake the hart: block on host stdin (MEIP pending on return)
-    else if (inputWake) this->uart->readHostInput(-1);
-    // nothing enabled can ever fire: wfi is a nop
+    if ((this->mip & this->mie) == 0) this->waiting = true;
 }
 
 bool Machine::jumpTo(Addr target)
@@ -717,7 +702,7 @@ void Machine::storeMemory(Addr vaddr, std::size_t size, Word value)
         for (std::size_t i = 0; i < size; ++i)
         {
             if (!this->translate(vaddr + i, AccessType::Write, paddrs[i])) return;
-            if ((paddrs[i] & ~3u) == this->reservationAddr) this->reservationValid = false;
+            this->cluster.invalidateReservation(paddrs[i]);
         }
 
         for (std::size_t i = 0; i < size; ++i)
@@ -733,7 +718,7 @@ void Machine::storeMemory(Addr vaddr, std::size_t size, Word value)
 
     Addr paddr = 0;
     if (!this->translate(vaddr, AccessType::Write, paddr)) return;
-    if ((paddr & ~3u) == this->reservationAddr) this->reservationValid = false;
+    this->cluster.invalidateReservation(paddr);
     if (!this->bus.store(paddr, size, value)) this->raiseTrap(CAUSE_STORE_ACCESS_FAULT, vaddr);
 }
 
@@ -795,7 +780,7 @@ bool Machine::csrRead(Word csr, Word& value)
         value = static_cast<Word>(this->instret >> 32);
         return true;
     case CSR_MHARTID:
-        value = 0;
+        value = static_cast<Word>(this->hartId);
         return true;
     case CSR_SATP:
         value = this->satp;

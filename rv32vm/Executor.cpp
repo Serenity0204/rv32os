@@ -1,4 +1,5 @@
 #include "Executor.hpp"
+#include "Cluster.hpp"
 #include "Decoder.hpp"
 #include "Machine.hpp"
 #include "Utils.hpp"
@@ -362,7 +363,7 @@ void Executor::execSFENCEVMA(Machine& cpu, Word instr)
     // x0 as rs1 / rs2 means every address / every ASID: the register number decides, not the value in it
     Word rs1 = Decoder::rs1(instr);
     Word rs2 = Decoder::rs2(instr);
-    cpu.tlb.flush(rs1 != 0, cpu.regs[rs1], rs2 != 0, cpu.regs[rs2] & SATP_ASID_MASK);
+    cpu.cluster.flushTLBs(rs1 != 0, cpu.regs[rs1], rs2 != 0, cpu.regs[rs2] & SATP_ASID_MASK);
 }
 
 // Load
@@ -734,6 +735,7 @@ void Executor::execSC(Machine& cpu, Word instr)
         cpu.raiseTrap(CAUSE_STORE_ACCESS_FAULT, addr);
         return;
     }
+    if (success) cpu.cluster.invalidateReservation(paddr);
     cpu.regs.write(rd, success ? 0 : 1);
 }
 
@@ -757,7 +759,7 @@ void Executor::execAMO(Machine& cpu, Word instr, Word (*combine)(Word old, Word 
         cpu.raiseTrap(CAUSE_STORE_ACCESS_FAULT, addr);
         return;
     }
-    if (cpu.reservationAddr == paddr) cpu.reservationValid = false;
+    cpu.cluster.invalidateReservation(paddr);
     cpu.regs.write(rd, old);
 }
 

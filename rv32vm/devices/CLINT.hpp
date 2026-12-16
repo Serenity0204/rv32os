@@ -4,32 +4,40 @@
 
 class Machine;
 
-// mtime counts retired instructions (plus time skipped by wfi), mtimecmp resets to the maximum
+// mtime is the shared machine time, each hart has its own mtimecmp (resets to the maximum) and MTIP
 class CLINT : public BusDevice
 {
 public:
-    explicit CLINT(Machine* cpu);
+    CLINT();
     ~CLINT() = default;
 
     Word load(Addr offset, std::size_t size) override;
     void store(Addr offset, std::size_t size, Word value) override;
 
-    inline void tick(uint64_t instret)
+    inline void attachHart(std::size_t hart, Machine* cpu) { this->harts[hart] = cpu; }
+
+    inline void advance(uint64_t delta)
     {
-        if (!this->timerPending && instret + this->idleTime >= this->mtimecmp) this->updateTimer();
+        this->mtime += delta;
+        if (this->mtime >= this->nextDeadline) this->updateTimers();
     }
 
-    inline bool isArmed() const { return this->mtimecmp != UINT64_MAX; }
+    // every hart waits: jump ahead to the deadline
+    inline void advanceTo(uint64_t time)
+    {
+        if (time > this->mtime) this->advance(time - this->mtime);
+    }
 
-    // wfi with the timer enabled: the idle hart jumps ahead to mtimecmp
-    void idleUntilDeadline(uint64_t instret);
+    inline bool isArmed(std::size_t hart) const { return this->mtimecmp[hart] != UINT64_MAX; }
+    inline uint64_t getDeadline(std::size_t hart) const { return this->mtimecmp[hart]; }
 
 private:
-    Machine* cpu;
-    uint64_t mtimecmp = UINT64_MAX;
-    uint64_t idleTime = 0;
-    bool timerPending = false;
+    Machine* harts[MAX_HARTS] = {};
+    uint64_t mtime = 0;
+    uint64_t mtimecmp[MAX_HARTS];
+    bool timerPending[MAX_HARTS] = {};
+    // earliest mtimecmp of a hart whose MTIP is not pending yet
+    uint64_t nextDeadline = UINT64_MAX;
 
-    uint64_t getTime() const;
-    void updateTimer();
+    void updateTimers();
 };
