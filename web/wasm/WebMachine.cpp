@@ -110,6 +110,7 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
     info.ramBase = MEMORY_BASE;
     info.ramSize = MEMORY_SIZE;
     info.flags = printLogs ? BOOTINFO_FLAG_LOGS : 0;
+    info.numHarts = 1;
 
     for (const std::string& filename : filenames)
     {

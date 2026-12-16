@@ -13,6 +13,7 @@ struct BootInfo
     uint32_t ramSize;
     uint32_t flags;
     uint32_t numPrograms;
+    uint32_t numHarts;
     // NUL terminated program paths on the disk, launched in order
     char names[BOOTINFO_MAX_PROGRAMS][MAX_FILE_NAME_LENGTH];
 };

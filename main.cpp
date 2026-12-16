@@ -35,25 +35,28 @@ struct Board
 {
     Memory memory;
     SysCon sysCon;
-    Cluster cluster{1};
+    Cluster cluster;
     CLINT clint;
     // no PLIC: external interrupts go to hart 0 only
-    UART uart{&cluster.hart(0)};
+    UART uart;
     DebugPort debugPort;
     RTC rtc;
     std::unique_ptr<BlockDevice> disk;
+
+    explicit Board(std::size_t numHarts) : cluster(numHarts), uart(&cluster.hart(0)) {}
 };
 
 static Board* board = nullptr;
 static bool printLogs = false;
 static bool kernelBooted = false;
 static bool persistDisk = false;
+static std::size_t numCores = 1;
 
 static void buildBoard(std::vector<Byte> diskImage)
 {
-    board = new Board();
+    board = new Board(numCores);
     board->disk.reset(new BlockDevice(&board->cluster.getBus(), std::move(diskImage)));
-    board->clint.attachHart(0, &board->cluster.hart(0));
+    for (std::size_t i = 0; i < numCores; ++i) board->clint.attachHart(i, &board->cluster.hart(i));
     board->cluster.attachCLINT(&board->clint);
     board->cluster.attachUART(&board->uart);
 
@@ -82,6 +85,15 @@ static void printMachineSummary()
     std::cout << line;
     std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Page Table Walks", static_cast<unsigned long long>(board->cluster.getPageWalks()));
     std::cout << line;
+    if (board->cluster.getNumHarts() > 1)
+    {
+        for (std::size_t i = 0; i < board->cluster.getNumHarts(); ++i)
+        {
+            std::string label = "Hart " + std::to_string(i) + " Instructions";
+            std::snprintf(line, sizeof(line), "%-25s: %10llu\n", label.c_str(), static_cast<unsigned long long>(board->cluster.hart(i).getInstret()));
+            std::cout << line;
+        }
+    }
     std::cout << "============================================\n";
 }
 
@@ -145,6 +157,23 @@ static bool parseEnablePersist(const std::vector<std::string>& args)
             return true;
     }
     return false;
+}
+
+static bool parseCores(const std::vector<std::string>& args)
+{
+    for (std::size_t i = 1; i < args.size(); ++i)
+    {
+        if (args[i] != "-cores") continue;
+        char* end = nullptr;
+        long value = (i + 1 < args.size()) ? std::strtol(args[i + 1].c_str(), &end, 10) : 0;
+        if (i + 1 >= args.size() || *end != '\0' || args[i + 1].empty() || value < 1 || value > static_cast<long>(MAX_HARTS))
+        {
+            std::cerr << "Invalid -cores value, expected 1.." << MAX_HARTS << std::endl;
+            return false;
+        }
+        numCores = static_cast<std::size_t>(value);
+    }
+    return true;
 }
 
 static std::vector<std::string> parseELFFiles(const std::vector<std::string>& args)
@@ -215,7 +244,7 @@ static int runRaw(const std::string& filename)
         std::cout << "Loading raw ELF: " << filename << " failed." << std::endl;
         return 1;
     }
-    cpu.setPC(entry);
+    for (std::size_t i = 0; i < numCores; ++i) board->cluster.hart(i).setPC(entry);
 
     runMachine(RAW_MAX_INSTRUCTIONS);
 
@@ -235,6 +264,7 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
     info.ramBase = MEMORY_BASE;
     info.ramSize = MEMORY_SIZE;
     info.flags = printLogs ? BOOTINFO_FLAG_LOGS : 0;
+    info.numHarts = static_cast<uint32_t>(numCores);
 
     for (const std::string& filename : filenames)
     {
@@ -251,10 +281,9 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
     return true;
 }
 
-// boots the kernel like firmware: M-mode at its entry, a0 = hart id, a1 = &BootInfo
+// boots the kernel like firmware: M-mode at its entry, a0 = hart id, a1 = &BootInfo on every hart
 static int runKernel()
 {
-    Machine& cpu = board->cluster.hart(0);
     SysCon& sysCon = board->sysCon;
 
     Addr entry = loadRawELF(KERNEL_IMAGE_PATH, board->cluster.getBus());
@@ -263,9 +292,13 @@ static int runKernel()
         std::cerr << "Loading the kernel " << KERNEL_IMAGE_PATH << " failed." << std::endl;
         return 1;
     }
-    cpu.setPC(entry);
-    cpu.writeReg(10, 0);
-    cpu.writeReg(11, BOOTINFO_ADDR);
+    for (std::size_t i = 0; i < numCores; ++i)
+    {
+        Machine& hart = board->cluster.hart(i);
+        hart.setPC(entry);
+        hart.writeReg(10, static_cast<Word>(i));
+        hart.writeReg(11, BOOTINFO_ADDR);
+    }
     kernelBooted = true;
 
     runMachine(UINT64_MAX);
@@ -276,21 +309,23 @@ int main(int argc, char* argv[])
 {
     if (argc < 2)
     {
-        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist>\n";
-        std::cout << "       ./rv32os -raw <bare-metal elf>\n";
+        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N>\n";
+        std::cout << "       ./rv32os -raw <bare-metal elf> <-cores N>\n";
         return 1;
     }
 
     // the devices print what they collected however the machine stops
     std::atexit(flushBoard);
 
-    if (std::string(argv[1]) == "-raw")
+    std::vector<std::string> args = parseArgs(argc, argv);
+    if (!parseCores(args)) return 1;
+
+    if (args[1] == "-raw")
     {
         if (argc < 3) return 1;
-        return runRaw(argv[2]);
+        return runRaw(args[2]);
     }
 
-    std::vector<std::string> args = parseArgs(argc, argv);
     printLogs = parseEnableLogs(args);
     persistDisk = parseEnablePersist(args);
     std::vector<std::string> filenames = parseELFFiles(args);

@@ -2,6 +2,7 @@
 
 # Bare-metal ISA tests: assembles tests/isa/*.S, runs each with ./rv32os -raw, exit code 0 = pass
 # tests/isa/<name>.in, when present, is the test's stdin (UART input), otherwise /dev/null
+# tests/isa/<name>.cores, when present, is the number of harts (-cores), otherwise 1
 # Usage: bash scripts/run_isa_tests.sh [name ...]   (default: all tests)
 
 cd "$(dirname "$0")/.." || exit 1
@@ -38,7 +39,9 @@ for src in tests/isa/*.S; do
 
     input="tests/isa/$name.in"
     [ -f "$input" ] || input=/dev/null
-    timeout 10 $BIN -raw "$elf" < "$input"
+    cores=""
+    [ -f "tests/isa/$name.cores" ] && cores="-cores $(cat "tests/isa/$name.cores")"
+    timeout 10 $BIN -raw "$elf" $cores < "$input"
     status=$?
     if [ $status -eq 0 ]; then
         echo "PASS $name"
