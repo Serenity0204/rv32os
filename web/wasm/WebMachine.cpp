@@ -34,17 +34,20 @@ struct Board
 {
     Memory memory;
     SysCon sysCon;
-    Cluster cluster{1};
+    Cluster cluster;
     CLINT clint;
     // no PLIC: external interrupts go to hart 0 only
-    UART uart{&cluster.hart(0)};
+    UART uart;
     DebugPort debugPort;
     RTC rtc;
     std::unique_ptr<BlockDevice> disk;
+
+    explicit Board(std::size_t numHarts) : cluster(numHarts), uart(&cluster.hart(0)) {}
 };
 
 static Board* board = nullptr;
 static std::vector<Byte> diskBytes;
+static std::size_t numCores = 1;
 static bool printLogs = false;
 static bool kernelBooted = false;
 static bool failed = false;
@@ -56,9 +59,9 @@ static std::string report;
 // mirrors main.cpp buildBoard
 static void buildBoard(std::vector<Byte> diskImage)
 {
-    board = new Board();
+    board = new Board(numCores);
     board->disk.reset(new BlockDevice(&board->cluster.getBus(), std::move(diskImage)));
-    board->clint.attachHart(0, &board->cluster.hart(0));
+    for (std::size_t i = 0; i < numCores; ++i) board->clint.attachHart(i, &board->cluster.hart(i));
     board->cluster.attachCLINT(&board->clint);
     board->cluster.attachUART(&board->uart);
 
@@ -110,7 +113,7 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
     info.ramBase = MEMORY_BASE;
     info.ramSize = MEMORY_SIZE;
     info.flags = printLogs ? BOOTINFO_FLAG_LOGS : 0;
-    info.numHarts = 1;
+    info.numHarts = static_cast<uint32_t>(numCores);
 
     for (const std::string& filename : filenames)
     {
@@ -150,6 +153,15 @@ static std::string machineSummary()
     text += line;
     std::snprintf(line, sizeof(line), "%-25s: %10llu\n", "Page Table Walks", static_cast<unsigned long long>(board->cluster.getPageWalks()));
     text += line;
+    if (board->cluster.getNumHarts() > 1)
+    {
+        for (std::size_t i = 0; i < board->cluster.getNumHarts(); ++i)
+        {
+            std::string label = "Hart " + std::to_string(i) + " Instructions";
+            std::snprintf(line, sizeof(line), "%-25s: %10llu\n", label.c_str(), static_cast<unsigned long long>(board->cluster.hart(i).getInstret()));
+            text += line;
+        }
+    }
     text += "============================================\n";
     return text;
 }
@@ -174,10 +186,11 @@ EMSCRIPTEN_KEEPALIVE void web_load_disk(const uint8_t* data, uint32_t len)
 }
 
 // mirrors main.cpp main + runKernel setup; 0 = booted
-EMSCRIPTEN_KEEPALIVE int web_boot(const uint8_t* kernel, uint32_t kernelLen, const char* names, int logs)
+EMSCRIPTEN_KEEPALIVE int web_boot(const uint8_t* kernel, uint32_t kernelLen, const char* names, int logs, int cores)
 {
     web_reset();
     printLogs = logs != 0;
+    numCores = static_cast<std::size_t>(cores < 1 ? 1 : (cores > static_cast<int>(MAX_HARTS) ? static_cast<int>(MAX_HARTS) : cores));
 
     std::vector<std::string> filenames;
     std::string list = names ? names : "";
@@ -209,9 +222,13 @@ EMSCRIPTEN_KEEPALIVE int web_boot(const uint8_t* kernel, uint32_t kernelLen, con
         dropBoard();
         return 2;
     }
-    board->cluster.hart(0).setPC(entry);
-    board->cluster.hart(0).writeReg(10, 0);
-    board->cluster.hart(0).writeReg(11, BOOTINFO_ADDR);
+    for (std::size_t i = 0; i < numCores; ++i)
+    {
+        Machine& hart = board->cluster.hart(i);
+        hart.setPC(entry);
+        hart.writeReg(10, static_cast<Word>(i));
+        hart.writeReg(11, BOOTINFO_ADDR);
+    }
     kernelBooted = true;
     return 0;
 }
@@ -324,6 +341,49 @@ EMSCRIPTEN_KEEPALIVE double web_instret()
 EMSCRIPTEN_KEEPALIVE double web_kernel_instret()
 {
     return board ? static_cast<double>(board->cluster.getMachineInstret()) : 0;
+}
+
+static const Machine* hartAt(int h)
+{
+    if (board == nullptr || h < 0 || h >= static_cast<int>(board->cluster.getNumHarts())) return nullptr;
+    return &board->cluster.hart(static_cast<std::size_t>(h));
+}
+
+EMSCRIPTEN_KEEPALIVE int web_num_harts()
+{
+    return board ? static_cast<int>(board->cluster.getNumHarts()) : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE double web_hart_instret(int h)
+{
+    const Machine* hart = hartAt(h);
+    return hart ? static_cast<double>(hart->getInstret()) : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE double web_hart_kernel_instret(int h)
+{
+    const Machine* hart = hartAt(h);
+    return hart ? static_cast<double>(hart->getMachineInstret()) : 0;
+}
+
+// 0 = running in U-mode, 1 = running in M-mode, 2 = parked in wfi
+EMSCRIPTEN_KEEPALIVE int web_hart_state(int h)
+{
+    const Machine* hart = hartAt(h);
+    if (hart == nullptr) return 0;
+    if (hart->isWaiting()) return 2;
+    return hart->getMode() == PrivilegeMode::User ? 0 : 1;
+}
+
+EMSCRIPTEN_KEEPALIVE int web_hart_asid(int h)
+{
+    const Machine* hart = hartAt(h);
+    return hart ? static_cast<int>((hart->getSatp() >> SATP_ASID_SHIFT) & SATP_ASID_MASK) : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE double web_mtime()
+{
+    return board ? static_cast<double>(board->clint.getTime()) : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE int web_exit_code()

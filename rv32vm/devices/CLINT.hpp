@@ -28,6 +28,7 @@ public:
         if (time > this->mtime) this->advance(time - this->mtime);
     }
 
+    inline uint64_t getTime() const { return this->mtime; }
     inline bool isArmed(std::size_t hart) const { return this->mtimecmp[hart] != UINT64_MAX; }
     inline uint64_t getDeadline(std::size_t hart) const { return this->mtimecmp[hart]; }
 

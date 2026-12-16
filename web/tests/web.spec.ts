@@ -64,4 +64,38 @@ describe("run_tests.sh cases", () =>
         expect(uart).toContain("Bye!");
         expect(driver.result().exitReport).toContain("terminated with code 2026");
     });
+
+    describe("multi-hart", () =>
+    {
+        const test20 = (spec.tests as TestCase[]).find((t) => t.name === "test20")!;
+
+        it("test20 at 4 cores reports per-hart counters", async () =>
+        {
+            const driver = await newDriver();
+            bootDriver(driver, test20.programs, true, 4);
+            expect(runToEnd(driver, test20, [])).toBe(RunStatus.PoweredOff);
+            const result = driver.result();
+            expect(result.cores).toBe(4);
+            expect(result.harts.length).toBe(4);
+            for (const hart of result.harts) expect(hart.instret).toBeGreaterThan(100000);
+            expect(result.harts.reduce((sum, hart) => sum + hart.instret, 0)).toBe(result.instret);
+            expect(result.harts.reduce((sum, hart) => sum + hart.kernelInstret, 0)).toBe(result.kernelInstret);
+        }, test20.timeoutSeconds * 3000);
+
+        it("samples harts and mtime mid-run", async () =>
+        {
+            const driver = await newDriver();
+            bootDriver(driver, test20.programs, true, 4);
+            expect(driver.run({ maxInstructions: 2_000_000 })).toBe(RunStatus.Running);
+            const first = driver.harts();
+            const time = driver.mtime();
+            expect(first.length).toBe(4);
+            for (const hart of first) expect(["user", "kernel", "idle"]).toContain(hart.state);
+            expect(driver.run({ maxInstructions: 2_000_000 })).toBe(RunStatus.Running);
+            const second = driver.harts();
+            expect(driver.mtime()).toBeGreaterThan(time);
+            const active = second.some((hart, i) => hart.state === "user" || hart.instret > first[i].instret);
+            expect(active).toBe(true);
+        });
+    });
 });

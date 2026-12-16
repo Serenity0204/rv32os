@@ -25,11 +25,23 @@ export interface RunLimits
     slice?: number;
 }
 
+export type HartState = "user" | "kernel" | "idle";
+
+export interface HartSample
+{
+    state: HartState;
+    asid: number;
+    instret: number;
+    kernelInstret: number;
+}
+
 export interface SimResult
 {
     exitCode: number;
     instret: number;
     kernelInstret: number;
+    cores: number;
+    harts: { instret: number; kernelInstret: number }[];
     summary: string;
     processStats: string;
     log: string;
@@ -46,7 +58,7 @@ export interface Rv32osModule
     _free(ptr: number): void;
     _web_reset(): void;
     _web_load_disk(ptr: number, len: number): void;
-    _web_boot(kernel: number, len: number, names: number, logs: number): number;
+    _web_boot(kernel: number, len: number, names: number, logs: number, cores: number): number;
     _web_run(budget: number): number;
     _web_push_input(ptr: number, len: number): void;
     _web_input_eof(): void;
@@ -60,6 +72,12 @@ export interface Rv32osModule
     _web_exit_report_len(): number;
     _web_instret(): number;
     _web_kernel_instret(): number;
+    _web_num_harts(): number;
+    _web_hart_instret(h: number): number;
+    _web_hart_kernel_instret(h: number): number;
+    _web_hart_state(h: number): number;
+    _web_hart_asid(h: number): number;
+    _web_mtime(): number;
     _web_exit_code(): number;
     _web_last_error(): number;
 }
@@ -85,11 +103,11 @@ export class SimDriver
     }
 
     // names are the disk paths of the programs, e.g. programs/test4.elf
-    boot(kernel: Uint8Array, names: string[], logs: boolean): void
+    boot(kernel: Uint8Array, names: string[], logs: boolean, cores = 1): void
     {
         const list = encoder.encode(names.join("\n") + "\0");
         const rc = this.withBytes(kernel, (kernelPtr) =>
-            this.withBytes(list, (namesPtr) => this.mod._web_boot(kernelPtr, kernel.length, namesPtr, logs ? 1 : 0)));
+            this.withBytes(list, (namesPtr) => this.mod._web_boot(kernelPtr, kernel.length, namesPtr, logs ? 1 : 0, cores)));
         if (rc !== 0) throw new Error(this.cString(this.mod._web_last_error()) || `boot failed (${rc})`);
     }
 
@@ -154,6 +172,8 @@ export class SimDriver
             exitCode: this.mod._web_exit_code(),
             instret: this.mod._web_instret(),
             kernelInstret: this.mod._web_kernel_instret(),
+            cores: this.mod._web_num_harts(),
+            harts: this.harts().map(({ instret, kernelInstret }) => ({ instret, kernelInstret })),
             summary: this.channel(Channel.Summary),
             processStats: this.channel(Channel.ProcessStats),
             log: this.channel(Channel.Log),
@@ -166,6 +186,28 @@ export class SimDriver
     instret(): number
     {
         return this.mod._web_instret();
+    }
+
+    harts(): HartSample[]
+    {
+        const states: HartState[] = ["user", "kernel", "idle"];
+        const samples: HartSample[] = [];
+        for (let h = 0; h < this.mod._web_num_harts(); ++h)
+        {
+            samples.push({
+                state: states[this.mod._web_hart_state(h)] ?? "user",
+                asid: this.mod._web_hart_asid(h),
+                instret: this.mod._web_hart_instret(h),
+                kernelInstret: this.mod._web_hart_kernel_instret(h),
+            });
+        }
+        return samples;
+    }
+
+    // machine time (CLINT mtime)
+    mtime(): number
+    {
+        return this.mod._web_mtime();
     }
 
     lastError(): string

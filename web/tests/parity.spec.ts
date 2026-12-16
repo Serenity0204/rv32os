@@ -24,13 +24,14 @@ afterAll(() =>
     rmSync(cwd, { recursive: true, force: true });
 });
 
-describe("native parity", () =>
+function parityCases(cores: number, tests: TestCase[], suffix: string)
 {
-    for (const test of cases)
+    for (const test of tests)
     {
-        it(test.name, async () =>
+        it(test.name + suffix, async () =>
         {
-            const native = spawnSync(join(ROOT, "rv32os"), [...test.programs, "-logs"], {
+            const args = cores > 1 ? ["-cores", String(cores)] : [];
+            const native = spawnSync(join(ROOT, "rv32os"), [...test.programs, "-logs", ...args], {
                 cwd,
                 input: test.input ?? "",
                 encoding: "utf8",
@@ -41,7 +42,7 @@ describe("native parity", () =>
             const nativeStats = readFileSync(join(cwd, "process_stats.txt"), "utf8");
 
             const driver = await newDriver();
-            bootDriver(driver, test.programs);
+            bootDriver(driver, test.programs, true, cores);
             const uart: string[] = [];
             expect(runToEnd(driver, test, uart)).toBe(RunStatus.PoweredOff);
             const result = driver.result();
@@ -52,4 +53,14 @@ describe("native parity", () =>
             expect(uart.join("") + result.exitReport).toBe(native.stdout + native.stderr);
         }, test.timeoutSeconds * 3000);
     }
+}
+
+describe("native parity", () =>
+{
+    parityCases(1, cases, "");
+});
+
+describe("native parity, 4 cores", () =>
+{
+    parityCases(4, cases.filter((test) => test.name === "test20" || test.name === "test10"), " x4");
 });

@@ -34,9 +34,9 @@ export async function newDriver(): Promise<SimDriver>
     return driver;
 }
 
-export function bootDriver(driver: SimDriver, programs: string[], logs = true): void
+export function bootDriver(driver: SimDriver, programs: string[], logs = true, cores = 1): void
 {
-    driver.boot(kernel, programs, logs);
+    driver.boot(kernel, programs, logs, cores);
 }
 
 // run_tests.sh check_test: global specs first, then the test's own

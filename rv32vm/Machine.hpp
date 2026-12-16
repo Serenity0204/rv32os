@@ -41,6 +41,7 @@ public:
     }
 
     inline PrivilegeMode getMode() const { return this->mode; }
+    inline Word getSatp() const { return this->satp; }
 
     void setInterruptPending(Word bit, bool pending);
 
