@@ -3,7 +3,7 @@
 # Regression tests: runs every programs/testN.elf on ./rv32os and checks the output.
 # Builds nothing, run `bash build.sh` first.
 # Usage: bash scripts/run_tests.sh [testN ...]   (default: all tests)
-#        CORES=4 bash scripts/run_tests.sh        (runs every test with -cores 4)
+#        CORES=4 bash scripts/run_tests.sh        (runs every test with -cores 4; smp always uses 4)
 
 cd "$(dirname "$0")/.." || exit 1
 
@@ -80,6 +80,7 @@ run_test() {
     if [ "$SELECTED" != "  " ] && [[ "$SELECTED" != *" $name "* ]]; then return; fi
 
     local out="$OUT_DIR/$name.out"
+    local cores_arg="${RUN_CORES_ARG-$CORES_ARG}"
     local elf
     for elf in $elfs; do
         if [ ! -f "$elf" ]; then
@@ -93,9 +94,9 @@ run_test() {
     local start end status
     start=$(date +%s.%N)
     if [ -n "$input" ]; then
-        printf '%s\n' "$input" | timeout "$limit" $BIN $elfs -logs $CORES_ARG > "$out" 2>&1
+        printf '%s\n' "$input" | timeout "$limit" $BIN $elfs -logs $cores_arg > "$out" 2>&1
     else
-        timeout "$limit" $BIN $elfs -logs $CORES_ARG < /dev/null > "$out" 2>&1
+        timeout "$limit" $BIN $elfs -logs $cores_arg < /dev/null > "$out" 2>&1
     fi
     status=$?
     end=$(date +%s.%N)
@@ -213,6 +214,20 @@ run_test test19 10 "" "programs/test19.elf" \
     "+[Main] SUCCESS: mutex released by the dying thread." \
     "-FAILURE" \
     "+terminated with code 0"
+
+run_test test20 30 "" "programs/test20.elf" \
+    "+[SMP Test] SUCCESS." \
+    "-FAILURE" \
+    "+terminated with code 0"
+
+# always 4 harts: secondaries must retire real work (parked ones only ~13 instructions)
+RUN_CORES_ARG="-cores 4" run_test smp 60 "" "programs/test20.elf programs/test10.elf" \
+    "+[SMP Test] SUCCESS." \
+    "+[Main] SUCCESS." \
+    "-FAILURE" \
+    "~Hart 1 Instructions +: +[0-9]{6,}" \
+    "~Hart 2 Instructions +: +[0-9]{6,}" \
+    "~Hart 3 Instructions +: +[0-9]{6,}"
 
 # stdin must not stall the machine: test4 waits on an empty FIFO while test10 finishes, then "exit" ends both
 run_stdin_test() {

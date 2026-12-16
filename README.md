@@ -1,8 +1,9 @@
 # rv32os
-> A small RV32 operating system kernel and the RISC-V machine it boots on, both in this repository. The kernel is freestanding C++ cross-compiled for RV32IM; the machine is a host C++ emulator. Unmodified RV32 user ELFs run on top.
+> A small RV32 operating system kernel and the RISC-V machine it boots on, both in this repository. The kernel is freestanding C++ cross-compiled for RV32IMA; the machine is a host C++ emulator. Unmodified RV32 user ELFs run on top.
 
 Features:
-* RV32IM + Zicsr machine with M/U modes, traps and interrupts
+* RV32IMA + Zicsr machine with M/U modes, traps and interrupts
+* Symmetric multiprocessing: up to 4 harts (`-cores N`), big kernel lock
 * Sv32 virtual memory: hardware page walk, hardware A/D bits, 64-entry ASID TLB, `sfence.vma`
 * Demand paging, page replacement and swap
 * Preemptive round-robin scheduling on a timer interrupt
@@ -29,7 +30,7 @@ flowchart TB
     end
 
     subgraph MACHINE["Machine · host · ./rv32os"]
-        CPU["CPU<br/>RV32IM + Zicsr"] --> MMU["Sv32 MMU + TLB"]
+        CPU["Harts ×N<br/>RV32IMA + Zicsr"] --> MMU["Sv32 MMU + TLB"]
         MMU --> BUS["Bus"]
         CPU --> BUS
         BUS --> RAM["RAM 8 MB"]
@@ -48,20 +49,20 @@ The kernel and the machine meet only through hardware: the machine loads `kernel
 | Address | Device |
 |---|---|
 | `0x0010_0000` | SysCon: write = power off with that exit code |
-| `0x0200_0000` | CLINT: `mtimecmp` +0x4000, `mtime` +0xBFF8 (`mtime` = retired instructions) |
-| `0x1000_0000` | UART (16550 subset, drives `mip.MEIP` directly, no PLIC) |
+| `0x0200_0000` | CLINT: per-hart `mtimecmp` at +0x4000 + 8·hart, shared `mtime` +0xBFF8 (machine time, not retired instructions) |
+| `0x1000_0000` | UART (16550 subset, drives hart 0's `mip.MEIP` directly, no PLIC) |
 | `0x1000_1000` | Block device (4 KB block per command, DMA) |
 | `0x1000_2000` | Debug port (log / stats / panic channels) |
 | `0x1000_3000` | RTC (ms) |
-| `0x8000_0000` | RAM 8 MB: kernel image, page-table pool, heap, 64 KB stack · user frame pool from `0x8040_0000` · BootInfo at the top |
+| `0x8000_0000` | RAM 8 MB: kernel image, page-table pool, heap, per-hart 64 KB stacks (4 reserved) · user frame pool from `0x8040_0000` · BootInfo at the top |
 
-CSRs: the usual M-mode set plus `satp` (0x180). Non-standard on purpose: there is no S-mode, yet `satp`, the Sv32 walk and `sfence.vma` follow the privileged spec and translate U-mode accesses; M-mode is always physical.
+CSRs: the usual M-mode set plus `satp` (0x180). Non-standard on purpose: there is no S-mode, yet `satp`, the Sv32 walk and `sfence.vma` follow the privileged spec and translate U-mode accesses; M-mode is always physical. `sfence.vma` also flushes every hart's TLB.
 
 ## Source layout
 ```
 rv32os/
 ├── main.cpp            machine front end: CLI, disk image, BootInfo, run loop      (host)
-├── rv32vm/             CPU (Machine, Decoder, Executor), Bus, RAM, TLB             (host)
+├── rv32vm/             CPU (Machine, Cluster, Decoder, Executor), Bus, RAM, TLB    (host)
 │   └── devices/        CLINT, UART, BlockDevice, DebugPort, RTC, SysCon            (host)
 ├── tools/              mkdisk + DiskImage: pack programs/*.elf into disk.img       (host)
 ├── platform/           hardware contract: memory map, MMIO registers, CSR numbers, BootInfo, disk layout (both)
@@ -76,12 +77,12 @@ rv32os/
 │   ├── thread/         Thread, TrapFrame                                           (kernel)
 │   ├── scheduler/      round-robin Scheduler                                       (kernel)
 │   ├── memory/         VMM, PMM, Swap, FIFO replacement, Sv32PageTable             (kernel)
-│   ├── sync/           Mutex                                                       (kernel)
+│   ├── sync/           Mutex, Spinlock                                             (kernel)
 │   ├── syscall/        syscall IDs and handlers                                    (kernel)
 │   └── filesystem/     VFS, on-disk filesystem, console / disk file handles        (kernel)
 ├── user/
 │   ├── lib/            start.S, syscall wrappers, minimal libc                     (user)
-│   └── programs/       test1–19.c → programs/*.elf                                 (user)
+│   └── programs/       test1–20.c → programs/*.elf                                 (user)
 ├── tests/isa/          bare-metal assembly tests for the machine (-raw)            (tests)
 └── scripts/            cross-compile, kernel check, test runners, user linker.ld   (build)
 ```
@@ -121,10 +122,18 @@ sequenceDiagram
 |---|---|---|
 | `ecall` | `SyscallHandler`, result in `a0` | next instruction |
 | page fault 12/13/15 | VMM: lazy ELF load, stack/heap growth or swap-in, then installs the Sv32 leaf; otherwise kills the process | same instruction |
-| timer (5000 instructions) | `Scheduler::preempt`, `satp` of the next process | next thread |
+| timer (5000 ticks of `mtime`) | `Scheduler::preempt`, `satp` of the next process | next thread |
 | UART interrupt | wakes threads waiting for input | readers re-run their `read` |
-| `read` with no input | thread BLOCKED; `wfi` idle if nothing can run | same `ecall` later |
+| `read` with no input | thread BLOCKED; hart idles in `wfi` if nothing can run | same `ecall` later |
 | last thread exits | stats to the debug port, SysCon power off | — |
+
+### Multi-core
+* Boot: hart 0 boots the kernel; the others park in `boot.S` until released through their `mtimecmp`, then run user threads on their own 64 KB stacks.
+* Big kernel lock (`Spinlock`, `amoswap`) around every trap, so the kernel stays non-preemptive (`MIE` = 0) and single-threaded in effect.
+* Idle: a hart with no work disarms its timer and sleeps in `wfi`; a hart that leaves READY work behind kicks idle harts by setting their `mtimecmp` to 0.
+* Teardown of a killed process is deferred until its last thread leaves the other hart.
+* `sfence.vma` is broadcast to every hart's TLB; the UART interrupt goes to hart 0 only.
+* Stepping is deterministic: harts retire one instruction each, round-robin, on a shared bus.
 
 ### A U-mode memory access
 ```mermaid
@@ -142,7 +151,7 @@ The kernel keeps its own `PageTable` (HashMap) for swap slots, permissions and l
 
 ## Toolchain
 * Host: CMake ≥ 3.10, C++17 g++
-* Cross: `riscv64-unknown-elf-{gcc,g++,ld,nm}`, GCC 10 with the `rv32im/ilp32` multilib (tested: SiFive GCC 10.1.0-2020.08.2). GCC ≥ 12 needs `_zicsr` and is not supported; Ubuntu's `gcc-riscv64-unknown-elf` has no g++.
+* Cross: `riscv64-unknown-elf-{gcc,g++,ld,nm}`, GCC 10 with the `rv32im/ilp32` multilib (the kernel is built as `rv32ima`, programs as `rv32im`; libgcc comes from the rv32im multilib) (tested: SiFive GCC 10.1.0-2020.08.2). GCC ≥ 12 needs `_zicsr` and is not supported; Ubuntu's `gcc-riscv64-unknown-elf` has no g++.
   ```bash
   curl -fsSLO https://static.dev.sifive.com/dev-tools/freedom-tools/v2020.08/riscv64-unknown-elf-gcc-10.1.0-2020.08.2-x86_64-linux-ubuntu14.tar.gz
   tar -xzf riscv64-unknown-elf-gcc-10.1.0-2020.08.2-x86_64-linux-ubuntu14.tar.gz
@@ -155,10 +164,11 @@ The kernel keeps its own `PageTable` (HashMap) for swap slots, permissions and l
 bash build.sh [Release|Debug]   # ./rv32os, build/kernel.elf, build/disk.img, programs/*.elf
 bash clean.sh
 
-./rv32os programs/<a.elf> [programs/<b.elf> ...] [-logs] [-persist]
+./rv32os programs/<a.elf> [programs/<b.elf> ...] [-logs] [-persist] [-cores N]
 ./rv32os -raw test.elf        # bare-metal ELF in M-mode, no kernel
 ```
 * `-logs`: print the kernel log · `-persist`: write the disk back to `build/disk.img`
+* `-cores N`: number of harts, 1..4 (default 1)
 * Stdin is the console; end of input makes `read` return 0.
 * New program: add `user/programs/<name>.c` (only `user/lib/` available) and rebuild. Use Release unless debugging the machine.
 
@@ -173,8 +183,9 @@ cd web && npm ci && npm run assets && npm run dev
 
 ## Testing
 ```bash
-bash scripts/run_tests.sh [names]        # 19 programs + test4_eof + stdin_idle
-bash scripts/run_isa_tests.sh [names]    # bare-metal ISA tests in tests/isa
+CORES=N bash scripts/run_tests.sh       # same with N harts (smp always uses 4)
+bash scripts/run_tests.sh [names]        # 20 programs + test4_eof + stdin_idle + smp
+bash scripts/run_isa_tests.sh [names]    # bare-metal ISA tests in tests/isa (optional <name>.cores)
 bash scripts/compile_kernel.sh --check   # kernel compiles freestanding, no warnings
 ```
 
@@ -224,6 +235,7 @@ Page Table Walks         :          8
 ## Todo
 - [X] Multi-Threading
 - [X] Synchronization
+- [X] Multi-core (SMP)
 - [ ] IPC
 - [X] Swap and Page Eviction
 - [X] Virtual Disk
