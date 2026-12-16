@@ -23,13 +23,15 @@ public:
     Thread* getCurrentThreadOrNull();
     void setCurrentThread(Thread* thread);
     bool isCurrentOnOtherHart(Thread* thread);
+    bool hasRunningOnOtherHart();
     bool killProcess(int pid);
     bool createProcess(const klib::String& filename);
     bool terminateProcess(int pid, int exitCode, bool crashed);
 
     void removeActiveThread(Thread* thread);
     void reapTerminatedThreads();
-    void finishPendingTeardowns();
+    // force: also when a hart's current still points at the dead thread (shutdown)
+    void finishPendingTeardowns(bool force = false);
 
     bool hasConsoleWaiters();
     // READY again, their read ecall runs again

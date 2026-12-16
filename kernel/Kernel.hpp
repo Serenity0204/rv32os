@@ -36,6 +36,9 @@ private:
 
     // big kernel lock: held by the hart that runs kernel code
     static Spinlock bigLock;
+    static Word numHarts;
+    // bit h: hart h waits in idle(); only touched under the big kernel lock
+    static Word idleMask;
 
 public:
     Kernel() = delete;
@@ -44,6 +47,9 @@ public:
 
     static inline void lock() { Kernel::bigLock.acquire(); }
     static inline void unlock() { Kernel::bigLock.release(); }
+
+    static inline void setNumHarts(Word n) { Kernel::numHarts = n; }
+    static inline Word getNumHarts() { return Kernel::numHarts; }
 
     static inline HAL* getHAL() { return Kernel::hal; }
     static inline Scheduler* getScheduler() { return Kernel::scheduler; }
@@ -89,6 +95,8 @@ private:
     // frame of the thread to run next, nullptr when every thread terminated or nothing can ever run
     static TrapFrame* resumeFrame();
     static void idle();
+    // wake idle harts when a thread is READY for them
+    static void kickIdleHarts();
     static bool currentRunning();
 
     static PTE* resolvePage(Thread* thread, Addr addr, AccessType access);

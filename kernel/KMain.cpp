@@ -47,9 +47,13 @@ static void readBootInfo(Addr bootInfoAddr)
     {
         bootInfo.numPrograms = 0;
         bootInfo.flags = 0;
+        bootInfo.numHarts = 1;
         return;
     }
     if (bootInfo.numPrograms > static_cast<uint32_t>(MAX_PROCESS)) bootInfo.numPrograms = MAX_PROCESS;
+
+    if (bootInfo.numHarts < 1) bootInfo.numHarts = 1;
+    if (bootInfo.numHarts > MAX_HARTS) bootInfo.numHarts = MAX_HARTS;
 
     Logger::getInstance().setEnabled(bootInfo.flags & BOOTINFO_FLAG_LOGS);
 }
@@ -59,6 +63,7 @@ static void init(Addr bootInfoAddr)
     initMachine();
     readBootInfo(bootInfoAddr);
     Kernel::initKernelSubsystem(hal);
+    Kernel::setNumHarts(bootInfo.numHarts);
     klib::setPrintSink(consoleSink);
 }
 
@@ -91,6 +96,12 @@ static void loadBootPrograms()
 
     LOG(KERNEL, INFO, "rv32os Booting...");
     LOG(KERNEL, INFO, "Simulation started...");
+
+    if (bootInfo.numHarts > 1)
+    {
+        __atomic_store_n(&smpRelease, 1, __ATOMIC_RELEASE);
+        for (Word h = 1; h < bootInfo.numHarts; ++h) CLINT_HAL->wakeHart(h);
+    }
     K_SCHEDULER->preempt();
 
     TrapFrame* frame = Kernel::enterUser(true);
@@ -108,5 +119,14 @@ extern "C" void kmain(Word, Addr bootInfoAddr)
 
 extern "C" void ksecondary(Word)
 {
-    PANIC("secondary harts are not supported yet");
+    CSRAccess::write<CSR_MSTATUS>(CSRAccess::read<CSR_MSTATUS>() & ~MSTATUS_MPP);
+
+    // the UART interrupt goes to hart 0 only
+    CSRAccess::write<CSR_MIE>(MIP_MTIP);
+    CLINT_HAL->disarmTimer();
+
+    Kernel::lock();
+    TrapFrame* frame = Kernel::enterUser(true);
+    Kernel::unlock();
+    trapReturn(frame);
 }

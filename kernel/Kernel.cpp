@@ -22,6 +22,8 @@ PageReplacementPolicy* Kernel::pageReplacementPolicy = nullptr;
 VFSInterface* Kernel::vfs = nullptr;
 HAL* Kernel::hal = nullptr;
 Spinlock Kernel::bigLock;
+Word Kernel::numHarts = 1;
+Word Kernel::idleMask = 0;
 extern "C" TrapFrame* trapHandler(uint64_t userExitInstret)
 {
     Kernel::lock();
@@ -112,6 +114,7 @@ TrapFrame* Kernel::enterUser(bool newQuantum)
 
     // the next quantum starts as late as possible, or the trap return could already find the timer pending
     if (newQuantum) Kernel::handleTimerInterrupt();
+    Kernel::kickIdleHarts();
     return frame;
 }
 
@@ -122,13 +125,30 @@ bool Kernel::currentRunning()
 
 void Kernel::idle()
 {
-    LOG(KERNEL, INFO, "Idle: waiting for console input.");
+    Word self = CSRAccess::read<CSR_MHARTID>();
+    bool console = K_PROC_MANAGER->hasConsoleWaiters();
+    if (console) LOG(KERNEL, INFO, "Idle: waiting for console input.");
+    Kernel::idleMask |= 1u << self;
     CLINT_HAL->disarmTimer();
-    UART_HAL->setRxInterrupt(true);
+    if (self == 0) UART_HAL->setRxInterrupt(true);
+    Word wakeMask = self == 0 ? (MIP_MEIP | MIP_MTIP) : MIP_MTIP;
+    Kernel::unlock();
     // MIE stays 0: wfi wakes on mip & mie anyway, taking the interrupt as a trap would panic (mscratch is 0)
-    while (!(CSRAccess::read<CSR_MIP>() & MIP_MEIP)) asm volatile("wfi" ::: "memory");
-    Kernel::handleExternalInterrupt();
+    while (!(CSRAccess::read<CSR_MIP>() & wakeMask)) asm volatile("wfi" ::: "memory");
+    Kernel::lock();
+    Kernel::idleMask &= ~(1u << self);
+    if (CSRAccess::read<CSR_MIP>() & MIP_MEIP) Kernel::handleExternalInterrupt();
     Kernel::handleTimerInterrupt();
+}
+
+void Kernel::kickIdleHarts()
+{
+    if (Kernel::idleMask == 0) return;
+    bool ready = false;
+    for (Thread* thread : K_PROC_MANAGER->activeThreads) ready |= thread->getState() == ThreadState::READY;
+    if (!ready) return;
+    for (Word h = 0; h < Kernel::numHarts; ++h)
+        if (Kernel::idleMask & (1u << h)) CLINT_HAL->wakeHart(h);
 }
 
 TrapFrame* Kernel::resumeFrame()
@@ -142,17 +162,20 @@ TrapFrame* Kernel::resumeFrame()
         if (K_SCHEDULER->checkAllTerminated()) return nullptr;
         if (Kernel::currentRunning()) return &K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
 
-        if (!K_PROC_MANAGER->hasConsoleWaiters())
+        if (!K_PROC_MANAGER->hasConsoleWaiters() && !K_PROC_MANAGER->hasRunningOnOtherHart())
         {
             LOG(SCHEDULER, ERROR, "Stall: current thread not runnable and no READY thread.");
             return nullptr;
         }
+        // another hart may pick a BLOCKED thread up once it is READY: this one must not still own it
+        K_PROC_MANAGER->setCurrentThread(nullptr);
         Kernel::idle();
     }
 }
 
 void Kernel::shutdown()
 {
+    K_PROC_MANAGER->finishPendingTeardowns(true);
     STATS.printSummary();
     SYSCON_HAL->halt(0);
 }

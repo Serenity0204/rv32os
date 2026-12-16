@@ -35,6 +35,16 @@ bool ProcessManager::isCurrentOnOtherHart(Thread* thread)
     return false;
 }
 
+bool ProcessManager::hasRunningOnOtherHart()
+{
+    size_t self = CSRAccess::read<CSR_MHARTID>();
+    for (size_t h = 0; h < MAX_HARTS; ++h)
+    {
+        if (h != self && this->current[h] != nullptr && this->current[h]->getState() == ThreadState::RUNNING) return true;
+    }
+    return false;
+}
+
 ProcessManager::ProcessManager()
 {
     for (int i = 0; i < MAX_PROCESS; ++i)
@@ -168,7 +178,7 @@ void ProcessManager::reapTerminatedThreads()
     if (self != nullptr && self->getState() == ThreadState::TERMINATED) this->setCurrentThread(nullptr);
 }
 
-void ProcessManager::finishPendingTeardowns()
+void ProcessManager::finishPendingTeardowns(bool force)
 {
     for (Process* process : this->processList)
     {
@@ -180,7 +190,7 @@ void ProcessManager::finishPendingTeardowns()
             for (size_t h = 0; h < MAX_HARTS; ++h)
                 running |= this->current[h] == thread;
         }
-        if (running) continue;
+        if (running && !force) continue;
 
         process->wipeMemory();
         STATS.recordProcessStats(process->getPID(), process->getName(), process->getTotalInstructions());

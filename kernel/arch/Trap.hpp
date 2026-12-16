@@ -9,6 +9,9 @@ extern "C"
     // instret when each hart last entered U-mode (written by trapReturn, indexed by mhartid)
     extern uint64_t userEntryInstret[MAX_HARTS];
 
+    // set by hart 0 once the kernel is initialised: releases the parked harts
+    extern Word smpRelease;
+
     // returns the trap frame to resume; userExitInstret is instret when U-mode stopped
     TrapFrame* trapHandler(uint64_t userExitInstret);
     [[noreturn]] void kernelTrapHandler();
