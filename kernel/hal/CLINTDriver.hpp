@@ -13,6 +13,8 @@ public:
     void setTimeCmp(uint64_t value);
     void armTimer(uint64_t delta);
     void disarmTimer();
+    // parked hart: mtimecmp = 0 makes its timer pending at once
+    void wakeHart(Word hart);
 
     DeviceType getType() const override;
 

@@ -4,6 +4,9 @@
     .section .text.init
     .globl _start
 _start:
+    csrr t0, mhartid
+    bnez t0, secondary
+
     la sp, _kstack_top
 
     // zero bss (word aligned, kernel.ld pads it to 16 bytes)
@@ -40,3 +43,30 @@ _start:
 5:
     wfi
     j 5b
+
+// secondary harts: parked in wfi on their timer (mie.MTIP only, mstatus.MIE stays 0, so no trap is taken)
+// until smpRelease is set; kernel stack of hart h is _kstack_top - h * 64K
+secondary:
+    slli t0, t0, 16
+    la sp, _kstack_top
+    sub sp, sp, t0
+    la t0, trapEntry
+    csrw mtvec, t0
+    csrw mscratch, zero
+    li t0, 1 << 7
+    csrw mie, t0
+6:
+    wfi
+    la t0, smpRelease
+    lw t0, 0(t0)
+    beqz t0, 6b
+    call ksecondary
+7:
+    wfi
+    j 7b
+
+    .section .data
+    .align 2
+    .globl smpRelease
+smpRelease:
+    .word 0

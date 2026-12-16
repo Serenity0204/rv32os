@@ -27,13 +27,13 @@ if ! command -v $CXX > /dev/null; then
 fi
 
 KERNEL_DIRS="kernel kernel/arch kernel/common kernel/filesystem kernel/hal kernel/klib kernel/memory kernel/process kernel/scheduler kernel/sync kernel/syscall kernel/thread"
-ARCH_FLAGS="-march=rv32im -mabi=ilp32 -mno-relax"
+ARCH_FLAGS="-march=rv32ima -mabi=ilp32 -mno-relax"
 CXXFLAGS="-std=c++17 $ARCH_FLAGS -ffreestanding -nostdlib -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -fno-asynchronous-unwind-tables -Wall -Wextra -O2"
-# gcc 10 still has the CSR instructions in rv32im (no separate zicsr)
+# gcc 10 still has the CSR instructions in rv32ima (no separate zicsr)
 ASFLAGS="$ARCH_FLAGS -Wall"
 LDFLAGS="-m elf32lriscv -T kernel/arch/kernel.ld -nostdlib"
 
-# libgcc for the 64-bit division (__udivdi3/__umoddi3)
+# libgcc for the 64-bit division (__udivdi3/__umoddi3); there is no rv32ima ilp32 multilib, rv32im is the same code
 LIBGCC_FILE="$($CC -march=rv32im -mabi=ilp32 -print-libgcc-file-name)"
 
 INCLUDES=""
@@ -80,7 +80,7 @@ if [ "$FAILED" -ne 0 ]; then
     exit 1
 fi
 if [ $CHECK_ONLY -eq 1 ]; then
-    echo "OK: $COUNT kernel sources compile freestanding (rv32im, no errors, no warnings)"
+    echo "OK: $COUNT kernel sources compile freestanding (rv32ima, no errors, no warnings)"
     exit 0
 fi
 

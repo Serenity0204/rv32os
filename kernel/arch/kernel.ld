@@ -5,6 +5,8 @@ ENTRY(_start)
 /* FRAME_POOL_BASE in kernel/common/Common.hpp */
 FRAME_POOL_BASE = 0x80400000;
 KERNEL_STACK_SIZE = 64K;
+/* one stack per hart: MAX_HARTS in platform/Platform.hpp */
+KERNEL_STACKS = 4;
 /* hardware page table pages (kernel/memory/Sv32PageTable.cpp): PAGE_TABLE_POOL_PAGES in kernel/common/Common.hpp */
 PAGE_TABLE_POOL_SIZE = 136 * 4K;
 
@@ -51,7 +53,7 @@ SECTIONS
     _kpt_end = .;
     _kheap_start = .;
     _kstack_top = FRAME_POOL_BASE;
-    _kheap_end = _kstack_top - KERNEL_STACK_SIZE;
+    _kheap_end = _kstack_top - KERNEL_STACKS * KERNEL_STACK_SIZE;
 
     /DISCARD/ : {
         *(.eh_frame .eh_frame_hdr .gcc_except_table .comment .note .note.*)

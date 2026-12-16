@@ -1,4 +1,5 @@
 #include "CLINTDriver.hpp"
+#include "CSRAccess.hpp"
 #include "MMIO.hpp"
 
 CLINTDriver::CLINTDriver(Addr base) : base(base)
@@ -21,9 +22,18 @@ uint64_t CLINTDriver::readTime()
 void CLINTDriver::setTimeCmp(uint64_t value)
 {
     // no spurious interrupt while the halves are written: low = max first
-    MMIO::write32(this->base + CLINT_MTIMECMP, 0xFFFFFFFF);
-    MMIO::write32(this->base + CLINT_MTIMECMPH, static_cast<Word>(value >> 32));
-    MMIO::write32(this->base + CLINT_MTIMECMP, static_cast<Word>(value));
+    Addr cmp = this->base + CLINT_MTIMECMP + 8 * CSRAccess::read<CSR_MHARTID>();
+    MMIO::write32(cmp, 0xFFFFFFFF);
+    MMIO::write32(cmp + 4, static_cast<Word>(value >> 32));
+    MMIO::write32(cmp, static_cast<Word>(value));
+}
+
+void CLINTDriver::wakeHart(Word hart)
+{
+    // low word first: the comparator stays huge until the high word is written
+    Addr cmp = this->base + CLINT_MTIMECMP + 8 * hart;
+    MMIO::write32(cmp, 0);
+    MMIO::write32(cmp + 4, 0);
 }
 
 void CLINTDriver::disarmTimer()

@@ -6,6 +6,7 @@
 #include "PhysicalMemoryManager.hpp"
 #include "ProcessManager.hpp"
 #include "Scheduler.hpp"
+#include "Spinlock.hpp"
 #include "String.hpp"
 #include "SwapManager.hpp"
 #include "SyscallHandler.hpp"
@@ -33,10 +34,16 @@ private:
     // hardware abstraction
     static HAL* hal;
 
+    // big kernel lock: held by the hart that runs kernel code
+    static Spinlock bigLock;
+
 public:
     Kernel() = delete;
 
     static void initKernelSubsystem(HAL* hal);
+
+    static inline void lock() { Kernel::bigLock.acquire(); }
+    static inline void unlock() { Kernel::bigLock.release(); }
 
     static inline HAL* getHAL() { return Kernel::hal; }
     static inline Scheduler* getScheduler() { return Kernel::scheduler; }

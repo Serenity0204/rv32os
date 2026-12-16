@@ -4,6 +4,7 @@
 #include "HAL.hpp"
 #include "Kernel.hpp"
 #include "KernelAlias.hpp"
+#include "KernelPanic.hpp"
 #include "Logger.hpp"
 #include "PhysMem.hpp"
 #include "Stats.hpp"
@@ -92,12 +93,20 @@ static void loadBootPrograms()
     LOG(KERNEL, INFO, "Simulation started...");
     K_SCHEDULER->preempt();
 
-    trapReturn(Kernel::enterUser(true));
+    TrapFrame* frame = Kernel::enterUser(true);
+    Kernel::unlock();
+    trapReturn(frame);
 }
 
 extern "C" void kmain(Word, Addr bootInfoAddr)
 {
+    Kernel::lock();
     init(bootInfoAddr);
     loadBootPrograms();
     start();
+}
+
+extern "C" void ksecondary(Word)
+{
+    PANIC("secondary harts are not supported yet");
 }

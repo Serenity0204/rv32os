@@ -7,6 +7,7 @@
 #include "Logger.hpp"
 #include "PhysMem.hpp"
 #include "Stats.hpp"
+#include "Spinlock.hpp"
 #include "SystemConfig.hpp"
 #include "Trap.hpp"
 #include "Utility.hpp"
@@ -20,9 +21,13 @@ SwapManager* Kernel::swap = nullptr;
 PageReplacementPolicy* Kernel::pageReplacementPolicy = nullptr;
 VFSInterface* Kernel::vfs = nullptr;
 HAL* Kernel::hal = nullptr;
+Spinlock Kernel::bigLock;
 extern "C" TrapFrame* trapHandler(uint64_t userExitInstret)
 {
-    return Kernel::handleTrap(userExitInstret);
+    Kernel::lock();
+    TrapFrame* frame = Kernel::handleTrap(userExitInstret);
+    Kernel::unlock();
+    return frame;
 }
 
 extern "C" void kernelTrapHandler()
@@ -55,7 +60,7 @@ void Kernel::initKernelSubsystem(HAL* hal)
 TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
 {
     // CPU usage: instructions retired in U-mode since the last trap return
-    uint64_t userInstructions = userExitInstret - userEntryInstret;
+    uint64_t userInstructions = userExitInstret - userEntryInstret[CSRAccess::read<CSR_MHARTID>()];
     Thread* self = K_PROC_MANAGER->getCurrentThread();
     self->getProcess()->addInstructions(userInstructions);
     STATS.addInstructions(userInstructions);

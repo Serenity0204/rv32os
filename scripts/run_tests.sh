@@ -3,10 +3,13 @@
 # Regression tests: runs every programs/testN.elf on ./rv32os and checks the output.
 # Builds nothing, run `bash build.sh` first.
 # Usage: bash scripts/run_tests.sh [testN ...]   (default: all tests)
+#        CORES=4 bash scripts/run_tests.sh        (runs every test with -cores 4)
 
 cd "$(dirname "$0")/.." || exit 1
 
 BIN=./rv32os
+CORES_ARG=""
+[ -n "$CORES" ] && CORES_ARG="-cores $CORES"
 OUT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rv32os_tests.XXXXXX")
 
 if [ ! -x "$BIN" ]; then
@@ -90,9 +93,9 @@ run_test() {
     local start end status
     start=$(date +%s.%N)
     if [ -n "$input" ]; then
-        printf '%s\n' "$input" | timeout "$limit" $BIN $elfs -logs > "$out" 2>&1
+        printf '%s\n' "$input" | timeout "$limit" $BIN $elfs -logs $CORES_ARG > "$out" 2>&1
     else
-        timeout "$limit" $BIN $elfs -logs < /dev/null > "$out" 2>&1
+        timeout "$limit" $BIN $elfs -logs $CORES_ARG < /dev/null > "$out" 2>&1
     fi
     status=$?
     end=$(date +%s.%N)
@@ -224,7 +227,7 @@ run_stdin_test() {
 
     local start end status elapsed
     start=$(date +%s.%N)
-    timeout "$limit" $BIN programs/test4.elf programs/test10.elf -logs < "$fifo" > "$out" 2>&1 &
+    timeout "$limit" $BIN programs/test4.elf programs/test10.elf -logs $CORES_ARG < "$fifo" > "$out" 2>&1 &
     local pid=$!
     # the write end stays open: no input and no end of input until "exit" is sent
     exec 3> "$fifo"
