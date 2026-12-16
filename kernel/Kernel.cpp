@@ -67,30 +67,31 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
 
     Word cause = CSRAccess::read<CSR_MCAUSE>();
     Word tval = CSRAccess::read<CSR_MTVAL>();
-    switch (cause)
-    {
-    case CAUSE_MACHINE_TIMER_INT:
-        break;
-    case CAUSE_MACHINE_EXTERNAL_INT:
-        Kernel::handleExternalInterrupt();
-        break;
-    case CAUSE_ECALL_FROM_U:
-        // Syscall handler advances the trap frame's pc as needed.
-        Kernel::handleSyscall(static_cast<SyscallID>(self->getTrapFrame().regs[17])); // a7
-        break;
-    case CAUSE_INSTR_PAGE_FAULT:
-        Kernel::handlePageFault(tval, AccessType::Execute);
-        break;
-    case CAUSE_LOAD_PAGE_FAULT:
-        Kernel::handlePageFault(tval, AccessType::Read);
-        break;
-    case CAUSE_STORE_PAGE_FAULT:
-        Kernel::handlePageFault(tval, AccessType::Write);
-        break;
-    default:
-        Kernel::handleFatalTrap(cause, tval);
-        break;
-    }
+    // another hart terminated this thread's process while it ran: only the interrupts are still handled
+    bool dead = self->getState() == ThreadState::TERMINATED;
+    if (cause == CAUSE_MACHINE_EXTERNAL_INT) Kernel::handleExternalInterrupt();
+    else if (!dead)
+        switch (cause)
+        {
+        case CAUSE_MACHINE_TIMER_INT:
+            break;
+        case CAUSE_ECALL_FROM_U:
+            // Syscall handler advances the trap frame's pc as needed.
+            Kernel::handleSyscall(static_cast<SyscallID>(self->getTrapFrame().regs[17])); // a7
+            break;
+        case CAUSE_INSTR_PAGE_FAULT:
+            Kernel::handlePageFault(tval, AccessType::Execute);
+            break;
+        case CAUSE_LOAD_PAGE_FAULT:
+            Kernel::handlePageFault(tval, AccessType::Read);
+            break;
+        case CAUSE_STORE_PAGE_FAULT:
+            Kernel::handlePageFault(tval, AccessType::Write);
+            break;
+        default:
+            Kernel::handleFatalTrap(cause, tval);
+            break;
+        }
 
     bool timerExpired = cause == CAUSE_MACHINE_TIMER_INT || (CSRAccess::read<CSR_MIP>() & MIP_MTIP);
 

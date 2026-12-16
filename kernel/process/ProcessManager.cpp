@@ -67,13 +67,18 @@ bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
     }
 
     Process* process = this->processList[pid];
-    if (!process->isActive())
+    if (!process->isActive() || process->isTeardownPending())
     {
         LOG(KERNEL, ERROR, "Killing process with PID: " + klib::toString(pid) + " that is not active.");
         return false;
     }
 
-    process->wipeMemory();
+    // another hart may still run this address space in U-mode: memory, tables and pid wait until it left
+    bool deferTeardown = false;
+    for (Thread* thread : process->getThreads())
+        deferTeardown |= this->isCurrentOnOtherHart(thread);
+
+    if (!deferTeardown) process->wipeMemory();
 
     // terminate all threads
     for (Thread* thread : process->getThreads())
@@ -111,11 +116,16 @@ bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
         this->processWaiters.erase(it);
     }
 
-    // record the stats
-    STATS.recordProcessStats(pid, process->getName(), process->getTotalInstructions());
+    if (deferTeardown)
+        process->setTeardownPending(true);
+    else
+    {
+        // record the stats
+        STATS.recordProcessStats(pid, process->getName(), process->getTotalInstructions());
 
-    // return slot to pool
-    process->setActive(false);
+        // return slot to pool
+        process->setActive(false);
+    }
 
     if (crashed)
     {
@@ -156,6 +166,27 @@ void ProcessManager::reapTerminatedThreads()
     if (removed == 0) return;
 
     if (self != nullptr && self->getState() == ThreadState::TERMINATED) this->setCurrentThread(nullptr);
+}
+
+void ProcessManager::finishPendingTeardowns()
+{
+    for (Process* process : this->processList)
+    {
+        if (!process->isTeardownPending()) continue;
+
+        bool running = false;
+        for (Thread* thread : process->getThreads())
+        {
+            for (size_t h = 0; h < MAX_HARTS; ++h)
+                running |= this->current[h] == thread;
+        }
+        if (running) continue;
+
+        process->wipeMemory();
+        STATS.recordProcessStats(process->getPID(), process->getName(), process->getTotalInstructions());
+        process->setActive(false);
+        process->setTeardownPending(false);
+    }
 }
 
 bool ProcessManager::hasConsoleWaiters()

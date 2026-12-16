@@ -71,7 +71,7 @@ Word* Sv32PageTable::leafSlot(Addr vpn) const
     return &tableOf(rootPTE)[vpn & SV32_VPN_MASK];
 }
 
-void Sv32PageTable::map(Addr vpn, Addr ppn, bool canRead, bool canWrite, bool canExecute)
+Word Sv32PageTable::map(Addr vpn, Addr ppn, bool canRead, bool canWrite, bool canExecute)
 {
     this->ensureRoot();
     Word& rootPTE = this->root[vpn >> 10];
@@ -82,19 +82,15 @@ void Sv32PageTable::map(Addr vpn, Addr ppn, bool canRead, bool canWrite, bool ca
     if (canRead || canWrite) leaf |= PTE_R;
     if (canWrite) leaf |= PTE_W;
     if (canExecute) leaf |= PTE_X;
-    tableOf(rootPTE)[vpn & SV32_VPN_MASK] = leaf;
+    return __atomic_exchange_n(&tableOf(rootPTE)[vpn & SV32_VPN_MASK], leaf, __ATOMIC_ACQ_REL);
 }
 
-void Sv32PageTable::unmap(Addr vpn)
+Word Sv32PageTable::unmap(Addr vpn)
 {
     Word* slot = this->leafSlot(vpn);
-    if (slot != nullptr) *slot = 0;
-}
-
-bool Sv32PageTable::isDirty(Addr vpn) const
-{
-    Word* slot = this->leafSlot(vpn);
-    return slot != nullptr && (*slot & PTE_V) && (*slot & PTE_D);
+    if (slot == nullptr) return 0;
+    // atomic: another hart's walker may set D at any time, the old leaf carries it
+    return __atomic_exchange_n(slot, static_cast<Word>(0), __ATOMIC_ACQ_REL);
 }
 
 void Sv32PageTable::clear()

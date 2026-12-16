@@ -44,6 +44,7 @@ void Scheduler::preempt()
         if (this->checkCurrentThreadRunnable()) return;
 
         K_PROC_MANAGER->reapTerminatedThreads();
+        K_PROC_MANAGER->finishPendingTeardowns();
 
         if (this->checkAllTerminated())
         {
@@ -67,6 +68,7 @@ void Scheduler::preempt()
     }
 
     K_PROC_MANAGER->reapTerminatedThreads();
+    K_PROC_MANAGER->finishPendingTeardowns();
 }
 
 void Scheduler::contextSwitch(size_t nextIndex)

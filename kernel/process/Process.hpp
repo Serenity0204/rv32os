@@ -19,6 +19,7 @@ private:
         int pid;
         klib::String name;
         bool active;
+        bool teardownPending;
 
         // shared info
         PageTable* pageTable;
@@ -40,6 +41,7 @@ private:
             this->hwPageTable = new Sv32PageTable();
             this->programBreak = HEAP_START;
             this->active = false;
+            this->teardownPending = false;
             this->executable = nullptr;
 
             this->fdTable.resize(FD_TABLE_SIZE);
@@ -96,6 +98,8 @@ public:
 
     inline void setActive(bool val) { this->pcb->active = val; }
     inline bool isActive() const { return this->pcb->active; }
+    inline void setTeardownPending(bool val) { this->pcb->teardownPending = val; }
+    inline bool isTeardownPending() const { return this->pcb->teardownPending; }
 
 public:
     // for stats

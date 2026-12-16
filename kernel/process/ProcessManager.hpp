@@ -29,6 +29,7 @@ public:
 
     void removeActiveThread(Thread* thread);
     void reapTerminatedThreads();
+    void finishPendingTeardowns();
 
     bool hasConsoleWaiters();
     // READY again, their read ecall runs again

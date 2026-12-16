@@ -254,16 +254,16 @@ void VirtualMemoryManager::evictPage()
 void VirtualMemoryManager::mapPage(Process* process, Addr vpn, PTE& pte)
 {
     Sv32PageTable* hwPageTable = process->getHwPageTable();
-    if (hwPageTable->isDirty(vpn)) pte.dirty = true;
     pte.referenced = true;
-    hwPageTable->map(vpn, pte.ppn, pte.canRead, pte.canWrite, pte.canExecute);
+    Word old = hwPageTable->map(vpn, pte.ppn, pte.canRead, pte.canWrite, pte.canExecute);
+    if ((old & PTE_V) && (old & PTE_D)) pte.dirty = true;
     CSRAccess::sfenceVMA(vpn << 12, static_cast<Word>(process->getPID()));
 }
 
 void VirtualMemoryManager::unmapPage(Process* process, Addr vpn, PTE& pte)
 {
     Sv32PageTable* hwPageTable = process->getHwPageTable();
-    if (hwPageTable->isDirty(vpn)) pte.dirty = true;
-    hwPageTable->unmap(vpn);
+    Word old = hwPageTable->unmap(vpn);
+    if ((old & PTE_V) && (old & PTE_D)) pte.dirty = true;
     CSRAccess::sfenceVMA(vpn << 12, static_cast<Word>(process->getPID()));
 }

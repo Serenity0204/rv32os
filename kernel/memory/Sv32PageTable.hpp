@@ -12,9 +12,9 @@ public:
     Sv32PageTable& operator=(const Sv32PageTable&) = delete;
 
     // leaf vpn -> ppn with U = 1, A = 1, D = 0 (W implies R)
-    void map(Addr vpn, Addr ppn, bool canRead, bool canWrite, bool canExecute);
-    void unmap(Addr vpn);
-    bool isDirty(Addr vpn) const;
+    // both return the replaced leaf (0 if none): its D bit is the one the hardware set
+    Word map(Addr vpn, Addr ppn, bool canRead, bool canWrite, bool canExecute);
+    Word unmap(Addr vpn);
     void clear();
     Word getSATP(Word asid);
 
