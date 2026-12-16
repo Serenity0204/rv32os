@@ -6,17 +6,19 @@ export interface StatusDetail
     instret?: number;
     mips?: number;
     exitCode?: number;
+    cores?: number;
 }
 
 export function statusText(state: UiState, d: StatusDetail = {}): string
 {
+    const harts = (d.cores ?? 1) > 1 ? ` · ${d.cores} harts` : "";
     switch (state)
     {
         case "loading": return "Loading";
         case "ready": return "Ready";
-        case "booting": return "Booting";
-        case "running": return `Running · ${(d.mips ?? 0).toFixed(1)} MIPS · ${formatCount(d.instret ?? 0)} instr`;
-        case "waiting": return "Waiting for input";
+        case "booting": return `Booting${harts}`;
+        case "running": return `Running${harts} · ${(d.mips ?? 0).toFixed(1)} MIPS · ${formatCount(d.instret ?? 0)} instr`;
+        case "waiting": return `Waiting for input${harts}`;
         case "exited": return `Exited (${d.exitCode ?? 0})`;
         case "stopped": return "Stopped";
         case "error": return "Error";

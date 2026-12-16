@@ -5,7 +5,7 @@ export const MAX_QUEUE = 8;
 
 export interface ControlsEvents
 {
-    run(names: string[], logs: boolean): void;
+    run(names: string[], logs: boolean, cores: number): void;
     stop(): void;
     reset(): void;
 }
@@ -22,6 +22,7 @@ export class Controls
         private chips: HTMLElement,
         private count: HTMLElement,
         private logs: HTMLInputElement,
+        private cores: HTMLElement,
         private runButton: HTMLButtonElement,
         private stopButton: HTMLButtonElement,
         private resetButton: HTMLButtonElement,
@@ -44,7 +45,13 @@ export class Controls
     run(): void
     {
         if (this.runButton.disabled) return;
-        this.events.run([...this.queue], this.logs.checked);
+        this.events.run([...this.queue], this.logs.checked, this.selectedCores());
+    }
+
+    selectedCores(): number
+    {
+        const picked = this.cores.querySelector<HTMLInputElement>("input:checked");
+        return picked ? Number(picked.value) : 4;
     }
 
     setState(state: UiState): void
@@ -67,6 +74,7 @@ export class Controls
         this.stopButton.disabled = this.dead || !live;
         this.resetButton.disabled = this.dead || this.state === "loading";
         this.logs.disabled = live;
+        this.cores.querySelectorAll("input").forEach((r) => r.disabled = live);
         this.count.textContent = `${this.queue.length}/${MAX_QUEUE}`;
         this.count.classList.toggle("full", this.queue.length >= MAX_QUEUE);
 

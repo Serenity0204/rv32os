@@ -35,11 +35,20 @@
             <section class="side-section run-section">
                 <h2>Run queue <span id="queue-count" class="count">0/8</span></h2>
                 <div id="queue" class="queue"></div>
-                <label class="switch">
-                    <input id="logs" type="checkbox">
-                    <span class="switch-track" aria-hidden="true"></span>
-                    <span>Kernel logs</span>
-                </label>
+                <div class="options">
+                    <label class="switch">
+                        <input id="logs" type="checkbox">
+                        <span class="switch-track" aria-hidden="true"></span>
+                        <span>Kernel logs</span>
+                    </label>
+                    <div id="cores" class="seg" role="radiogroup" aria-label="Cores">
+                        <span class="seg-label" aria-hidden="true">Cores</span>
+                        <label><input type="radio" name="cores" value="1"><span>1</span></label>
+                        <label><input type="radio" name="cores" value="2"><span>2</span></label>
+                        <label><input type="radio" name="cores" value="3"><span>3</span></label>
+                        <label><input type="radio" name="cores" value="4" checked><span>4</span></label>
+                    </div>
+                </div>
                 <div class="buttons">
                     <button id="run" class="button primary" type="button" disabled title="Ctrl/Cmd+Enter">Run</button>
                     <button id="stop" class="button" type="button" disabled>Stop</button>
@@ -56,6 +65,7 @@
                     <h2>Terminal</h2>
                     <span id="status" class="pill" data-state="loading"><span class="dot"></span><span class="pill-text">Loading</span></span>
                 </header>
+                <div id="harts" class="harts" hidden></div>
                 <div class="terminal-wrap">
                     <div id="terminal" class="terminal"></div>
                     <div id="terminal-empty" class="terminal-empty">

@@ -5,6 +5,7 @@ import { SimClient } from "./sim/client";
 import type { RunResult, UiState, WorkerMessage } from "./sim/protocol";
 import { loadPrograms, type Program } from "./sim/programs";
 import { Controls } from "./ui/controls";
+import { HartStrip } from "./ui/hartStrip";
 import { Hero } from "./ui/hero";
 import { LineDiscipline } from "./ui/lineDiscipline";
 import { Picker } from "./ui/picker";
@@ -20,6 +21,7 @@ const status = new Status(byId("status"));
 const hero = new Hero(byId("hero"));
 const line = new LineDiscipline();
 const results = new Results(byId("results"));
+const strip = new HartStrip(byId("harts"));
 const emptyState = byId("terminal-empty");
 
 let state: UiState = "loading";
@@ -27,8 +29,8 @@ let programs = new Map<string, Program>();
 // after a reset request, worker messages are stale until it reports ready
 let awaitingReset = false;
 
-// replaced by the core selector
-const DEFAULT_CORES = 4;
+// cores of the current run, for the status pill
+let runCores = 1;
 
 const client = new SimClient(onWorkerMessage, (text) => fail(text, true));
 
@@ -36,20 +38,23 @@ const controls = new Controls(
     byId("queue"),
     byId("queue-count"),
     byId("logs"),
+    byId("cores"),
     byId("run"),
     byId("stop"),
     byId("reset"),
     {
-        run(names, logs)
+        run(names, logs, cores)
         {
             const paths = names.map((n) => programs.get(n)?.path ?? `programs/${n}.elf`);
             term.reset();
             line.reset();
             results.setRunning();
+            strip.clear();
+            runCores = cores;
             emptyState.classList.add("hidden");
             document.body.classList.remove("drawer-open");
             setState("booting");
-            client.send({ type: "run", names: paths, logs, cores: DEFAULT_CORES });
+            client.send({ type: "run", names: paths, logs, cores });
             term.focus();
         },
         stop: () => client.send({ type: "stop" }),
@@ -59,6 +64,7 @@ const controls = new Controls(
             term.reset();
             line.reset();
             results.clear();
+            strip.clear();
             emptyState.classList.remove("hidden");
             client.send({ type: "reset" });
         },
@@ -70,7 +76,7 @@ const picker = new Picker(byId("picker"), byId("search"), (name) => controls.add
 function setState(next: UiState, detail = {}): void
 {
     state = next;
-    status.set(next, detail);
+    status.set(next, { cores: runCores, ...detail });
     hero.set(next);
     controls.setState(next);
 }
@@ -119,11 +125,14 @@ function onWorkerMessage(message: WorkerMessage): void
             term.write(message.data, () => client.send({ type: "ack", seq: message.seq }));
             break;
         case "status":
+            // a status without harts (run over) keeps the last board
+            if (message.harts.length > 0) strip.set(message.harts);
             setState(message.state, { instret: message.instret, mips: message.mips });
             break;
         case "result":
             if (message.result.panic.trim()) term.error(message.result.panic.trim());
             results.setResult(message.result);
+            strip.freeze();
             term.summary(summarize(message.result));
             setState(message.result.status, { exitCode: message.result.exitCode });
             break;

@@ -1,6 +1,7 @@
 import type { RunResult } from "../sim/protocol";
 import { cliReport } from "./cliReport";
 import { cpuShare } from "./cpuShare";
+import { harts } from "./harts";
 import { kernelLog } from "./kernelLog";
 import { machineStats } from "./machineStats";
 
@@ -13,4 +14,4 @@ export interface View
 }
 
 // tab order; a new view is one file plus one entry here
-export const views: View[] = [cpuShare, machineStats, kernelLog, cliReport];
+export const views: View[] = [cpuShare, machineStats, harts, kernelLog, cliReport];

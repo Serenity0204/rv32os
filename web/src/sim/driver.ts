@@ -42,6 +42,8 @@ export interface SimResult
     kernelInstret: number;
     cores: number;
     harts: { instret: number; kernelInstret: number }[];
+    // machine time (CLINT mtime) at the end
+    mtime: number;
     summary: string;
     processStats: string;
     log: string;
@@ -174,6 +176,7 @@ export class SimDriver
             kernelInstret: this.mod._web_kernel_instret(),
             cores: this.mod._web_num_harts(),
             harts: this.harts().map(({ instret, kernelInstret }) => ({ instret, kernelInstret })),
+            mtime: this.mod._web_mtime(),
             summary: this.channel(Channel.Summary),
             processStats: this.channel(Channel.ProcessStats),
             log: this.channel(Channel.Log),
