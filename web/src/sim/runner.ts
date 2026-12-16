@@ -1,6 +1,6 @@
 // DOM-free run loop shared by the worker and the Node tests
-import { RunStatus, type SimDriver } from "./driver";
-import type { RunResult, UiMessage, WorkerMessage, WorkerState } from "./protocol";
+import { RunStatus, type HartSample, type SimDriver } from "./driver";
+import type { HartLive, RunResult, UiMessage, WorkerMessage, WorkerState } from "./protocol";
 
 export interface RunnerHost
 {
@@ -15,6 +15,8 @@ const MAX_MESSAGE = 256 * 1024;
 const HIGH_WATER = 1024 * 1024;
 const STATUS_MS = 100;
 
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+
 export class Runner
 {
     private state: WorkerState = "ready";
@@ -24,6 +26,7 @@ export class Runner
     private finishing: RunResult["status"] | null = null;
     private names: string[] = [];
     private logs = false;
+    private cores = 1;
     private chunks: Uint8Array[] = [];
     private pending = 0;
     private seq = 0;
@@ -32,6 +35,8 @@ export class Runner
     private lastStatusAt = 0;
     private lastStatusInstret = 0;
     private lastStatusExec = 0;
+    private prevHarts: HartSample[] = [];
+    private prevMtime = 0;
 
     constructor(private driver: SimDriver, private kernel: Uint8Array, private disk: Uint8Array, private host: RunnerHost) {}
 
@@ -39,7 +44,7 @@ export class Runner
     {
         switch (message.type)
         {
-            case "run": return this.run(message.names, message.logs);
+            case "run": return this.run(message.names, message.logs, message.cores);
             case "input": return this.feed(() => this.driver.pushInput(message.bytes));
             case "eof": return this.feed(() => this.driver.eof());
             case "stop": return this.stop();
@@ -49,7 +54,7 @@ export class Runner
         }
     }
 
-    private run(names: string[], logs: boolean): void
+    private run(names: string[], logs: boolean, cores: number): void
     {
         if (this.active) return;
         this.clear();
@@ -57,7 +62,7 @@ export class Runner
         try
         {
             this.driver.loadDisk(this.disk);
-            this.driver.boot(this.kernel, names, logs);
+            this.driver.boot(this.kernel, names, logs, cores);
         }
         catch (e)
         {
@@ -67,6 +72,7 @@ export class Runner
         }
         this.names = names;
         this.logs = logs;
+        this.cores = cores;
         this.active = true;
         this.setState("running");
         this.kick();
@@ -110,6 +116,8 @@ export class Runner
         this.lastStatusAt = this.host.now();
         this.lastStatusInstret = 0;
         this.lastStatusExec = 0;
+        this.prevHarts = [];
+        this.prevMtime = 0;
     }
 
     private kick(): void
@@ -233,6 +241,40 @@ export class Runner
             this.lastStatusExec = this.execMs;
         }
         this.lastStatusAt = now;
-        this.host.post({ type: "status", state: this.state, instret, mips });
+        this.host.post({ type: "status", state: this.state, instret, mips, harts: this.liveHarts() });
+    }
+
+    // no machine exists outside a live run, so the stale board of a previous run is not sampled
+    private liveHarts(): HartLive[]
+    {
+        if (!this.active) return [];
+        const samples = this.driver.harts();
+        const mtime = this.driver.mtime();
+        const dt = mtime - this.prevMtime;
+        const live = samples.map((s, h): HartLive =>
+        {
+            const prev = this.prevHarts[h] ?? { instret: 0, kernelInstret: 0 };
+            let user = 0;
+            let kernel = 0;
+            let idle = 1;
+            if (dt > 0)
+            {
+                kernel = clamp01((s.kernelInstret - prev.kernelInstret) / dt);
+                user = clamp01((s.instret - s.kernelInstret - (prev.instret - prev.kernelInstret)) / dt);
+                const sum = user + kernel;
+                if (sum > 1)
+                {
+                    user /= sum;
+                    kernel /= sum;
+                }
+                idle = clamp01(1 - user - kernel);
+            }
+            else if (s.state === "user") [user, idle] = [1, 0];
+            else if (s.state === "kernel") [kernel, idle] = [1, 0];
+            return { state: s.state, pid: s.state === "user" ? s.asid : null, user, kernel, idle };
+        });
+        this.prevHarts = samples;
+        this.prevMtime = mtime;
+        return live;
     }
 }

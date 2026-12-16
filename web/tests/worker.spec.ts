@@ -44,7 +44,7 @@ describe("runner", () =>
     it("test4 echoes a line then exits on 'exit'", async () =>
     {
         const h = await harness();
-        h.send({ type: "run", names: ["programs/test4.elf"], logs: false });
+        h.send({ type: "run", names: ["programs/test4.elf"], logs: false, cores: 1 });
         await h.waitFor(() => h.text().includes("Mini Shell> "));
         await h.waitFor(() => h.states().includes("waiting"));
         h.type("hi\n");
@@ -60,7 +60,7 @@ describe("runner", () =>
     it("test4 ends on eof without Bye!", async () =>
     {
         const h = await harness();
-        h.send({ type: "run", names: ["programs/test4.elf"], logs: false });
+        h.send({ type: "run", names: ["programs/test4.elf"], logs: false, cores: 1 });
         await h.waitFor(() => h.states().includes("waiting"));
         h.send({ type: "eof" });
         await h.waitFor(() => h.results().length === 1);
@@ -71,7 +71,7 @@ describe("runner", () =>
     it("test10 streams while test4 waits", async () =>
     {
         const h = await harness();
-        h.send({ type: "run", names: ["programs/test4.elf", "programs/test10.elf"], logs: false });
+        h.send({ type: "run", names: ["programs/test4.elf", "programs/test10.elf"], logs: false, cores: 1 });
         await h.waitFor(() => h.text().includes("[Main] SUCCESS."));
         expect(h.results()).toHaveLength(0);
         await h.waitFor(() => h.states().at(-1) === "waiting");
@@ -82,7 +82,7 @@ describe("runner", () =>
     it("stop halts a long run", async () =>
     {
         const h = await harness();
-        h.send({ type: "run", names: ["programs/test16.elf"], logs: false });
+        h.send({ type: "run", names: ["programs/test16.elf"], logs: false, cores: 1 });
         await h.waitFor(() => h.states().includes("running"));
         await sleep(20);
         h.send({ type: "stop" });
@@ -97,12 +97,12 @@ describe("runner", () =>
     it("reset allows a fresh run", async () =>
     {
         const h = await harness();
-        h.send({ type: "run", names: ["programs/test16.elf"], logs: false });
+        h.send({ type: "run", names: ["programs/test16.elf"], logs: false, cores: 1 });
         await sleep(20);
         h.send({ type: "reset" });
         expect(h.states().at(-1)).toBe("ready");
         h.clearText();
-        h.send({ type: "run", names: ["programs/test1.elf"], logs: true });
+        h.send({ type: "run", names: ["programs/test1.elf"], logs: true, cores: 1 });
         await h.waitFor(() => h.results().length === 1);
         expect(h.result().status).toBe("exited");
         expect(h.result().exitCode).toBe(0);
@@ -115,7 +115,7 @@ describe("runner", () =>
         const h = await harness();
         for (let n = 1; n <= 2; ++n)
         {
-            h.send({ type: "run", names: ["programs/test14.elf"], logs: false });
+            h.send({ type: "run", names: ["programs/test14.elf"], logs: false, cores: 1 });
             await h.waitFor(() => h.results().length === n);
             expect(h.result(n).exitCode).toBe(0);
         }
@@ -125,8 +125,27 @@ describe("runner", () =>
     it("caps output messages at 256KB", async () =>
     {
         const h = await harness();
-        h.send({ type: "run", names: ["programs/test3.elf"], logs: false });
+        h.send({ type: "run", names: ["programs/test3.elf"], logs: false, cores: 1 });
         await h.waitFor(() => h.results().length === 1);
         for (const m of h.messages) if (m.type === "output") expect(m.data.length).toBeLessThanOrEqual(256 * 1024);
+    });
+
+    it("reports cores and live per-hart data", async () =>
+    {
+        const h = await harness();
+        h.send({ type: "run", names: ["programs/test20.elf"], logs: false, cores: 4 });
+        await h.waitFor(() => h.results().length === 1);
+        expect(h.result().cores).toBe(4);
+        expect(h.result().harts).toHaveLength(4);
+        const live = h.messages.flatMap((m) => (m.type === "status" && m.harts.length === 4 ? [m.harts] : []));
+        expect(live.length).toBeGreaterThan(0);
+        for (const harts of live)
+            for (const x of harts) expect(Math.abs(x.user + x.kernel + x.idle - 1)).toBeLessThan(1e-6);
+        expect(live.some((harts) => harts.some((x) => x.user > 0 || x.pid !== null))).toBe(true);
+
+        h.send({ type: "run", names: ["programs/test1.elf"], logs: false, cores: 1 });
+        await h.waitFor(() => h.results().length === 2);
+        expect(h.result(2).cores).toBe(1);
+        expect(h.result(2).harts).toHaveLength(1);
     });
 });

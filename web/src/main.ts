@@ -27,6 +27,9 @@ let programs = new Map<string, Program>();
 // after a reset request, worker messages are stale until it reports ready
 let awaitingReset = false;
 
+// replaced by the core selector
+const DEFAULT_CORES = 4;
+
 const client = new SimClient(onWorkerMessage, (text) => fail(text, true));
 
 const controls = new Controls(
@@ -46,7 +49,7 @@ const controls = new Controls(
             emptyState.classList.add("hidden");
             document.body.classList.remove("drawer-open");
             setState("booting");
-            client.send({ type: "run", names: paths, logs });
+            client.send({ type: "run", names: paths, logs, cores: DEFAULT_CORES });
             term.focus();
         },
         stop: () => client.send({ type: "stop" }),
