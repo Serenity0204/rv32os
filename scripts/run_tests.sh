@@ -5,6 +5,7 @@
 # Usage: bash scripts/run_tests.sh [testN ...]   (default: all tests)
 #        CORES=4 bash scripts/run_tests.sh        (runs every test with -cores 4; smp always uses 4)
 #        RUN_ARGS="-ram 32" bash scripts/run_tests.sh   (extra emulator arguments for every run)
+#        SAVE_OUTPUT_DIR=dir bash scripts/run_tests.sh  (also copies each test's output to dir/<name>.out)
 
 cd "$(dirname "$0")/.." || exit 1
 
@@ -35,6 +36,8 @@ check_test() {
     local elapsed="$5"
     local reasons="$6"
     shift 6
+
+    [ -n "$SAVE_OUTPUT_DIR" ] && cp "$out" "$SAVE_OUTPUT_DIR/$name.out"
 
     if [ $status -eq 124 ]; then
         reasons="$reasons\n    timed out after ${limit}s"
