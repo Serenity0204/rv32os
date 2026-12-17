@@ -29,6 +29,15 @@ file(GLOB_RECURSE SOURCES
 add_executable(rv32os ${SOURCES})
 target_compile_definitions(rv32os PRIVATE DISK_IMAGE_PATH="${CMAKE_BINARY_DIR}/disk.img" KERNEL_IMAGE_PATH="${CMAKE_BINARY_DIR}/kernel.elf")
 
+include(CheckIPOSupported)
+check_ipo_supported(RESULT IPO_SUPPORTED OUTPUT IPO_ERROR LANGUAGES CXX)
+if(IPO_SUPPORTED)
+    message(STATUS "IPO/LTO enabled for rv32os")
+    set_property(TARGET rv32os PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+else()
+    message(STATUS "IPO/LTO not supported: ${IPO_ERROR}")
+endif()
+
 find_package(SDL2 QUIET)
 if(SDL2_FOUND)
     target_compile_definitions(rv32os PRIVATE RV32OS_SDL)
