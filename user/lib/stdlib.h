@@ -11,5 +11,7 @@ int abs(int x);
 int atoi(const char* str);
 char* getenv(const char* name);
 void abort();
+int system(const char* cmd);
+double atof(const char* str);
 
 #endif

@@ -66,6 +66,25 @@ foreach(SOURCE_FILE ${PROGRAM_SOURCES})
     list(APPEND PROGRAM_DISK_NAMES "programs/${NAME_WE}.elf")
 endforeach()
 
+# Doom: only when scripts/fetch_doom.sh has fetched the sources (and the WAD for the disk)
+set(DOOM_DIR "${CMAKE_SOURCE_DIR}/third_party/doomgeneric/doomgeneric")
+if(EXISTS ${DOOM_DIR})
+    file(GLOB DOOM_SOURCES "${DOOM_DIR}/*.c" "${DOOM_DIR}/*.h")
+    set(DOOM_ELF "${CMAKE_SOURCE_DIR}/programs/doom.elf")
+    add_custom_command(
+        OUTPUT ${DOOM_ELF}
+        COMMAND ${CMAKE_SOURCE_DIR}/scripts/compile_doom.sh
+        DEPENDS ${DOOM_SOURCES} ${CMAKE_SOURCE_DIR}/user/doom/doomgeneric_rv32os.c ${CMAKE_SOURCE_DIR}/scripts/compile_doom.sh ${USER_LIB_FILES}
+        COMMENT "[PROGRAM] Compiling doom"
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
+    list(APPEND PROGRAM_BINS ${DOOM_ELF})
+    list(APPEND PROGRAM_DISK_NAMES "programs/doom.elf")
+    if(EXISTS "${CMAKE_BINARY_DIR}/doom1.wad")
+        list(APPEND PROGRAM_DISK_NAMES "doom1.wad=${CMAKE_BINARY_DIR}/doom1.wad")
+    endif()
+endif()
+
 set(DISK_IMAGE "${CMAKE_BINARY_DIR}/disk.img")
 add_custom_command(
     OUTPUT ${DISK_IMAGE}

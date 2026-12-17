@@ -253,6 +253,36 @@ elif [ "$SELECTED" == "  " ] || [[ "$SELECTED" == *" test22 "* ]]; then
     echo "FAIL test22 framebuffer: no PPM written"; FAILED=$((FAILED + 1)); FAILED_NAMES="$FAILED_NAMES test22_fb"
 fi
 
+# Doom (only when `bash scripts/fetch_doom.sh` and the build made it): runs 50 timedemo frames, then the program exits itself
+# not a plain run_test line: the web parity tests skip it like test22
+run_doom_test() {
+    local name="doom"
+    local limit=60
+    if [ ! -f programs/doom.elf ]; then return; fi
+    if [ "$SELECTED" != "  " ] && [[ "$SELECTED" != *" $name "* ]]; then return; fi
+    local out="$OUT_DIR/$name.out"
+    local ppm="$OUT_DIR/$name.ppm"
+    local reasons=""
+
+    local start end status elapsed
+    start=$(date +%s.%N)
+    timeout "$limit" $BIN -ram 32 "programs/doom.elf -timedemo demo1 -exitafter 50" -nogui -fbdump "$ppm" -logs $CORES_ARG < /dev/null > "$out" 2>&1
+    status=$?
+    end=$(date +%s.%N)
+    elapsed=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", e - s }')
+
+    if [ ! -f "$ppm" ]; then
+        reasons="$reasons\n    no framebuffer dump"
+    elif [ "$(head -c 15 "$ppm" | head -2 | tail -1)" != "320 200" ] || [ "$(tr -d '\0' < "$ppm" | wc -c)" -lt 100000 ]; then
+        reasons="$reasons\n    framebuffer dump is empty"
+    fi
+    check_test "$name" "$limit" "$out" "$status" "$elapsed" "$reasons" \
+        "+DOOM Shareware" "+I_InitGraphics: DOOM screen size: w x h: 320 x 200" \
+        "-Error" "-not found" "+terminated with code 0"
+}
+
+run_doom_test
+
 # always 4 harts: secondaries must retire real work (parked ones only ~13 instructions)
 RUN_CORES_ARG="-cores 4" run_test smp 60 "" "programs/test20.elf programs/test10.elf" \
     "+[SMP Test] SUCCESS." \

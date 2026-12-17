@@ -185,3 +185,34 @@ void abort()
     exit(1);
     while (1);
 }
+
+int system(const char* cmd)
+{
+    (void)cmd;
+    return -1;
+}
+
+double atof(const char* str)
+{
+    double v = 0.0;
+    double scale = 1.0;
+    int neg = 0;
+    if (str == (const char*)0) return 0.0;
+    while (*str == ' ' || *str == '\t') str++;
+    if (*str == '-' || *str == '+')
+    {
+        if (*str == '-') neg = 1;
+        str++;
+    }
+    while (*str >= '0' && *str <= '9') v = v * 10.0 + (*str++ - '0');
+    if (*str == '.')
+    {
+        str++;
+        while (*str >= '0' && *str <= '9')
+        {
+            scale /= 10.0;
+            v += (*str++ - '0') * scale;
+        }
+    }
+    return neg ? -v : v;
+}

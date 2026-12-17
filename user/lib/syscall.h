@@ -65,6 +65,8 @@ int fb_present(const void* buf, int len);
 
 // keyboard: the next event (bit 8 pressed, low byte key code), -1 when none is queued
 int key_poll(void);
+// SYSCALL_NO_KEYS: for code that brings its own KEY_* names (Doom)
+#ifndef SYSCALL_NO_KEYS
 #define KEY_EVENT_PRESSED 0x100
 #define KEY_BACKSPACE 8
 #define KEY_TAB 9
@@ -89,6 +91,7 @@ int key_poll(void);
 #define KEY_F10 0x99
 #define KEY_F11 0x9A
 #define KEY_F12 0x9B
+#endif
 
 // heap memory related
 void* sbrk(int increment);

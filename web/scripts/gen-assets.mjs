@@ -36,17 +36,20 @@ function ramOf(source)
 function programs()
 {
     const dir = join(root, "user", "programs");
+    const sources = readdirSync(dir)
+        .filter((f) => f.endsWith(".c"))
+        .map((f) => [f.slice(0, -2), join(dir, f)]);
+    sources.push(["doom", join(root, "user", "doom", "doomgeneric_rv32os.c")]); // built only after scripts/fetch_doom.sh
     const list = [];
-    for (const file of readdirSync(dir).filter((f) => f.endsWith(".c")))
+    for (const [name, file] of sources)
     {
-        const name = file.slice(0, -2);
         const elf = join(root, "programs", `${name}.elf`);
         if (!existsSync(elf))
         {
             console.warn(`skipping ${name}: programs/${name}.elf not built`);
             continue;
         }
-        const source = readFileSync(join(dir, file), "utf8");
+        const source = readFileSync(file, "utf8");
         const ram = ramOf(source);
         list.push({
             name,
