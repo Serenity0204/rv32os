@@ -101,6 +101,20 @@ private:
     Word fetch();
     void execute(Word instr);
 
+    // decode depends on the instruction word only, so the cache is keyed by it and never invalidated
+    using Handler = void (*)(Machine&, Word);
+    static constexpr std::size_t DECODE_CACHE_SIZE = 4096;
+    struct DecodeEntry
+    {
+        Word instr;
+        Handler fn;
+    };
+    DecodeEntry decodeCache[DECODE_CACHE_SIZE];
+    static Handler decode(Word instr);
+    static void execIllegal(Machine& m, Word instr);
+    static void execNop(Machine& m, Word instr);
+    static void execEcall(Machine& m, Word instr);
+
     // M and Bare are physical, U goes through satp and the TLB; faults raise a trap
     bool translate(Addr vaddr, AccessType access, Addr& paddr);
     bool walk(Addr vaddr, AccessType access, Addr& paddr);

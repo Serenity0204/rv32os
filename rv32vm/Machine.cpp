@@ -6,6 +6,8 @@
 
 Machine::Machine(std::size_t hartId, Cluster& cluster) : hartId(hartId), cluster(cluster), bus(cluster.getBus())
 {
+    // slot i holds i ^ 1, whose hash is itself, so no lookup can match an unfilled slot
+    for (std::size_t i = 0; i < DECODE_CACHE_SIZE; i++) this->decodeCache[i] = {static_cast<Word>(i ^ 1), execIllegal};
     this->reset();
 }
 
@@ -52,9 +54,22 @@ Word Machine::fetch()
     return instr;
 }
 
-void Machine::execute(Word instr)
+void Machine::execIllegal(Machine& m, Word instr)
 {
+    m.raiseIllegal(instr);
+}
 
+void Machine::execNop(Machine&, Word)
+{
+}
+
+void Machine::execEcall(Machine& m, Word)
+{
+    Executor::execECALL(m);
+}
+
+Machine::Handler Machine::decode(Word instr)
+{
     Opcode op = Decoder::opcode(instr);
     Func3 func3 = Decoder::func3(instr);
     Func7 func7 = Decoder::func7(instr);
@@ -69,34 +84,24 @@ void Machine::execute(Word instr)
             switch (func3)
             {
             case Func3::MUL:
-                Executor::execMUL(*this, instr);
-                break;
+                return Executor::execMUL;
             case Func3::MULH:
-                Executor::execMULH(*this, instr);
-                break;
+                return Executor::execMULH;
             case Func3::MULHSU:
-                Executor::execMULHSU(*this, instr);
-                break;
+                return Executor::execMULHSU;
             case Func3::MULHU:
-                Executor::execMULHU(*this, instr);
-                break;
+                return Executor::execMULHU;
             case Func3::DIV:
-                Executor::execDIV(*this, instr);
-                break;
+                return Executor::execDIV;
             case Func3::DIVU:
-                Executor::execDIVU(*this, instr);
-                break;
+                return Executor::execDIVU;
             case Func3::REM:
-                Executor::execREM(*this, instr);
-                break;
+                return Executor::execREM;
             case Func3::REMU:
-                Executor::execREMU(*this, instr);
-                break;
+                return Executor::execREMU;
             default:
-                this->raiseIllegal(instr);
-                break;
+                return execIllegal;
             }
-            break;
         }
 
         switch (func3)
@@ -105,91 +110,68 @@ void Machine::execute(Word instr)
             switch (func7)
             {
             case Func7::ADD_SRL:
-                Executor::execADD(*this, instr);
-                break;
+                return Executor::execADD;
             case Func7::SUB_SRA:
-                Executor::execSUB(*this, instr);
-                break;
+                return Executor::execSUB;
             default:
-                this->raiseIllegal(instr);
-                break;
+                return execIllegal;
             }
-            break;
 
         case Func3::SLL:
             if (func7 != Func7::ADD_SRL)
             {
-                this->raiseIllegal(instr);
-                break;
+                return execIllegal;
             }
-            Executor::execSLL(*this, instr);
-            break;
+            return Executor::execSLL;
 
         case Func3::SLT:
             if (func7 != Func7::ADD_SRL)
             {
-                this->raiseIllegal(instr);
-                break;
+                return execIllegal;
             }
-            Executor::execSLT(*this, instr);
-            break;
+            return Executor::execSLT;
 
         case Func3::SLTU:
             if (func7 != Func7::ADD_SRL)
             {
-                this->raiseIllegal(instr);
-                break;
+                return execIllegal;
             }
-            Executor::execSLTU(*this, instr);
-            break;
+            return Executor::execSLTU;
 
         case Func3::XOR:
             if (func7 != Func7::ADD_SRL)
             {
-                this->raiseIllegal(instr);
-                break;
+                return execIllegal;
             }
-            Executor::execXOR(*this, instr);
-            break;
+            return Executor::execXOR;
 
         case Func3::SRL_SRA:
             switch (func7)
             {
             case Func7::ADD_SRL:
-                Executor::execSRL(*this, instr);
-                break;
+                return Executor::execSRL;
             case Func7::SUB_SRA:
-                Executor::execSRA(*this, instr);
-                break;
+                return Executor::execSRA;
             default:
-                this->raiseIllegal(instr);
-                break;
+                return execIllegal;
             }
-
-            break;
 
         case Func3::OR:
             if (func7 != Func7::ADD_SRL)
             {
-                this->raiseIllegal(instr);
-                break;
+                return execIllegal;
             }
-            Executor::execOR(*this, instr);
-            break;
+            return Executor::execOR;
 
         case Func3::AND:
             if (func7 != Func7::ADD_SRL)
             {
-                this->raiseIllegal(instr);
-                break;
+                return execIllegal;
             }
-            Executor::execAND(*this, instr);
-            break;
+            return Executor::execAND;
         default:
-            this->raiseIllegal(instr);
-            break;
+            return execIllegal;
         }
-        break;
     }
 
     // I-Type Instructions (Immediate)
@@ -197,252 +179,198 @@ void Machine::execute(Word instr)
         switch (func3)
         {
         case Func3::ADD_SUB:
-            Executor::execADDI(*this, instr);
-            break;
+            return Executor::execADDI;
 
         case Func3::SLL:
             if (func7 != Func7::ADD_SRL)
             {
-                this->raiseIllegal(instr);
-                break;
+                return execIllegal;
             }
-            Executor::execSLLI(*this, instr);
-            break;
+            return Executor::execSLLI;
 
         case Func3::SLT:
-            Executor::execSLTI(*this, instr);
-            break;
+            return Executor::execSLTI;
 
         case Func3::SLTU:
-            Executor::execSLTIU(*this, instr);
-            break;
+            return Executor::execSLTIU;
 
         case Func3::XOR:
-            Executor::execXORI(*this, instr);
-            break;
+            return Executor::execXORI;
 
         case Func3::SRL_SRA:
             switch (func7)
             {
             case Func7::ADD_SRL:
-                Executor::execSRLI(*this, instr);
-                break;
+                return Executor::execSRLI;
             case Func7::SUB_SRA:
-                Executor::execSRAI(*this, instr);
-                break;
+                return Executor::execSRAI;
             default:
-                this->raiseIllegal(instr);
-                break;
+                return execIllegal;
             }
-            break;
 
         case Func3::OR:
-            Executor::execORI(*this, instr);
-            break;
+            return Executor::execORI;
 
         case Func3::AND:
-            Executor::execANDI(*this, instr);
-            break;
+            return Executor::execANDI;
         default:
-            this->raiseIllegal(instr);
-            break;
+            return execIllegal;
         }
-        break;
 
     // S-Type Instructions (Store)
     case Opcode::STORE:
         switch (func3)
         {
         case Func3::SB:
-            Executor::execSB(*this, instr);
-            break;
+            return Executor::execSB;
         case Func3::SH:
-            Executor::execSH(*this, instr);
-            break;
+            return Executor::execSH;
         case Func3::SW:
-            Executor::execSW(*this, instr);
-            break;
+            return Executor::execSW;
         default:
-            this->raiseIllegal(instr);
-            break;
+            return execIllegal;
         }
-        break;
 
     // B-Type Instructions (Branch)
     case Opcode::B_Type:
         switch (func3)
         {
         case Func3::BEQ:
-            Executor::execBEQ(*this, instr);
-            break;
+            return Executor::execBEQ;
         case Func3::BNE:
-            Executor::execBNE(*this, instr);
-            break;
+            return Executor::execBNE;
         case Func3::BLT:
-            Executor::execBLT(*this, instr);
-            break;
+            return Executor::execBLT;
         case Func3::BGE:
-            Executor::execBGE(*this, instr);
-            break;
+            return Executor::execBGE;
         case Func3::BLTU:
-            Executor::execBLTU(*this, instr);
-            break;
+            return Executor::execBLTU;
         case Func3::BGEU:
-            Executor::execBGEU(*this, instr);
-            break;
+            return Executor::execBGEU;
         default:
-            this->raiseIllegal(instr);
-            break;
+            return execIllegal;
         }
-        break;
 
     // Load Instructions
     case Opcode::LOAD:
         switch (func3)
         {
         case Func3::LB:
-            Executor::execLB(*this, instr);
-            break;
+            return Executor::execLB;
         case Func3::LH:
-            Executor::execLH(*this, instr);
-            break;
+            return Executor::execLH;
         case Func3::LW:
-            Executor::execLW(*this, instr);
-            break;
+            return Executor::execLW;
         case Func3::LBU:
-            Executor::execLBU(*this, instr);
-            break;
+            return Executor::execLBU;
         case Func3::LHU:
-            Executor::execLHU(*this, instr);
-            break;
+            return Executor::execLHU;
         default:
-            this->raiseIllegal(instr);
-            break;
+            return execIllegal;
         }
-        break;
 
     // U-Type & J-Type (Direct Handlers)
     case Opcode::LUI:
-        Executor::execLUI(*this, instr);
-        break;
+        return Executor::execLUI;
     case Opcode::AUIPC:
-        Executor::execAUIPC(*this, instr);
-        break;
+        return Executor::execAUIPC;
     case Opcode::JAL:
-        Executor::execJAL(*this, instr);
-        break;
+        return Executor::execJAL;
     case Opcode::JALR:
-        Executor::execJALR(*this, instr);
-        break;
+        return Executor::execJALR;
 
     case Opcode::SYSTEM:
         switch (func3)
         {
         case Func3::ECALL_EBREAK:
             if (instr == INSTR_ECALL)
-                Executor::execECALL(*this);
+                return execEcall;
             else if (instr == INSTR_EBREAK)
-                Executor::execEBREAK(*this, instr);
+                return Executor::execEBREAK;
             else if (instr == INSTR_MRET)
-                Executor::execMRET(*this, instr);
+                return Executor::execMRET;
             else if (instr == INSTR_WFI)
-                Executor::execWFI(*this, instr);
+                return Executor::execWFI;
             else if ((instr & SFENCE_VMA_MASK) == SFENCE_VMA_MATCH)
-                Executor::execSFENCEVMA(*this, instr);
+                return Executor::execSFENCEVMA;
             else
-                this->raiseIllegal(instr);
-            break;
+                return execIllegal;
         case Func3::CSRRW:
-            Executor::execCSRRW(*this, instr);
-            break;
+            return Executor::execCSRRW;
         case Func3::CSRRS:
-            Executor::execCSRRS(*this, instr);
-            break;
+            return Executor::execCSRRS;
         case Func3::CSRRC:
-            Executor::execCSRRC(*this, instr);
-            break;
+            return Executor::execCSRRC;
         case Func3::CSRRWI:
-            Executor::execCSRRWI(*this, instr);
-            break;
+            return Executor::execCSRRWI;
         case Func3::CSRRSI:
-            Executor::execCSRRSI(*this, instr);
-            break;
+            return Executor::execCSRRSI;
         case Func3::CSRRCI:
-            Executor::execCSRRCI(*this, instr);
-            break;
+            return Executor::execCSRRCI;
         default:
-            this->raiseIllegal(instr);
-            break;
+            return execIllegal;
         }
-        break;
 
     case Opcode::AMO:
         if (func3 != Func3::AMO_W)
         {
-            this->raiseIllegal(instr);
-            break;
+            return execIllegal;
         }
         switch (Decoder::func5(instr))
         {
         case Func5::LR:
-            Executor::execLR(*this, instr);
-            break;
+            return Executor::execLR;
         case Func5::SC:
-            Executor::execSC(*this, instr);
-            break;
+            return Executor::execSC;
         case Func5::AMOSWAP:
-            Executor::execAMOSWAP(*this, instr);
-            break;
+            return Executor::execAMOSWAP;
         case Func5::AMOADD:
-            Executor::execAMOADD(*this, instr);
-            break;
+            return Executor::execAMOADD;
         case Func5::AMOXOR:
-            Executor::execAMOXOR(*this, instr);
-            break;
+            return Executor::execAMOXOR;
         case Func5::AMOAND:
-            Executor::execAMOAND(*this, instr);
-            break;
+            return Executor::execAMOAND;
         case Func5::AMOOR:
-            Executor::execAMOOR(*this, instr);
-            break;
+            return Executor::execAMOOR;
         case Func5::AMOMIN:
-            Executor::execAMOMIN(*this, instr);
-            break;
+            return Executor::execAMOMIN;
         case Func5::AMOMAX:
-            Executor::execAMOMAX(*this, instr);
-            break;
+            return Executor::execAMOMAX;
         case Func5::AMOMINU:
-            Executor::execAMOMINU(*this, instr);
-            break;
+            return Executor::execAMOMINU;
         case Func5::AMOMAXU:
-            Executor::execAMOMAXU(*this, instr);
-            break;
+            return Executor::execAMOMAXU;
         default:
-            this->raiseIllegal(instr);
-            break;
+            return execIllegal;
         }
-        break;
 
     // Memory Ordering Instructions (FENCE)
     case Opcode::MISC_MEM:
         switch (func3)
         {
         case Func3::FENCE:
-            // NOP for this simulator
-            break;
+            return execNop;
         case Func3::FENCE_I:
-            // NOP for this simulator
-            break;
+            return execNop;
         default:
-            this->raiseIllegal(instr);
-            break;
+            return execIllegal;
         }
-        break;
     default:
-        this->raiseIllegal(instr);
-        break;
+        return execIllegal;
     }
 }
+
+void Machine::execute(Word instr)
+{
+    DecodeEntry& e = this->decodeCache[(instr ^ (instr >> 12)) & (DECODE_CACHE_SIZE - 1)];
+    if (e.instr != instr)
+    {
+        e.instr = instr;
+        e.fn = decode(instr);
+    }
+    e.fn(*this, instr);
+}
+
 
 void Machine::step()
 {
