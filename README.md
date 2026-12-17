@@ -10,6 +10,8 @@ Features:
 * Processes, threads, mutexes, join/exit
 * On-disk filesystem behind a VFS layer
 * Interrupt-driven console: a reader sleeps, the others keep running
+* Framebuffer (320x200) and keyboard devices; native SDL2 window and web canvas
+* Runs Doom (doomgeneric, fetched) on top of the kernel
 
 ## Architecture
 ```mermaid
@@ -33,8 +35,8 @@ flowchart TB
         CPU["Harts ×N<br/>RV32IMA + Zicsr"] --> MMU["Sv32 MMU + TLB"]
         MMU --> BUS["Bus"]
         CPU --> BUS
-        BUS --> RAM["RAM 8 MB"]
-        BUS --> DEV["CLINT · UART · Block device<br/>Debug port · RTC · SysCon"]
+        BUS --> RAM["RAM 8..64 MB"]
+        BUS --> DEV["CLINT · UART · Block device<br/>Debug port · RTC · SysCon<br/>Framebuffer · Keyboard"]
     end
 
     APP -- "ecall / page fault / interrupt" --> TRAP
@@ -54,7 +56,9 @@ The kernel and the machine meet only through hardware: the machine loads `kernel
 | `0x1000_1000` | Block device (4 KB block per command, DMA) |
 | `0x1000_2000` | Debug port (log / stats / panic channels) |
 | `0x1000_3000` | RTC (ms) |
-| `0x8000_0000` | RAM 8 MB: kernel image, page-table pool, heap, per-hart 64 KB stacks (4 reserved) · user frame pool from `0x8040_0000` · BootInfo at the top |
+| `0x1000_4000` | Framebuffer: 320x200 XRGB8888 |
+| `0x1000_5000` | Keyboard: FIFO of key press/release events |
+| `0x8000_0000` | RAM (8 MB by default, `-ram MB` 8..64): kernel image, page-table pool, heap, per-hart 64 KB stacks (4 reserved) · user frame pool from `0x8040_0000` · BootInfo at the top |
 
 CSRs: the usual M-mode set plus `satp` (0x180). Non-standard on purpose: there is no S-mode, yet `satp`, the Sv32 walk and `sfence.vma` follow the privileged spec and translate U-mode accesses; M-mode is always physical. `sfence.vma` also flushes every hart's TLB.
 
@@ -164,13 +168,37 @@ The kernel keeps its own `PageTable` (HashMap) for swap slots, permissions and l
 bash build.sh [Release|Debug]   # ./rv32os, build/kernel.elf, build/disk.img, programs/*.elf
 bash clean.sh
 
-./rv32os programs/<a.elf> [programs/<b.elf> ...] [-logs] [-persist] [-cores N]
+./rv32os programs/<a.elf> [programs/<b.elf> ...] [-logs] [-persist] [-cores N] [-ram MB] [-nogui] [-fbdump PATH] [-keys STR]
 ./rv32os -raw test.elf        # bare-metal ELF in M-mode, no kernel
 ```
 * `-logs`: print the kernel log · `-persist`: write the disk back to `build/disk.img`
 * `-cores N`: number of harts, 1..4 (default 1)
+* `-ram MB`: guest RAM, 8..64 (default 8)
+* `-nogui`: no SDL2 window · `-fbdump PATH`: write the last presented frame as a P6 PPM · `-keys STR`: type STR into the keyboard FIFO at start
+* A program can take arguments: quote it with its arguments, e.g. `./rv32os "programs/doom.elf -timedemo demo1"` (argc/argv on its main stack).
 * Stdin is the console; end of input makes `read` return 0.
 * New program: add `user/programs/<name>.c` (only `user/lib/` available) and rebuild. Use Release unless debugging the machine.
+
+### Syscalls 18-20
+| ID | Call | Does |
+|---|---|---|
+| 18 | `SYS_FB_INFO` | writes `{width, height}` of the framebuffer |
+| 19 | `SYS_FB_PRESENT` | copies the pixel buffer to the framebuffer and shows the frame |
+| 20 | `SYS_KEY_POLL` | next key event from the keyboard FIFO |
+
+Wrappers: `fb_info`, `fb_present`, `key_poll` in `user/lib/syscall.h`.
+
+### Doom
+Doom runs through [doomgeneric](https://github.com/ozkl/doomgeneric) (`user/doom/doomgeneric_rv32os.c`). The sources (pinned commit, into `third_party/`) and the shareware `doom1.wad` (into `build/`) are fetched, not committed.
+```bash
+sudo apt install libsdl2-dev     # optional: without SDL2 the build is headless (use -fbdump)
+bash scripts/fetch_doom.sh       # doomgeneric + doom1.wad (DOOM_WAD=/path uses a local WAD)
+bash build.sh                    # builds programs/doom.elf and packs it and the WAD into the disk
+./rv32os programs/doom.elf -ram 32
+```
+* Needs `-ram 32`. Headless: add `-nogui -fbdump out.ppm`; `-exitafter N` (a Doom argument) quits after N frames: `./rv32os "programs/doom.elf -timedemo demo1 -exitafter 50" -ram 32 -nogui -fbdump out.ppm`.
+* Controls: arrows move, Ctrl fires, Space uses/opens, Shift runs, Alt strafes, Enter and Esc for the menu, F1..F12 as in Doom.
+* `scripts/run_tests.sh` runs this timedemo as a smoke test when `programs/doom.elf` exists.
 
 ## Web demo
 Live at https://serenity0204.github.io/rv32os/: the same simulator compiled to WebAssembly runs the kernel and the programs in the browser.
@@ -179,6 +207,7 @@ bash build.sh                                    # kernel, programs, disk
 bash web/wasm/build.sh                           # web/src/generated/rv32os.{mjs,wasm}, needs Emscripten (web/wasm/EMSDK_VERSION)
 cd web && npm ci && npm run assets && npm run dev
 ```
+* The page has a Display card (canvas) for the framebuffer; click it to send keys to the guest. Doom is in the program list when `bash scripts/fetch_doom.sh` ran before `bash build.sh` and `npm run assets` (the Pages build does this), with 32 MB RAM.
 * A new `user/programs/*.c` appears in the page after `bash build.sh` and `npm run assets`. Put a `// description` comment on its first line to label it.
 
 ## Testing
@@ -188,6 +217,9 @@ bash scripts/run_tests.sh [names]        # 20 programs + test4_eof + stdin_idle 
 bash scripts/run_isa_tests.sh [names]    # bare-metal ISA tests in tests/isa (optional <name>.cores)
 bash scripts/compile_kernel.sh --check   # kernel compiles freestanding, no warnings
 ```
+
+## Licences
+doomgeneric is GPLv2 and Doom's id Software code is GPL; both are fetched by `scripts/fetch_doom.sh` into `third_party/` (git-ignored), not vendored. The shareware `doom1.wad` is downloaded into `build/` and is not committed or covered by this repository's licence.
 
 ## Example Output
 `./rv32os programs/test3.elf -logs`
@@ -242,5 +274,5 @@ Page Table Walks         :          8
 - [X] More Syscalls
 - [X] Filesystem
 - [X] Configurable Scheduling/Swap Policies
-- [ ] Add SDL2
+- [X] Add SDL2 (framebuffer and keyboard, Doom)
 - [ ] Add Host networking

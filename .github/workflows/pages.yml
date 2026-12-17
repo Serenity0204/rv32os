@@ -48,6 +48,10 @@ jobs:
     - name: Put the toolchain on PATH
       run: echo "$HOME/riscv/$RISCV_TOOLCHAIN/bin" >> "$GITHUB_PATH"
 
+    # before the build: CMake adds doom.elf and the WAD to the disk only when they are there, and gen-assets lists doom from programs/doom.elf
+    - name: Fetch Doom (doomgeneric and the shareware WAD)
+      run: bash scripts/fetch_doom.sh
+
     - name: Build the kernel, programs, disk and native simulator
       run: bash build.sh Release
 

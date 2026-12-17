@@ -45,6 +45,10 @@ jobs:
         riscv64-unknown-elf-g++ --version
         riscv64-unknown-elf-gcc -print-multi-lib | grep -q '^rv32im/ilp32;'
 
+    # build.sh then compiles doom.elf and run_tests.sh runs its timedemo smoke test
+    - name: Fetch Doom (doomgeneric and the shareware WAD)
+      run: bash scripts/fetch_doom.sh
+
     - name: Build
       run: bash build.sh Release
 
