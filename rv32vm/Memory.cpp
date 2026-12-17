@@ -7,20 +7,10 @@ Memory::Memory(Addr size)
 
 Word Memory::load(Addr offset, std::size_t size)
 {
-    Word value = 0;
-    for (std::size_t i = 0; i < size; ++i)
-    {
-        Word word = static_cast<Word>(this->memory[offset + i]) << (i * 8);
-        value |= word;
-    }
-    return value;
+    return rawLoad(this->memory.data() + offset, size);
 }
 
 void Memory::store(Addr offset, std::size_t size, Word value)
 {
-    for (std::size_t i = 0; i < size; ++i)
-    {
-        Word word = (value >> (i * 8)) & 0xFF;
-        this->memory[offset + i] = word;
-    }
+    rawStore(this->memory.data() + offset, size, value);
 }

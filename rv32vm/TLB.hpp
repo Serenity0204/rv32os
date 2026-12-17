@@ -26,6 +26,8 @@ private:
         Word asid = 0;
         // vaddr >> 12, the low 10 bits are 0 for a megapage
         Addr vpn = 0;
+        // bits of the vpn that must match: all, or all but the low 10 for a megapage
+        Addr vpnMask = ~static_cast<Addr>(0);
         Addr ppn = 0;
         bool megapage = false;
         bool canRead = false;

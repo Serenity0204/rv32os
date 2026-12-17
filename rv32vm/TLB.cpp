@@ -8,12 +8,12 @@ TLB::TLB()
 
 bool TLB::covers(const Entry& e, Addr vpn)
 {
-    return e.megapage ? (e.vpn >> 10) == (vpn >> 10) : e.vpn == vpn;
+    return ((e.vpn ^ vpn) & e.vpnMask) == 0;
 }
 
 bool TLB::matches(const Entry& e, Word asid, Addr vpn)
 {
-    return e.valid && (e.global || e.asid == asid) && TLB::covers(e, vpn);
+    return TLB::covers(e, vpn) && e.valid && (e.global || e.asid == asid);
 }
 
 int TLB::find(Word asid, Addr vpn) const
@@ -83,6 +83,7 @@ void TLB::insert(Word asid, Addr vaddr, Word pte, bool megapage)
     e.vpn = vpn;
     e.ppn = pte >> PTE_PPN_SHIFT;
     e.megapage = megapage;
+    e.vpnMask = megapage ? ~static_cast<Addr>(SV32_VPN_MASK) : ~static_cast<Addr>(0);
     e.canRead = (pte & PTE_R) != 0;
     e.canWrite = (pte & PTE_W) != 0;
     e.canExecute = (pte & PTE_X) != 0;
