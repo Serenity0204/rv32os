@@ -3,6 +3,7 @@
 #include "CLINT.hpp"
 #include "Cluster.hpp"
 #include "DebugPort.hpp"
+#include "Display.hpp"
 #include "DiskImage.hpp"
 #include "Framebuffer.hpp"
 #include "Keyboard.hpp"
@@ -56,6 +57,8 @@ static bool kernelBooted = false;
 static bool persistDisk = false;
 static std::string keysToType;
 static std::string fbDumpPath;
+static bool useGui = true;
+static Display* display = nullptr;
 static std::size_t numCores = 1;
 static Addr ramSize = MEMORY_SIZE;
 
@@ -155,6 +158,8 @@ static void flushBoard()
         outFile << port.getChannel(DEBUG_CHANNEL_PROCESS_STATS);
     }
 
+    delete display;
+    display = nullptr;
     delete board;
     board = nullptr;
 }
@@ -289,7 +294,11 @@ static void runMachine(uint64_t maxSteps)
     for (uint64_t steps = 1; steps <= maxSteps && !sysCon.isPoweredOff(); ++steps)
     {
         cluster.step();
-        if ((steps & (UART_POLL_INTERVAL - 1)) == 0) board->uart.pollInput();
+        if ((steps & (UART_POLL_INTERVAL - 1)) == 0)
+        {
+            board->uart.pollInput();
+            if (display != nullptr && display->poll()) sysCon.store(0, 4, 0);
+        }
     }
 }
 
@@ -372,7 +381,7 @@ int main(int argc, char* argv[])
 {
     if (argc < 2)
     {
-        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N> <-ram MB> <-keys STR> <-fbdump PATH>\n";
+        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N> <-ram MB> <-keys STR> <-fbdump PATH> <-nogui>\n";
         std::cout << "       ./rv32os -raw <bare-metal elf> <-cores N> <-ram MB>\n";
         return 1;
     }
@@ -393,6 +402,7 @@ int main(int argc, char* argv[])
     persistDisk = parseEnablePersist(args);
     keysToType = parseOptionValue(args, "-keys");
     fbDumpPath = parseOptionValue(args, "-fbdump");
+    for (const std::string& arg : args) useGui = useGui && arg != "-nogui";
     std::vector<std::string> filenames = parseELFFiles(args);
 
     // every program on the command line is rewritten from the host file, so a rebuilt ELF replaces a stale copy
@@ -416,6 +426,15 @@ int main(int argc, char* argv[])
         board->keyboard.push(static_cast<Byte>(c), false);
     }
     if (!writeBootInfo(filenames)) return 1;
+
+    if (useGui)
+    {
+        display = new Display(&board->framebuffer, &board->keyboard);
+        board->framebuffer.setPresentCallback([]()
+        {
+            if (display->present()) board->sysCon.store(0, 4, 0);
+        });
+    }
 
     return runKernel();
 }

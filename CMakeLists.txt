@@ -21,12 +21,26 @@ include_directories(
 
 file(GLOB_RECURSE SOURCES 
     "main.cpp"
+    "Display.cpp"
     "rv32vm/*.cpp"
     "tools/DiskImage.cpp"
 )
 
 add_executable(rv32os ${SOURCES})
 target_compile_definitions(rv32os PRIVATE DISK_IMAGE_PATH="${CMAKE_BINARY_DIR}/disk.img" KERNEL_IMAGE_PATH="${CMAKE_BINARY_DIR}/kernel.elf")
+
+find_package(SDL2 QUIET)
+if(SDL2_FOUND)
+    target_compile_definitions(rv32os PRIVATE RV32OS_SDL)
+    if(TARGET SDL2::SDL2)
+        target_link_libraries(rv32os PRIVATE SDL2::SDL2)
+    else()
+        target_include_directories(rv32os PRIVATE ${SDL2_INCLUDE_DIRS})
+        target_link_libraries(rv32os PRIVATE ${SDL2_LIBRARIES})
+    endif()
+else()
+    message(STATUS "SDL2 not found, building headless")
+endif()
 
 add_executable(mkdisk tools/mkdisk.cpp tools/DiskImage.cpp)
 set_target_properties(mkdisk PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

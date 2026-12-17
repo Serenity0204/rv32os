@@ -237,7 +237,7 @@ run_test test21 10 "" "programs/test21.elf alpha beta;" \
     "+terminated with code 3"
 
 # the framebuffer and keyboard have no web counterpart yet, so the web parity tests skip this run (it is not a plain run_test line)
-RUN_EXTRA_ARGS="-keys ab -fbdump $OUT_DIR/test22.ppm" run_test test22 10 "" "programs/test22.elf" \
+RUN_EXTRA_ARGS="-nogui -keys ab -fbdump $OUT_DIR/test22.ppm" run_test test22 10 "" "programs/test22.elf" \
     "+fb 320x200" \
     "+key a down" \
     "+key a up" \
