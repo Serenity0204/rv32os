@@ -2,6 +2,7 @@
 #include "ELFDefs.hpp"
 #include "Format.hpp"
 #include "KernelAlias.hpp"
+#include "Kernel.hpp"
 #include "Logger.hpp"
 #include "Mem.hpp"
 #include "Segment.hpp"
@@ -16,11 +17,52 @@ static bool readAt(FileHandleInterface* file, int offset, void* out, size_t size
     return true;
 }
 
-int Loader::loadELF(const klib::String& filename)
+bool Loader::setupArgs(Thread* thread, const klib::Vector<klib::String>& argv)
 {
+    size_t argc = argv.size();
+    klib::Vector<Addr> pointers;
+    Addr sp = thread->getTrapFrame().regs[2];
+    for (size_t i = 0; i < argc; ++i)
+    {
+        size_t size = argv[i].size() + 1;
+        sp -= static_cast<Addr>(size);
+        if (!Kernel::storeThreadBytes(thread, sp, reinterpret_cast<const Byte*>(argv[i].c_str()), size)) return false;
+        pointers.push_back(sp);
+    }
+    pointers.push_back(0);
+
+    sp &= ~static_cast<Addr>(15);
+    sp -= static_cast<Addr>(pointers.size() * sizeof(Word));
+    sp &= ~static_cast<Addr>(15);
+    for (size_t i = 0; i < pointers.size(); ++i)
+    {
+        if (!Kernel::storeThreadWord(thread, sp + static_cast<Addr>(i * sizeof(Word)), pointers[i])) return false;
+    }
+
+    TrapFrame& frame = thread->getTrapFrame();
+    frame.regs[2] = sp;
+    frame.regs[10] = static_cast<Word>(argc);
+    frame.regs[11] = sp;
+    return true;
+}
+
+int Loader::loadELF(const klib::String& commandLine)
+{
+    klib::Vector<klib::String> argv;
+    size_t i = 0;
+    while (i < commandLine.size())
+    {
+        while (i < commandLine.size() && commandLine[i] == ' ') ++i;
+        size_t start = i;
+        while (i < commandLine.size() && commandLine[i] != ' ') ++i;
+        if (i > start) argv.push_back(klib::String(commandLine.c_str() + start, i - start));
+    }
+    if (argv.empty()) return -1;
+
+    const klib::String& filename = argv[0];
     FileHandleInterface* file = K_VFS->open(filename);
     if (file == nullptr) return -1;
-    int pid = Loader::loadFromFile(filename, file);
+    int pid = Loader::loadFromFile(filename, argv, file);
     if (file != nullptr)
     {
         file->close();
@@ -29,7 +71,7 @@ int Loader::loadELF(const klib::String& filename)
     return pid;
 }
 
-int Loader::loadFromFile(const klib::String& filename, FileHandleInterface*& file)
+int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::String>& argv, FileHandleInterface*& file)
 {
     // elf header
     ELF32Header ehdr;
@@ -105,6 +147,12 @@ int Loader::loadFromFile(const klib::String& filename, FileHandleInterface*& fil
         // create main thread fails, kill the process
         process->setActive(false);
         LOG(LOADER, ERROR, "Create process failed " + filename);
+        return -1;
+    }
+    if (!Loader::setupArgs(mainThread, argv))
+    {
+        process->setActive(false);
+        LOG(LOADER, ERROR, "Argument setup failed " + filename);
         return -1;
     }
     mainThread->setState(ThreadState::READY);

@@ -71,6 +71,7 @@ check_test() {
 }
 
 # run_test <name> <timeout seconds> <stdin text or ""> <elf list> <spec>...
+# elf list: space separated; with a ';' it is split on ';' instead, so an entry can carry arguments ("a.elf x y;b.elf")
 # spec: "+text" output must contain text, "-text" must not contain text, "~regex" must match (grep -E)
 run_test() {
     local name="$1"
@@ -83,8 +84,11 @@ run_test() {
 
     local out="$OUT_DIR/$name.out"
     local cores_arg="${RUN_CORES_ARG-$CORES_ARG}"
+    local -a progs
+    if [[ "$elfs" == *";"* ]]; then IFS=';' read -ra progs <<< "$elfs"; else read -ra progs <<< "$elfs"; fi
     local elf
-    for elf in $elfs; do
+    for elf in "${progs[@]}"; do
+        elf="${elf%% *}"
         if [ ! -f "$elf" ]; then
             echo "FAIL $name: missing $elf"
             FAILED=$((FAILED + 1))
@@ -96,9 +100,9 @@ run_test() {
     local start end status
     start=$(date +%s.%N)
     if [ -n "$input" ]; then
-        printf '%s\n' "$input" | timeout "$limit" $BIN $elfs -logs $cores_arg $RUN_ARGS > "$out" 2>&1
+        printf '%s\n' "$input" | timeout "$limit" $BIN "${progs[@]}" -logs $cores_arg $RUN_ARGS > "$out" 2>&1
     else
-        timeout "$limit" $BIN $elfs -logs $cores_arg $RUN_ARGS < /dev/null > "$out" 2>&1
+        timeout "$limit" $BIN "${progs[@]}" -logs $cores_arg $RUN_ARGS < /dev/null > "$out" 2>&1
     fi
     status=$?
     end=$(date +%s.%N)
@@ -223,6 +227,13 @@ run_test test20 30 "" "programs/test20.elf" \
     "+[SMP Test] SUCCESS." \
     "-FAILURE" \
     "+terminated with code 0"
+
+run_test test21 10 "" "programs/test21.elf alpha beta;" \
+    "+argc=3" \
+    "+argv[0]=programs/test21.elf" \
+    "+argv[1]=alpha" \
+    "+argv[2]=beta" \
+    "+terminated with code 3"
 
 # always 4 harts: secondaries must retire real work (parked ones only ~13 instructions)
 RUN_CORES_ARG="-cores 4" run_test smp 60 "" "programs/test20.elf programs/test10.elf" \

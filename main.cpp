@@ -197,12 +197,19 @@ static bool parseRam(const std::vector<std::string>& args)
     return true;
 }
 
+// an entry is "path.elf arg1 arg2": the path is its first word
+static std::string programPath(const std::string& entry)
+{
+    return entry.substr(0, entry.find(' '));
+}
+
 static std::vector<std::string> parseELFFiles(const std::vector<std::string>& args)
 {
     std::vector<std::string> elfFiles;
     for (const std::string& arg : args)
     {
-        if (arg.size() >= 4 && arg.substr(arg.size() - 4) == ".elf")
+        std::string path = programPath(arg);
+        if (path.size() >= 4 && path.substr(path.size() - 4) == ".elf")
             elfFiles.push_back(arg);
     }
     return elfFiles;
@@ -358,8 +365,9 @@ int main(int argc, char* argv[])
         std::cerr << "Warning: no disk image at " << DISK_IMAGE_PATH << ", starting with an empty disk." << std::endl;
         image.format();
     }
-    for (const std::string& filename : filenames)
+    for (const std::string& entry : filenames)
     {
+        std::string filename = programPath(entry);
         if (!std::ifstream(filename)) continue;
         image.removeFile(filename);
         image.addHostFile(filename, filename);

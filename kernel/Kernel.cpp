@@ -339,6 +339,11 @@ bool Kernel::storeThreadWord(Thread* thread, Addr addr, Word value)
     return Kernel::copyGuest(thread, addr, bytes, 4, true);
 }
 
+bool Kernel::storeThreadBytes(Thread* thread, Addr addr, const Byte* data, size_t n)
+{
+    return Kernel::copyGuest(thread, addr, const_cast<Byte*>(data), n, true);
+}
+
 bool Kernel::copyFromGuest(Addr addr, klib::Vector<Byte>& out, size_t n)
 {
     out.resize(n);

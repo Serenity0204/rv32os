@@ -34,7 +34,8 @@ export function extractTests(scriptPath = join(root, "scripts", "run_tests.sh"))
             timeoutSeconds: Number(timeout),
             // run_tests.sh: non-empty -> printf '%s\n' input, empty -> EOF at once
             input: input === "" ? null : input + "\n",
-            programs: elfs.split(/\s+/).filter(Boolean),
+            // a ';' splits the entries instead of spaces, so an entry can carry arguments
+            programs: (elfs.includes(";") ? elfs.split(";") : elfs.split(/\s+/)).filter(Boolean),
             specs: specs.map((s) => ({ kind: s[0], text: s.slice(1) })),
         });
     }

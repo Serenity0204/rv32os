@@ -90,6 +90,7 @@ public:
     static bool readGuestString(Addr addr, klib::String& out, size_t maxLen);
     // same page walk for a thread that is not running; false on an invalid address, nobody is killed
     static bool storeThreadWord(Thread* thread, Addr addr, Word value);
+    static bool storeThreadBytes(Thread* thread, Addr addr, const Byte* data, size_t n);
 
 private:
     // frame of the thread to run next, nullptr when every thread terminated or nothing can ever run
