@@ -18,6 +18,8 @@ public:
     Cluster& operator=(const Cluster&) = delete;
 
     inline Bus& getBus() { return this->bus; }
+    inline Addr getRamSize() const { return this->ramSize; }
+    inline void setRamSize(Addr size) { this->ramSize = size; }
     inline std::size_t getNumHarts() const { return this->harts.size(); }
     inline Machine& hart(std::size_t index) { return *this->harts[index]; }
 
@@ -39,6 +41,7 @@ public:
 
 private:
     Bus bus;
+    Addr ramSize = MEMORY_SIZE;
     std::vector<std::unique_ptr<Machine>> harts;
     CLINT* clint = nullptr;
     UART* uart = nullptr;

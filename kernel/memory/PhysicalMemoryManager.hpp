@@ -15,7 +15,7 @@ class PhysicalMemoryManager
 public:
     PhysicalMemoryManager() = default;
     ~PhysicalMemoryManager() = default;
-    void init();
+    void init(Addr ramSize);
     FrameAllocInfo allocateFrame();
     void freeFrame(Addr frame);
     void registerFrameOwner(size_t index, Addr vpn, int ownerPID);

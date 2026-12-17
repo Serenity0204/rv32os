@@ -42,7 +42,7 @@ export function extractTests(scriptPath = join(root, "scripts", "run_tests.sh"))
     // run_stdin_test: the scenario is spelled out in the function body
     const stdinBody = src.match(/run_stdin_test\(\) \{([\s\S]*?)\n\}/)[1];
     const limit = Number(stdinBody.match(/local limit=(\d+)/)[1]);
-    const elfs = stdinBody.match(/\$BIN (.*?) -logs(?: \$CORES_ARG)? < "\$fifo"/)[1].split(/\s+/);
+    const elfs = stdinBody.match(/\$BIN (.*?) -logs(?: \$CORES_ARG)?(?: \$RUN_ARGS)? < "\$fifo"/)[1].split(/\s+/);
     const finalSpecs = tokenize(stdinBody.match(/check_test "\$name" "\$limit" "\$out" "\$status" "\$elapsed" "\$reasons" \\\n([\s\S]*?)$/)[1].replace(/\\\n/g, " "));
     const waitFor = stdinBody.match(/grep -qF "([^"]+)" "\$out"/)[1];
     const absentBefore = stdinBody.match(/grep -qF "([^"]+)" "\$out" && reasons/)[1];

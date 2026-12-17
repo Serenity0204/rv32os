@@ -37,14 +37,14 @@ extern "C" void kernelTrapHandler()
     Kernel::handleKernelTrap();
 }
 
-void Kernel::initKernelSubsystem(HAL* hal)
+void Kernel::initKernelSubsystem(HAL* hal, Addr ramSize)
 {
     // init HAL
     Kernel::hal = hal;
 
     // init kernel subsystem
     Kernel::pmm = new PhysicalMemoryManager();
-    Kernel::pmm->init();
+    Kernel::pmm->init(ramSize);
 
     Kernel::procManager = new ProcessManager();
     Kernel::scheduler = new Scheduler();

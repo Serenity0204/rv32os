@@ -43,7 +43,7 @@ struct Board
     RTC rtc;
     std::unique_ptr<BlockDevice> disk;
 
-    explicit Board(std::size_t numHarts) : cluster(numHarts), uart(&cluster.hart(0)) {}
+    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&cluster.hart(0)) {}
 };
 
 static Board* board = nullptr;
@@ -51,17 +51,19 @@ static bool printLogs = false;
 static bool kernelBooted = false;
 static bool persistDisk = false;
 static std::size_t numCores = 1;
+static Addr ramSize = MEMORY_SIZE;
 
 static void buildBoard(std::vector<Byte> diskImage)
 {
-    board = new Board(numCores);
+    board = new Board(numCores, ramSize);
+    board->cluster.setRamSize(ramSize);
     board->disk.reset(new BlockDevice(&board->cluster.getBus(), std::move(diskImage)));
     for (std::size_t i = 0; i < numCores; ++i) board->clint.attachHart(i, &board->cluster.hart(i));
     board->cluster.attachCLINT(&board->clint);
     board->cluster.attachUART(&board->uart);
 
     Bus& bus = board->cluster.getBus();
-    bus.map(MEMORY_BASE, MEMORY_SIZE, &board->memory);
+    bus.map(MEMORY_BASE, ramSize, &board->memory);
     bus.map(SYSCON_BASE, SYSCON_SIZE, &board->sysCon);
     bus.map(CLINT_BASE, CLINT_SIZE, &board->clint);
     bus.map(UART_BASE, UART_SIZE, &board->uart);
@@ -176,6 +178,25 @@ static bool parseCores(const std::vector<std::string>& args)
     return true;
 }
 
+static bool parseRam(const std::vector<std::string>& args)
+{
+    const long minMB = MEMORY_SIZE / (1024 * 1024);
+    const long maxMB = MEMORY_MAX_SIZE / (1024 * 1024);
+    for (std::size_t i = 1; i < args.size(); ++i)
+    {
+        if (args[i] != "-ram") continue;
+        char* end = nullptr;
+        long value = (i + 1 < args.size()) ? std::strtol(args[i + 1].c_str(), &end, 10) : 0;
+        if (i + 1 >= args.size() || *end != '\0' || args[i + 1].empty() || value < minMB || value > maxMB)
+        {
+            std::cerr << "Invalid -ram value, expected " << minMB << ".." << maxMB << std::endl;
+            return false;
+        }
+        ramSize = static_cast<Addr>(value) * 1024 * 1024;
+    }
+    return true;
+}
+
 static std::vector<std::string> parseELFFiles(const std::vector<std::string>& args)
 {
     std::vector<std::string> elfFiles;
@@ -262,7 +283,7 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
     std::memset(&info, 0, sizeof(info));
     info.magic = BOOTINFO_MAGIC;
     info.ramBase = MEMORY_BASE;
-    info.ramSize = MEMORY_SIZE;
+    info.ramSize = ramSize;
     info.flags = printLogs ? BOOTINFO_FLAG_LOGS : 0;
     info.numHarts = static_cast<uint32_t>(numCores);
 
@@ -277,7 +298,7 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
         info.numPrograms++;
     }
 
-    std::memcpy(board->memory.data() + (BOOTINFO_ADDR - MEMORY_BASE), &info, sizeof(info));
+    std::memcpy(board->memory.data() + (bootInfoAddr(ramSize) - MEMORY_BASE), &info, sizeof(info));
     return true;
 }
 
@@ -297,7 +318,7 @@ static int runKernel()
         Machine& hart = board->cluster.hart(i);
         hart.setPC(entry);
         hart.writeReg(10, static_cast<Word>(i));
-        hart.writeReg(11, BOOTINFO_ADDR);
+        hart.writeReg(11, bootInfoAddr(ramSize));
     }
     kernelBooted = true;
 
@@ -309,8 +330,8 @@ int main(int argc, char* argv[])
 {
     if (argc < 2)
     {
-        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N>\n";
-        std::cout << "       ./rv32os -raw <bare-metal elf> <-cores N>\n";
+        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N> <-ram MB>\n";
+        std::cout << "       ./rv32os -raw <bare-metal elf> <-cores N> <-ram MB>\n";
         return 1;
     }
 
@@ -318,7 +339,7 @@ int main(int argc, char* argv[])
     std::atexit(flushBoard);
 
     std::vector<std::string> args = parseArgs(argc, argv);
-    if (!parseCores(args)) return 1;
+    if (!parseCores(args) || !parseRam(args)) return 1;
 
     if (args[1] == "-raw")
     {

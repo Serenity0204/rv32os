@@ -10,6 +10,7 @@
 #include "RTC.hpp"
 #include "SysCon.hpp"
 #include "UART.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <elf.h>
@@ -42,12 +43,13 @@ struct Board
     RTC rtc;
     std::unique_ptr<BlockDevice> disk;
 
-    explicit Board(std::size_t numHarts) : cluster(numHarts), uart(&cluster.hart(0)) {}
+    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&cluster.hart(0)) {}
 };
 
 static Board* board = nullptr;
 static std::vector<Byte> diskBytes;
 static std::size_t numCores = 1;
+static Addr ramSize = MEMORY_SIZE;
 static bool printLogs = false;
 static bool kernelBooted = false;
 static bool failed = false;
@@ -59,14 +61,15 @@ static std::string report;
 // mirrors main.cpp buildBoard
 static void buildBoard(std::vector<Byte> diskImage)
 {
-    board = new Board(numCores);
+    board = new Board(numCores, ramSize);
+    board->cluster.setRamSize(ramSize);
     board->disk.reset(new BlockDevice(&board->cluster.getBus(), std::move(diskImage)));
     for (std::size_t i = 0; i < numCores; ++i) board->clint.attachHart(i, &board->cluster.hart(i));
     board->cluster.attachCLINT(&board->clint);
     board->cluster.attachUART(&board->uart);
 
     Bus& bus = board->cluster.getBus();
-    bus.map(MEMORY_BASE, MEMORY_SIZE, &board->memory);
+    bus.map(MEMORY_BASE, ramSize, &board->memory);
     bus.map(SYSCON_BASE, SYSCON_SIZE, &board->sysCon);
     bus.map(CLINT_BASE, CLINT_SIZE, &board->clint);
     bus.map(UART_BASE, UART_SIZE, &board->uart);
@@ -111,7 +114,7 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
     std::memset(&info, 0, sizeof(info));
     info.magic = BOOTINFO_MAGIC;
     info.ramBase = MEMORY_BASE;
-    info.ramSize = MEMORY_SIZE;
+    info.ramSize = ramSize;
     info.flags = printLogs ? BOOTINFO_FLAG_LOGS : 0;
     info.numHarts = static_cast<uint32_t>(numCores);
 
@@ -126,7 +129,7 @@ static bool writeBootInfo(const std::vector<std::string>& filenames)
         info.numPrograms++;
     }
 
-    std::memcpy(board->memory.data() + (BOOTINFO_ADDR - MEMORY_BASE), &info, sizeof(info));
+    std::memcpy(board->memory.data() + (bootInfoAddr(ramSize) - MEMORY_BASE), &info, sizeof(info));
     return true;
 }
 
@@ -186,11 +189,15 @@ EMSCRIPTEN_KEEPALIVE void web_load_disk(const uint8_t* data, uint32_t len)
 }
 
 // mirrors main.cpp main + runKernel setup; 0 = booted
-EMSCRIPTEN_KEEPALIVE int web_boot(const uint8_t* kernel, uint32_t kernelLen, const char* names, int logs, int cores)
+EMSCRIPTEN_KEEPALIVE int web_boot(const uint8_t* kernel, uint32_t kernelLen, const char* names, int logs, int cores, int ramMB)
 {
     web_reset();
     printLogs = logs != 0;
     numCores = static_cast<std::size_t>(cores < 1 ? 1 : (cores > static_cast<int>(MAX_HARTS) ? static_cast<int>(MAX_HARTS) : cores));
+
+    const int minMB = static_cast<int>(MEMORY_SIZE / (1024 * 1024));
+    const int maxMB = static_cast<int>(MEMORY_MAX_SIZE / (1024 * 1024));
+    ramSize = static_cast<Addr>(ramMB == 0 ? minMB : std::min(std::max(ramMB, minMB), maxMB)) * 1024 * 1024;
 
     std::vector<std::string> filenames;
     std::string list = names ? names : "";
@@ -227,7 +234,7 @@ EMSCRIPTEN_KEEPALIVE int web_boot(const uint8_t* kernel, uint32_t kernelLen, con
         Machine& hart = board->cluster.hart(i);
         hart.setPC(entry);
         hart.writeReg(10, static_cast<Word>(i));
-        hart.writeReg(11, BOOTINFO_ADDR);
+        hart.writeReg(11, bootInfoAddr(ramSize));
     }
     kernelBooted = true;
     return 0;

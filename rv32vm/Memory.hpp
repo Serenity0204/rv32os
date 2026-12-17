@@ -6,7 +6,7 @@
 class Memory : public BusDevice
 {
 public:
-    Memory();
+    explicit Memory(Addr size = MEMORY_SIZE);
     ~Memory() = default;
     Word load(Addr offset, std::size_t size) override;
     void store(Addr offset, std::size_t size, Word value) override;

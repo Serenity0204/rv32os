@@ -60,7 +60,7 @@ export interface Rv32osModule
     _free(ptr: number): void;
     _web_reset(): void;
     _web_load_disk(ptr: number, len: number): void;
-    _web_boot(kernel: number, len: number, names: number, logs: number, cores: number): number;
+    _web_boot(kernel: number, len: number, names: number, logs: number, cores: number, ramMB: number): number;
     _web_run(budget: number): number;
     _web_push_input(ptr: number, len: number): void;
     _web_input_eof(): void;
@@ -105,11 +105,11 @@ export class SimDriver
     }
 
     // names are the disk paths of the programs, e.g. programs/test4.elf
-    boot(kernel: Uint8Array, names: string[], logs: boolean, cores = 1): void
+    boot(kernel: Uint8Array, names: string[], logs: boolean, cores = 1, ramMB = 8): void
     {
         const list = encoder.encode(names.join("\n") + "\0");
         const rc = this.withBytes(kernel, (kernelPtr) =>
-            this.withBytes(list, (namesPtr) => this.mod._web_boot(kernelPtr, kernel.length, namesPtr, logs ? 1 : 0, cores)));
+            this.withBytes(list, (namesPtr) => this.mod._web_boot(kernelPtr, kernel.length, namesPtr, logs ? 1 : 0, cores, ramMB)));
         if (rc !== 0) throw new Error(this.cString(this.mod._web_last_error()) || `boot failed (${rc})`);
     }
 

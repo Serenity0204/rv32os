@@ -1,12 +1,13 @@
 #include "PhysicalMemoryManager.hpp"
 #include "KernelPanic.hpp"
 
-void PhysicalMemoryManager::init()
+void PhysicalMemoryManager::init(Addr ramSize)
 {
-    for (Addr frame = FRAME_POOL_BASE; frame < FRAME_POOL_BASE + FRAME_POOL_SIZE; frame += KERNEL_PAGE_SIZE)
+    Addr poolEnd = MEMORY_BASE + ramSize;
+    for (Addr frame = FRAME_POOL_BASE; frame < poolEnd; frame += KERNEL_PAGE_SIZE)
         this->freeFrames.push_back(frame);
 
-    size_t totalFrames = FRAME_POOL_SIZE / KERNEL_PAGE_SIZE;
+    size_t totalFrames = (poolEnd - FRAME_POOL_BASE) / KERNEL_PAGE_SIZE;
     this->frameTable.resize(totalFrames);
 }
 

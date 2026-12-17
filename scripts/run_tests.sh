@@ -4,12 +4,14 @@
 # Builds nothing, run `bash build.sh` first.
 # Usage: bash scripts/run_tests.sh [testN ...]   (default: all tests)
 #        CORES=4 bash scripts/run_tests.sh        (runs every test with -cores 4; smp always uses 4)
+#        RUN_ARGS="-ram 32" bash scripts/run_tests.sh   (extra emulator arguments for every run)
 
 cd "$(dirname "$0")/.." || exit 1
 
 BIN=./rv32os
 CORES_ARG=""
 [ -n "$CORES" ] && CORES_ARG="-cores $CORES"
+RUN_ARGS="${RUN_ARGS-}"
 OUT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rv32os_tests.XXXXXX")
 
 if [ ! -x "$BIN" ]; then
@@ -94,9 +96,9 @@ run_test() {
     local start end status
     start=$(date +%s.%N)
     if [ -n "$input" ]; then
-        printf '%s\n' "$input" | timeout "$limit" $BIN $elfs -logs $cores_arg > "$out" 2>&1
+        printf '%s\n' "$input" | timeout "$limit" $BIN $elfs -logs $cores_arg $RUN_ARGS > "$out" 2>&1
     else
-        timeout "$limit" $BIN $elfs -logs $cores_arg < /dev/null > "$out" 2>&1
+        timeout "$limit" $BIN $elfs -logs $cores_arg $RUN_ARGS < /dev/null > "$out" 2>&1
     fi
     status=$?
     end=$(date +%s.%N)
@@ -187,11 +189,13 @@ run_test test15 10 "" "programs/test15.elf" \
     "-FAILURE" \
     "+terminated with code 123"
 
+# a larger RAM holds the 6 MB without swapping
+SWAP_SPECS=("~Total Page Swap Outs +: +[1-9]" "~Total Page Swap Ins +: +[1-9]")
+[[ "$RUN_ARGS" == *-ram* ]] && SWAP_SPECS=()
 run_test test16 60 "" "programs/test16.elf" \
     "+[Swap Test] SUCCESS: 6MB verified through swap." \
     "-FAILURE" \
-    "~Total Page Swap Outs +: +[1-9]" \
-    "~Total Page Swap Ins +: +[1-9]"
+    "${SWAP_SPECS[@]}"
 
 run_test test17 30 "" "programs/test17.elf" \
     "+[CHILD] Hello! I am the spawned process." \
@@ -242,7 +246,7 @@ run_stdin_test() {
 
     local start end status elapsed
     start=$(date +%s.%N)
-    timeout "$limit" $BIN programs/test4.elf programs/test10.elf -logs $CORES_ARG < "$fifo" > "$out" 2>&1 &
+    timeout "$limit" $BIN programs/test4.elf programs/test10.elf -logs $CORES_ARG $RUN_ARGS < "$fifo" > "$out" 2>&1 &
     local pid=$!
     # the write end stays open: no input and no end of input until "exit" is sent
     exec 3> "$fifo"

@@ -11,7 +11,7 @@ const Addr KERNEL_PAGE_SIZE = 4096;
 // Safety gap between stacks (4096)
 const Addr GUARD_PAGE_SIZE = KERNEL_PAGE_SIZE;
 
-// user frame pool managed by the PMM: 4 MB at the top of RAM
+// user frame pool managed by the PMM: from FRAME_POOL_BASE to the top of RAM, 4 MB at the default 8 MB
 const size_t FRAME_POOL_KB = 4096;
 const Addr FRAME_POOL_SIZE = FRAME_POOL_KB * 1024;
 const Addr FRAME_POOL_BASE = MEMORY_BASE + MEMORY_SIZE - FRAME_POOL_SIZE;

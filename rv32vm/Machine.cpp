@@ -593,7 +593,7 @@ bool Machine::walk(Addr vaddr, AccessType access, Addr& paddr)
         uint64_t address = table + static_cast<uint64_t>(index) * 4;
 
         // the walker reads page tables from RAM only, anything else is an access fault of the original access
-        if (address < MEMORY_BASE || address + 4 > static_cast<uint64_t>(MEMORY_BASE) + MEMORY_SIZE || !this->bus.load(static_cast<Addr>(address), 4, pte))
+        if (address < MEMORY_BASE || address + 4 > static_cast<uint64_t>(MEMORY_BASE) + this->cluster.getRamSize() || !this->bus.load(static_cast<Addr>(address), 4, pte))
         {
             this->raiseTrap(accessFaultCause(access), vaddr);
             return false;

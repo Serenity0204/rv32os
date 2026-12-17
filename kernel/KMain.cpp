@@ -48,10 +48,12 @@ static void readBootInfo(Addr bootInfoAddr)
         bootInfo.numPrograms = 0;
         bootInfo.flags = 0;
         bootInfo.numHarts = 1;
+        bootInfo.ramSize = MEMORY_SIZE;
         return;
     }
     if (bootInfo.numPrograms > static_cast<uint32_t>(MAX_PROCESS)) bootInfo.numPrograms = MAX_PROCESS;
 
+    if (bootInfo.ramSize < MEMORY_SIZE || bootInfo.ramSize > MEMORY_MAX_SIZE) bootInfo.ramSize = MEMORY_SIZE;
     if (bootInfo.numHarts < 1) bootInfo.numHarts = 1;
     if (bootInfo.numHarts > MAX_HARTS) bootInfo.numHarts = MAX_HARTS;
 
@@ -62,7 +64,7 @@ static void init(Addr bootInfoAddr)
 {
     initMachine();
     readBootInfo(bootInfoAddr);
-    Kernel::initKernelSubsystem(hal);
+    Kernel::initKernelSubsystem(hal, bootInfo.ramSize);
     Kernel::setNumHarts(bootInfo.numHarts);
     klib::setPrintSink(consoleSink);
 }

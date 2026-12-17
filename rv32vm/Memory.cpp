@@ -1,8 +1,8 @@
 #include "Memory.hpp"
 
-Memory::Memory()
+Memory::Memory(Addr size)
 {
-    this->memory.resize(MEMORY_SIZE);
+    this->memory.resize(size);
 }
 
 Word Memory::load(Addr offset, std::size_t size)

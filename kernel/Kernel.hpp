@@ -43,7 +43,7 @@ private:
 public:
     Kernel() = delete;
 
-    static void initKernelSubsystem(HAL* hal);
+    static void initKernelSubsystem(HAL* hal, Addr ramSize);
 
     static inline void lock() { Kernel::bigLock.acquire(); }
     static inline void unlock() { Kernel::bigLock.release(); }

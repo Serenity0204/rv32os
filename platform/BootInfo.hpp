@@ -18,4 +18,4 @@ struct BootInfo
     char names[BOOTINFO_MAX_PROGRAMS][MAX_FILE_NAME_LENGTH];
 };
 
-const Addr BOOTINFO_ADDR = (MEMORY_BASE + MEMORY_SIZE - sizeof(BootInfo)) & ~static_cast<Addr>(3);
+inline Addr bootInfoAddr(Addr ramSize) { return (MEMORY_BASE + ramSize - sizeof(BootInfo)) & ~static_cast<Addr>(3); }
