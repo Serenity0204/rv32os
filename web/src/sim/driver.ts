@@ -82,6 +82,11 @@ export interface Rv32osModule
     _web_mtime(): number;
     _web_exit_code(): number;
     _web_last_error(): number;
+    _web_fb_frames(): number;
+    _web_fb_ptr(): number;
+    _web_fb_width(): number;
+    _web_fb_height(): number;
+    _web_key_push(code: number, pressed: number): void;
 }
 
 export type ModuleFactory = () => Promise<Rv32osModule>;
@@ -92,6 +97,8 @@ const encoder = new TextEncoder();
 
 export class SimDriver
 {
+    private rgba = new Uint8ClampedArray(0);
+
     private constructor(private mod: Rv32osModule) {}
 
     static async create(factory: ModuleFactory): Promise<SimDriver>
@@ -211,6 +218,47 @@ export class SimDriver
     mtime(): number
     {
         return this.mod._web_mtime();
+    }
+
+    frameCount(): number
+    {
+        return this.mod._web_fb_frames();
+    }
+
+    width(): number
+    {
+        return this.mod._web_fb_width();
+    }
+
+    height(): number
+    {
+        return this.mod._web_fb_height();
+    }
+
+    // RGBA converted from the XRGB VRAM into one reused buffer
+    framePixels(): Uint8ClampedArray
+    {
+        const count = this.mod._web_fb_width() * this.mod._web_fb_height();
+        if (this.rgba.length !== count * 4) this.rgba = new Uint8ClampedArray(count * 4);
+        const ptr = this.mod._web_fb_ptr();
+        if (ptr === 0) return this.rgba;
+        const src = this.mod.HEAPU8;
+        const dst = this.rgba;
+        for (let i = 0; i < count; ++i)
+        {
+            const s = ptr + i * 4;
+            const d = i * 4;
+            dst[d] = src[s + 2];
+            dst[d + 1] = src[s + 1];
+            dst[d + 2] = src[s];
+            dst[d + 3] = 255;
+        }
+        return dst;
+    }
+
+    pushKey(code: number, pressed: boolean): void
+    {
+        this.mod._web_key_push(code, pressed ? 1 : 0);
     }
 
     lastError(): string

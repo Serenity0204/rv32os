@@ -5,6 +5,7 @@ import { SimClient } from "./sim/client";
 import type { RunResult, UiState, WorkerMessage } from "./sim/protocol";
 import { loadPrograms, type Program } from "./sim/programs";
 import { Controls } from "./ui/controls";
+import { Display } from "./ui/display";
 import { HartStrip } from "./ui/hartStrip";
 import { Hero } from "./ui/hero";
 import { LineDiscipline } from "./ui/lineDiscipline";
@@ -22,6 +23,7 @@ const hero = new Hero(byId("hero"));
 const line = new LineDiscipline();
 const results = new Results(byId("results"));
 const strip = new HartStrip(byId("harts"));
+const display = new Display(byId("display-card"), byId("display"), (code, pressed) => client.send({ type: "key", code, pressed }));
 const emptyState = byId("terminal-empty");
 
 let state: UiState = "loading";
@@ -49,12 +51,14 @@ const controls = new Controls(
             term.reset();
             line.reset();
             results.setRunning();
+            display.clear();
             strip.clear();
             runCores = cores;
             emptyState.classList.add("hidden");
             document.body.classList.remove("drawer-open");
             setState("booting");
-            client.send({ type: "run", names: paths, logs, cores });
+            const ram = Math.max(8, ...names.map((n) => programs.get(n)?.ram ?? 8));
+            client.send({ type: "run", names: paths, logs, cores, ram });
             term.focus();
         },
         stop: () => client.send({ type: "stop" }),
@@ -64,6 +68,7 @@ const controls = new Controls(
             term.reset();
             line.reset();
             results.clear();
+            display.clear();
             strip.clear();
             emptyState.classList.remove("hidden");
             client.send({ type: "reset" });
@@ -123,6 +128,9 @@ function onWorkerMessage(message: WorkerMessage): void
     {
         case "output":
             term.write(message.data, () => client.send({ type: "ack", seq: message.seq }));
+            break;
+        case "frame":
+            display.draw(message.width, message.height, message.pixels);
             break;
         case "status":
             // a status without harts (run over) keeps the last board

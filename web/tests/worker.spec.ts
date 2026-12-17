@@ -149,3 +149,31 @@ describe("runner", () =>
         expect(h.result(2).harts).toHaveLength(1);
     });
 });
+
+describe("display", () =>
+{
+    it("test22 posts 320x200 frames and the last is frame 2", async () =>
+    {
+        const h = await harness();
+        h.send({ type: "run", names: ["programs/test22.elf"], logs: false, cores: 1 });
+        await h.waitFor(() => h.results().length === 1);
+        const frames = h.messages.filter((m): m is Extract<WorkerMessage, { type: "frame" }> => m.type === "frame");
+        expect(frames.length).toBeGreaterThanOrEqual(1);
+        const last = frames.at(-1)!;
+        expect([last.width, last.height, last.pixels.byteLength]).toEqual([320, 200, 256000]);
+        expect(Array.from(new Uint8Array(last.pixels, 0, 4))).toEqual([0, 0, 200, 255]);
+        const first = h.messages.findIndex((m) => m.type === "frame");
+        expect(first).toBeLessThan(h.messages.findIndex((m) => m.type === "result"));
+    });
+
+    it("a key pushed before the guest drains reaches it", async () =>
+    {
+        const h = await harness();
+        h.send({ type: "run", names: ["programs/test22.elf"], logs: false, cores: 1 });
+        h.send({ type: "key", code: 97, pressed: true });
+        h.send({ type: "key", code: 97, pressed: false });
+        await h.waitFor(() => h.results().length === 1);
+        expect(h.text()).toContain("key a down");
+        expect(h.text()).toContain("key a up");
+    });
+});

@@ -6,6 +6,8 @@ export interface Program
     description: string;
     interactive: boolean;
     spawns: string[];
+    // guest RAM in MB when the program needs more than the default
+    ram?: number;
 }
 
 export async function loadPrograms(assetBase: string): Promise<Program[]>

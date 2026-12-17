@@ -404,6 +404,31 @@ EMSCRIPTEN_KEEPALIVE int web_exit_code()
     return board ? static_cast<int>(board->sysCon.getExitCode()) : 0;
 }
 
+EMSCRIPTEN_KEEPALIVE uint32_t web_fb_frames()
+{
+    return board ? board->framebuffer.frames() : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE const uint8_t* web_fb_ptr()
+{
+    return board ? board->framebuffer.pixels().data() : nullptr;
+}
+
+EMSCRIPTEN_KEEPALIVE int web_fb_width()
+{
+    return board ? static_cast<int>(board->framebuffer.width()) : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE int web_fb_height()
+{
+    return board ? static_cast<int>(board->framebuffer.height()) : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE void web_key_push(uint32_t code, int pressed)
+{
+    if (board) board->keyboard.push(code, pressed != 0);
+}
+
 EMSCRIPTEN_KEEPALIVE const char* web_last_error()
 {
     return lastError.c_str();

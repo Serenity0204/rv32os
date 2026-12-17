@@ -199,6 +199,11 @@ button, input { font: inherit; color: inherit; }
 .terminal-empty svg { color: var(--accent); margin-bottom: var(--s2); opacity: 0.8; }
 .terminal-empty strong { color: var(--text); font-weight: 600; }
 .terminal-empty.hidden { opacity: 0; visibility: hidden; }
+.display-card[hidden] { display: none; }
+.display-card .hint { color: var(--faint); font-size: 12px; }
+.display-wrap { display: flex; justify-content: center; padding: var(--s4); background: var(--bg-sunk); border-radius: 0 0 var(--radius) var(--radius); }
+.display { display: block; width: 100%; max-width: 960px; aspect-ratio: 320 / 200; image-rendering: pixelated; background: #000; border-radius: var(--radius-sm); outline: none; }
+.display:focus-visible, .display:focus { box-shadow: 0 0 0 2px var(--accent); }
 .results-card { min-height: 160px; }
 .results-card [hidden] { display: none !important; }
 .results-empty { padding: var(--s6) var(--s4); text-align: center; color: var(--faint); display: grid; gap: var(--s1); }
@@ -429,6 +434,8 @@ button, input { font: inherit; color: inherit; }
     .main { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: minmax(240px, 1fr) max-content; align-items: start; }
     .hero { grid-column: 1; grid-row: 1; }
     .terminal-card { grid-column: 1; grid-row: 2; }
+    .display-card { grid-column: 1; grid-row: 2; }
+    .display-card:not([hidden]) ~ .terminal-card { grid-row: 3; }
     .results-card { grid-column: 2; grid-row: 1 / span 2; }
     .hero { height: auto; align-self: stretch; }
 }

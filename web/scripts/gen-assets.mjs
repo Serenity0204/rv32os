@@ -27,6 +27,12 @@ function describe(source)
     return m ? m[1] : "";
 }
 
+function ramOf(source)
+{
+    const m = /^\/\/\s*ram:\s*(\d+)\s*$/m.exec(source.split("\n", 5).join("\n"));
+    return m ? Number(m[1]) : null;
+}
+
 function programs()
 {
     const dir = join(root, "user", "programs");
@@ -41,6 +47,7 @@ function programs()
             continue;
         }
         const source = readFileSync(join(dir, file), "utf8");
+        const ram = ramOf(source);
         list.push({
             name,
             path: `programs/${name}.elf`,
@@ -48,6 +55,7 @@ function programs()
             description: describe(source),
             interactive: INTERACTIVE.test(source),
             spawns: [...new Set([...source.matchAll(SPAWN)].map((m) => m[1]))],
+            ...(ram === null ? {} : { ram }),
         });
     }
     return list.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));

@@ -27,9 +27,10 @@ export interface RunResult extends SimResult
 
 export type UiMessage =
     | { type: "init"; assetBase: string }
-    | { type: "run"; names: string[]; logs: boolean; cores: number }
+    | { type: "run"; names: string[]; logs: boolean; cores: number; ram?: number }
     | { type: "input"; bytes: Uint8Array }
     | { type: "eof" }
+    | { type: "key"; code: number; pressed: boolean }
     | { type: "stop" }
     | { type: "reset" }
     | { type: "ack"; seq: number };
@@ -38,5 +39,6 @@ export type WorkerMessage =
     | { type: "ready" }
     | { type: "output"; seq: number; data: Uint8Array }
     | { type: "status"; state: WorkerState; instret: number; mips: number; harts: HartLive[] }
+    | { type: "frame"; width: number; height: number; pixels: ArrayBuffer }
     | { type: "result"; result: RunResult }
     | { type: "error"; message: string; fatal?: boolean };

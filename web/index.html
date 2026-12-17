@@ -60,6 +60,15 @@
 
         <main class="main">
             <section id="hero" class="card hero" aria-hidden="true"></section>
+            <section id="display-card" class="card display-card" hidden>
+                <header class="card-head">
+                    <h2>Display</h2>
+                    <span class="hint">click to focus · keys go to the guest</span>
+                </header>
+                <div class="display-wrap">
+                    <canvas id="display" class="display" width="320" height="200" tabindex="0" aria-label="Guest display"></canvas>
+                </div>
+            </section>
             <section class="card terminal-card">
                 <header class="card-head">
                     <h2>Terminal</h2>

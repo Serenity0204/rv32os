@@ -14,6 +14,7 @@ const PUMP_MS = 12;
 const MAX_MESSAGE = 256 * 1024;
 const HIGH_WATER = 1024 * 1024;
 const STATUS_MS = 100;
+const FRAME_MS = 16;
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
@@ -37,6 +38,9 @@ export class Runner
     private lastStatusExec = 0;
     private prevHarts: HartSample[] = [];
     private prevMtime = 0;
+    private lastFrames = 0;
+    private lastFrameAt = 0;
+    private frameDirty = false;
 
     constructor(private driver: SimDriver, private kernel: Uint8Array, private disk: Uint8Array, private host: RunnerHost) {}
 
@@ -44,9 +48,10 @@ export class Runner
     {
         switch (message.type)
         {
-            case "run": return this.run(message.names, message.logs, message.cores);
+            case "run": return this.run(message.names, message.logs, message.cores, message.ram ?? 8);
             case "input": return this.feed(() => this.driver.pushInput(message.bytes));
             case "eof": return this.feed(() => this.driver.eof());
+            case "key": return this.feed(() => this.driver.pushKey(message.code, message.pressed));
             case "stop": return this.stop();
             case "reset": return this.reset();
             case "ack": return this.ack(message.seq);
@@ -54,7 +59,7 @@ export class Runner
         }
     }
 
-    private run(names: string[], logs: boolean, cores: number): void
+    private run(names: string[], logs: boolean, cores: number, ram: number): void
     {
         if (this.active) return;
         this.clear();
@@ -62,7 +67,7 @@ export class Runner
         try
         {
             this.driver.loadDisk(this.disk);
-            this.driver.boot(this.kernel, names, logs, cores);
+            this.driver.boot(this.kernel, names, logs, cores, ram);
         }
         catch (e)
         {
@@ -118,6 +123,9 @@ export class Runner
         this.lastStatusExec = 0;
         this.prevHarts = [];
         this.prevMtime = 0;
+        this.lastFrames = 0;
+        this.lastFrameAt = 0;
+        this.frameDirty = false;
     }
 
     private kick(): void
@@ -143,12 +151,31 @@ export class Runner
         const status = this.driver.run({ maxMillis: PUMP_MS });
         this.execMs += this.host.now() - start;
         this.collect();
+        this.postFrame(status !== RunStatus.Running);
         this.postStatus(false);
 
         if (status === RunStatus.PoweredOff) this.finish("exited");
         else if (status === RunStatus.Error) this.finish("error");
         else if (status === RunStatus.WaitingInput) this.setState("waiting");
         else this.kick();
+    }
+
+    // throttled to ~60 fps; force posts a pending frame
+    private postFrame(force: boolean): void
+    {
+        const frames = this.driver.frameCount();
+        if (frames !== this.lastFrames)
+        {
+            this.lastFrames = frames;
+            this.frameDirty = true;
+        }
+        if (!this.frameDirty) return;
+        const now = this.host.now();
+        if (!force && now - this.lastFrameAt < FRAME_MS) return;
+        const pixels = this.driver.framePixels().slice().buffer;
+        this.frameDirty = false;
+        this.lastFrameAt = now;
+        this.host.post({ type: "frame", width: this.driver.width(), height: this.driver.height(), pixels }, [pixels]);
     }
 
     private collect(): void
@@ -199,6 +226,7 @@ export class Runner
 
     private finish(status: RunResult["status"]): void
     {
+        this.postFrame(true);
         this.finishing = status;
         this.flush();
     }
