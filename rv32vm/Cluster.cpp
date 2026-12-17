@@ -11,6 +11,19 @@ Cluster::Cluster(std::size_t numHarts)
 
 void Cluster::step()
 {
+    if (this->harts.size() == 1)
+    {
+        Machine& hart = *this->harts[0];
+        if (!hart.isWaiting() || hart.pendingInterrupts() != 0)
+        {
+            hart.wake();
+            hart.step();
+        }
+        if (this->clint != nullptr) this->clint->advance(1);
+        if (hart.isWaiting()) this->idle();
+        return;
+    }
+
     bool allWaiting = true;
     for (std::unique_ptr<Machine>& hart : this->harts)
     {
@@ -65,10 +78,15 @@ void Cluster::idle()
     }
 }
 
-void Cluster::invalidateReservation(Addr paddr)
+void Cluster::dropReservations(Addr word)
 {
-    Addr word = paddr & ~3u;
-    for (std::unique_ptr<Machine>& hart : this->harts) hart->clearReservation(word);
+    bool live = false;
+    for (std::unique_ptr<Machine>& hart : this->harts)
+    {
+        hart->clearReservation(word);
+        live |= hart->hasReservation();
+    }
+    this->reservationsLive = live;
 }
 
 void Cluster::flushTLBs(bool hasAddr, Addr vaddr, bool hasASID, Word asid)

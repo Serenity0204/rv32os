@@ -56,6 +56,8 @@ public:
         if (this->reservationAddr == paddr) this->reservationValid = false;
     }
 
+    inline bool hasReservation() const { return this->reservationValid; }
+
     inline uint64_t getInstret() const { return this->instret; }
     // instructions retired in M-mode (the kernel), the rest of instret ran in U-mode
     inline uint64_t getMachineInstret() const { return this->machineInstret; }

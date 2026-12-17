@@ -716,6 +716,7 @@ void Executor::execLR(Machine& cpu, Word instr)
     }
     cpu.reservationValid = true;
     cpu.reservationAddr = paddr;
+    cpu.cluster.noteReservation();
     cpu.regs.write(rd, val);
 }
 

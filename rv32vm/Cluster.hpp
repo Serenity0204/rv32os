@@ -31,7 +31,12 @@ public:
     void step();
 
     // a store or atomic to the word drops the LR reservation of every hart
-    void invalidateReservation(Addr paddr);
+    inline void invalidateReservation(Addr paddr)
+    {
+        if (this->reservationsLive) this->dropReservations(paddr & ~3u);
+    }
+    // an LR took a reservation
+    inline void noteReservation() { this->reservationsLive = true; }
     // non-standard on purpose: sfence.vma is broadcast, it flushes the TLB of every hart
     void flushTLBs(bool hasAddr, Addr vaddr, bool hasASID, Word asid);
 
@@ -45,7 +50,10 @@ private:
     std::vector<std::unique_ptr<Machine>> harts;
     CLINT* clint = nullptr;
     UART* uart = nullptr;
+    // false only when no hart holds a valid reservation (true may be stale)
+    bool reservationsLive = false;
 
+    void dropReservations(Addr word);
     // every hart waits: jump to the nearest timer deadline, else block on host input, else wfi is a nop
     void idle();
 };
