@@ -5,7 +5,9 @@
 #include "DebugPortDriver.hpp"
 #include "Device.hpp"
 #include "DeviceMap.hpp"
+#include "FramebufferDriver.hpp"
 #include "KernelAlias.hpp"
+#include "KeyboardDriver.hpp"
 #include "RTCDriver.hpp"
 #include "SysConDriver.hpp"
 #include "UARTDriver.hpp"
@@ -38,3 +40,5 @@ public:
 #define CLINT_HAL K_HAL->getDevice<CLINTDriver>(DeviceType::CLINT)
 #define RTC_HAL K_HAL->getDevice<RTCDriver>(DeviceType::RTC)
 #define DEBUGPORT_HAL K_HAL->getDevice<DebugPortDriver>(DeviceType::DebugPort)
+#define FB_HAL K_HAL->getDevice<FramebufferDriver>(DeviceType::Framebuffer)
+#define KBD_HAL K_HAL->getDevice<KeyboardDriver>(DeviceType::Keyboard)

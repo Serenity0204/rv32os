@@ -84,6 +84,7 @@ run_test() {
 
     local out="$OUT_DIR/$name.out"
     local cores_arg="${RUN_CORES_ARG-$CORES_ARG}"
+    local extra_args="${RUN_EXTRA_ARGS-}"
     local -a progs
     if [[ "$elfs" == *";"* ]]; then IFS=';' read -ra progs <<< "$elfs"; else read -ra progs <<< "$elfs"; fi
     local elf
@@ -100,9 +101,9 @@ run_test() {
     local start end status
     start=$(date +%s.%N)
     if [ -n "$input" ]; then
-        printf '%s\n' "$input" | timeout "$limit" $BIN "${progs[@]}" -logs $cores_arg $RUN_ARGS > "$out" 2>&1
+        printf '%s\n' "$input" | timeout "$limit" $BIN "${progs[@]}" -logs $cores_arg $RUN_ARGS $extra_args > "$out" 2>&1
     else
-        timeout "$limit" $BIN "${progs[@]}" -logs $cores_arg $RUN_ARGS < /dev/null > "$out" 2>&1
+        timeout "$limit" $BIN "${progs[@]}" -logs $cores_arg $RUN_ARGS $extra_args < /dev/null > "$out" 2>&1
     fi
     status=$?
     end=$(date +%s.%N)
@@ -234,6 +235,23 @@ run_test test21 10 "" "programs/test21.elf alpha beta;" \
     "+argv[1]=alpha" \
     "+argv[2]=beta" \
     "+terminated with code 3"
+
+# the framebuffer and keyboard have no web counterpart yet, so the web parity tests skip this run (it is not a plain run_test line)
+RUN_EXTRA_ARGS="-keys ab -fbdump $OUT_DIR/test22.ppm" run_test test22 10 "" "programs/test22.elf" \
+    "+fb 320x200" \
+    "+key a down" \
+    "+key a up" \
+    "+key b down" \
+    "+presented 3" \
+    "-FAILURE" \
+    "+terminated with code 0"
+if [ -f "$OUT_DIR/test22.ppm" ]; then
+    PPM_SUM=$(sha256sum "$OUT_DIR/test22.ppm" | cut -d' ' -f1)
+    if [ "$PPM_SUM" == "1933413a45fe67db4d17651b4f4ff919fd40e104f2059d9e83bca28e6d19de83" ]; then echo "PASS test22 framebuffer"; PASSED=$((PASSED + 1))
+    else echo "FAIL test22 framebuffer: sha256 $PPM_SUM"; FAILED=$((FAILED + 1)); FAILED_NAMES="$FAILED_NAMES test22_fb"; fi
+elif [ "$SELECTED" == "  " ] || [[ "$SELECTED" == *" test22 "* ]]; then
+    echo "FAIL test22 framebuffer: no PPM written"; FAILED=$((FAILED + 1)); FAILED_NAMES="$FAILED_NAMES test22_fb"
+fi
 
 # always 4 harts: secondaries must retire real work (parked ones only ~13 instructions)
 RUN_CORES_ARG="-cores 4" run_test smp 60 "" "programs/test20.elf programs/test10.elf" \

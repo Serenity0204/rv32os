@@ -85,6 +85,22 @@ unsigned int time_ms()
     return (unsigned int)syscall(SYS_TIME_MS);
 }
 
+int fb_info(int* wh)
+{
+    return syscall(SYS_FB_INFO, (int)wh);
+}
+
+int fb_present(const void* buf, int len)
+{
+    if (len < 0) return -1;
+    return syscall(SYS_FB_PRESENT, (int)buf, len);
+}
+
+int key_poll(void)
+{
+    return syscall(SYS_KEY_POLL);
+}
+
 void* sbrk(int increment)
 {
     return (void*)syscall(SYS_SBRK, increment);

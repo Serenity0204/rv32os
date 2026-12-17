@@ -75,6 +75,50 @@ const Addr RTC_BASE = 0x10003000;
 const Addr RTC_SIZE = 0x1000;
 const Addr RTC_TIME_MS = 0x0;
 
+// framebuffer: 320x200 XRGB8888 (little-endian 0x00RRGGBB words) in device VRAM, filled by DMA from guest RAM
+// a COPY moves LEN bytes (at most 4096, inside one RAM page) from SRC_PADDR to VRAM at OFFSET, PRESENT ends a frame
+const Addr FB_BASE = 0x10004000;
+const Addr FB_SIZE = 0x1000;
+const Addr FB_WIDTH = 0x00;
+const Addr FB_HEIGHT = 0x04;
+const Addr FB_FORMAT = 0x08;
+const Addr FB_SRC_PADDR = 0x0C;
+const Addr FB_OFFSET = 0x10;
+const Addr FB_LEN = 0x14;
+const Addr FB_CMD = 0x18;
+const Addr FB_STATUS = 0x1C;
+const Addr FB_FRAMES = 0x20;
+const Word FB_CMD_COPY = 1;
+const Word FB_CMD_PRESENT = 2;
+const Word FB_STATUS_OK = 0;
+const Word FB_STATUS_ERROR = 1;
+const Word FB_FORMAT_XRGB8888 = 0;
+const Word FB_SCREEN_WIDTH = 320;
+const Word FB_SCREEN_HEIGHT = 200;
+
+// keyboard: FIFO of 64 events, reading DATA pops one (0xFFFFFFFF when empty): bit 8 = pressed, low 8 bits = key code
+const Addr KBD_BASE = 0x10005000;
+const Addr KBD_SIZE = 0x1000;
+const Addr KBD_STATUS = 0x0;
+const Addr KBD_DATA = 0x4;
+const Word KBD_EMPTY = 0xFFFFFFFF;
+const Word KBD_PRESSED = 1u << 8;
+const size_t KBD_FIFO_SIZE = 64;
+
+// key codes: printable ASCII as is, the rest below
+const Word KEY_BACKSPACE = 8;
+const Word KEY_TAB = 9;
+const Word KEY_ENTER = 13;
+const Word KEY_ESCAPE = 27;
+const Word KEY_UP = 0x80;
+const Word KEY_DOWN = 0x81;
+const Word KEY_LEFT = 0x82;
+const Word KEY_RIGHT = 0x83;
+const Word KEY_CTRL = 0x84;
+const Word KEY_SHIFT = 0x85;
+const Word KEY_ALT = 0x86;
+const Word KEY_F1 = 0x90; // F1..F12 are consecutive
+
 // for disk
 const size_t BLOCK_SIZE = 4096;
 const size_t NUM_DISK_BLOCKS = 4096;

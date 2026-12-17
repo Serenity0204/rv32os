@@ -4,7 +4,9 @@
 #include "Cluster.hpp"
 #include "DebugPort.hpp"
 #include "DiskImage.hpp"
+#include "Framebuffer.hpp"
 #include "HostIO.hpp"
+#include "Keyboard.hpp"
 #include "Machine.hpp"
 #include "Memory.hpp"
 #include "RTC.hpp"
@@ -42,8 +44,10 @@ struct Board
     DebugPort debugPort;
     RTC rtc;
     std::unique_ptr<BlockDevice> disk;
+    Framebuffer framebuffer;
+    Keyboard keyboard;
 
-    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&cluster.hart(0)) {}
+    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&cluster.hart(0)), framebuffer(&cluster.getBus()) {}
 };
 
 static Board* board = nullptr;
@@ -76,6 +80,8 @@ static void buildBoard(std::vector<Byte> diskImage)
     bus.map(BLOCKDEV_BASE, BLOCKDEV_SIZE, board->disk.get());
     bus.map(DEBUGPORT_BASE, DEBUGPORT_SIZE, &board->debugPort);
     bus.map(RTC_BASE, RTC_SIZE, &board->rtc);
+    bus.map(FB_BASE, FB_SIZE, &board->framebuffer);
+    bus.map(KBD_BASE, KBD_SIZE, &board->keyboard);
 }
 
 // mirrors main.cpp loadRawELF, reading from memory instead of a file

@@ -4,6 +4,8 @@
 #include "Cluster.hpp"
 #include "DebugPort.hpp"
 #include "DiskImage.hpp"
+#include "Framebuffer.hpp"
+#include "Keyboard.hpp"
 #include "Machine.hpp"
 #include "Memory.hpp"
 #include "RTC.hpp"
@@ -42,14 +44,18 @@ struct Board
     DebugPort debugPort;
     RTC rtc;
     std::unique_ptr<BlockDevice> disk;
+    Framebuffer framebuffer;
+    Keyboard keyboard;
 
-    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&cluster.hart(0)) {}
+    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&cluster.hart(0)), framebuffer(&cluster.getBus()) {}
 };
 
 static Board* board = nullptr;
 static bool printLogs = false;
 static bool kernelBooted = false;
 static bool persistDisk = false;
+static std::string keysToType;
+static std::string fbDumpPath;
 static std::size_t numCores = 1;
 static Addr ramSize = MEMORY_SIZE;
 
@@ -70,6 +76,8 @@ static void buildBoard(std::vector<Byte> diskImage)
     bus.map(BLOCKDEV_BASE, BLOCKDEV_SIZE, board->disk.get());
     bus.map(DEBUGPORT_BASE, DEBUGPORT_SIZE, &board->debugPort);
     bus.map(RTC_BASE, RTC_SIZE, &board->rtc);
+    bus.map(FB_BASE, FB_SIZE, &board->framebuffer);
+    bus.map(KBD_BASE, KBD_SIZE, &board->keyboard);
 }
 
 // counted by the hart, not by the kernel
@@ -99,6 +107,21 @@ static void printMachineSummary()
     std::cout << "============================================\n";
 }
 
+// binary PPM (P6) of VRAM, XRGB8888 words to RGB
+static void dumpFramebuffer()
+{
+    const Framebuffer& fb = board->framebuffer;
+    std::ofstream file(fbDumpPath, std::ios::binary | std::ios::trunc);
+    file << "P6\n" << fb.width() << " " << fb.height() << "\n255\n";
+    const std::vector<Byte>& vram = fb.pixels();
+    for (std::size_t i = 0; i + 3 < vram.size(); i += 4)
+    {
+        const char rgb[3] = {static_cast<char>(vram[i + 2]), static_cast<char>(vram[i + 1]), static_cast<char>(vram[i])};
+        file.write(rgb, 3);
+    }
+    if (!file) std::cerr << "Warning: cannot write the framebuffer to " << fbDumpPath << std::endl;
+}
+
 // at exit, also when the kernel halts the machine
 static void flushBoard()
 {
@@ -123,6 +146,8 @@ static void flushBoard()
         imageFile.write(reinterpret_cast<const char*>(blocks.data()), static_cast<std::streamsize>(blocks.size()));
         if (!imageFile) std::cerr << "Warning: cannot write the disk image back to " << DISK_IMAGE_PATH << std::endl;
     }
+
+    if (!fbDumpPath.empty() && board->framebuffer.frames() > 0) dumpFramebuffer();
 
     if (!port.getChannel(DEBUG_CHANNEL_SUMMARY).empty())
     {
@@ -195,6 +220,16 @@ static bool parseRam(const std::vector<std::string>& args)
         ramSize = static_cast<Addr>(value) * 1024 * 1024;
     }
     return true;
+}
+
+// the value after an option, empty when absent
+static std::string parseOptionValue(const std::vector<std::string>& args, const std::string& option)
+{
+    for (std::size_t i = 1; i + 1 < args.size(); ++i)
+    {
+        if (args[i] == option) return args[i + 1];
+    }
+    return "";
 }
 
 // an entry is "path.elf arg1 arg2": the path is its first word
@@ -337,7 +372,7 @@ int main(int argc, char* argv[])
 {
     if (argc < 2)
     {
-        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N> <-ram MB>\n";
+        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N> <-ram MB> <-keys STR> <-fbdump PATH>\n";
         std::cout << "       ./rv32os -raw <bare-metal elf> <-cores N> <-ram MB>\n";
         return 1;
     }
@@ -356,6 +391,8 @@ int main(int argc, char* argv[])
 
     printLogs = parseEnableLogs(args);
     persistDisk = parseEnablePersist(args);
+    keysToType = parseOptionValue(args, "-keys");
+    fbDumpPath = parseOptionValue(args, "-fbdump");
     std::vector<std::string> filenames = parseELFFiles(args);
 
     // every program on the command line is rewritten from the host file, so a rebuilt ELF replaces a stale copy
@@ -373,6 +410,11 @@ int main(int argc, char* argv[])
         image.addHostFile(filename, filename);
     }
     buildBoard(std::move(image.getData()));
+    for (char c : keysToType)
+    {
+        board->keyboard.push(static_cast<Byte>(c), true);
+        board->keyboard.push(static_cast<Byte>(c), false);
+    }
     if (!writeBootInfo(filenames)) return 1;
 
     return runKernel();

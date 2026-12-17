@@ -33,6 +33,8 @@ static void initMachine()
     hal->registerDevice(new CLINTDriver(CLINT_BASE));
     hal->registerDevice(new RTCDriver(RTC_BASE));
     hal->registerDevice(new DebugPortDriver(DEBUGPORT_BASE));
+    hal->registerDevice(new FramebufferDriver(FB_BASE));
+    hal->registerDevice(new KeyboardDriver(KBD_BASE));
 
     DebugPortDriver* debugPort = hal->getDevice<DebugPortDriver>(DeviceType::DebugPort);
     Logger::getInstance().attach(debugPort);

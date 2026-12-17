@@ -25,6 +25,9 @@
 #define SYS_SEEK 15
 #define SYS_TELL 16
 #define SYS_TIME_MS 17
+#define SYS_FB_INFO 18
+#define SYS_FB_PRESENT 19
+#define SYS_KEY_POLL 20
 
 #define SEEK_SET 0
 #define SEEK_CUR 1
@@ -55,6 +58,37 @@ int tell(int fd);
 
 // wall clock (milliseconds, wraps roughly every 49 days)
 unsigned int time_ms();
+
+// framebuffer (320x200 XRGB8888): fb_info writes {width, height}, fb_present copies len bytes of pixels and shows the frame
+int fb_info(int* wh);
+int fb_present(const void* buf, int len);
+
+// keyboard: the next event (bit 8 pressed, low byte key code), -1 when none is queued
+int key_poll(void);
+#define KEY_EVENT_PRESSED 0x100
+#define KEY_BACKSPACE 8
+#define KEY_TAB 9
+#define KEY_ENTER 13
+#define KEY_ESCAPE 27
+#define KEY_UP 0x80
+#define KEY_DOWN 0x81
+#define KEY_LEFT 0x82
+#define KEY_RIGHT 0x83
+#define KEY_CTRL 0x84
+#define KEY_SHIFT 0x85
+#define KEY_ALT 0x86
+#define KEY_F1 0x90
+#define KEY_F2 0x91
+#define KEY_F3 0x92
+#define KEY_F4 0x93
+#define KEY_F5 0x94
+#define KEY_F6 0x95
+#define KEY_F7 0x96
+#define KEY_F8 0x97
+#define KEY_F9 0x98
+#define KEY_F10 0x99
+#define KEY_F11 0x9A
+#define KEY_F12 0x9B
 
 // heap memory related
 void* sbrk(int increment);

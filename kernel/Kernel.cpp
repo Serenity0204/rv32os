@@ -294,6 +294,13 @@ bool Kernel::translateGuest(Thread* thread, Addr addr, AccessType access, Addr& 
     return true;
 }
 
+bool Kernel::translateCurrentRead(Addr addr, Addr& paddr)
+{
+    if (Kernel::translateGuest(K_PROC_MANAGER->getCurrentThread(), addr, AccessType::Read, paddr)) return true;
+    Kernel::killCurrentProcess();
+    return false;
+}
+
 bool Kernel::copyGuest(Thread* thread, Addr addr, Byte* data, size_t n, bool toGuest)
 {
     size_t done = 0;

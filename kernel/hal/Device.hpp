@@ -9,6 +9,8 @@ enum class DeviceType
     CLINT,
     RTC,
     DebugPort,
+    Framebuffer,
+    Keyboard,
     Count
 };
 

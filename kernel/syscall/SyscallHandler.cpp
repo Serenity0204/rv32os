@@ -52,6 +52,12 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleTell(ctx);
     case SyscallID::SYS_TIME_MS:
         return this->handleTimeMs(ctx);
+    case SyscallID::SYS_FB_INFO:
+        return this->handleFbInfo(ctx);
+    case SyscallID::SYS_FB_PRESENT:
+        return this->handleFbPresent(ctx);
+    case SyscallID::SYS_KEY_POLL:
+        return this->handleKeyPoll(ctx);
     default:
     {
         LOG(SYSCALL, ERROR, "Unimplemented syscall id: " + klib::toString((int)ctx.id));
@@ -414,6 +420,62 @@ SyscallResult SyscallHandler::handleTimeMs(const SyscallContext&)
     SyscallResult result;
 
     result.returnValue = RTC_HAL->nowMs();
+    return result;
+}
+
+SyscallResult SyscallHandler::handleFbInfo(const SyscallContext& ctx)
+{
+    SyscallResult result;
+
+    Word addr = ctx.arg0;
+    if (!Kernel::storeGuestWord(addr, FB_HAL->width()) || !Kernel::storeGuestWord(addr + 4, FB_HAL->height()))
+    {
+        result.returnValue = static_cast<Word>(-1);
+        return result;
+    }
+
+    result.returnValue = 0;
+    return result;
+}
+
+SyscallResult SyscallHandler::handleFbPresent(const SyscallContext& ctx)
+{
+    SyscallResult result;
+
+    Word addr = ctx.arg0;
+    Word length = ctx.arg1;
+    if (length > FB_HAL->width() * FB_HAL->height() * 4)
+    {
+        result.returnValue = static_cast<Word>(-1);
+        return result;
+    }
+
+    // each page is translated (faulted or swapped in) and copied at once, before another page can evict its frame
+    Word done = 0;
+    while (done < length)
+    {
+        Addr vaddr = addr + done;
+        Word chunk = klib::min(length - done, static_cast<Word>(KERNEL_PAGE_SIZE - (vaddr & 0xFFF)));
+        Addr paddr = 0;
+        if (!Kernel::translateCurrentRead(vaddr, paddr))
+        {
+            result.returnValue = static_cast<Word>(-1);
+            return result;
+        }
+        FB_HAL->copyFromPhys(done, paddr, chunk);
+        done += chunk;
+    }
+
+    FB_HAL->present();
+    result.returnValue = 0;
+    return result;
+}
+
+SyscallResult SyscallHandler::handleKeyPoll(const SyscallContext&)
+{
+    SyscallResult result;
+
+    result.returnValue = static_cast<Word>(KBD_HAL->poll());
     return result;
 }
 

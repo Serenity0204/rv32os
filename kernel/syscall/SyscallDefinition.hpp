@@ -21,6 +21,9 @@ enum class SyscallID : int
     SYS_SEEK = 15,
     SYS_TELL = 16,
     SYS_TIME_MS = 17,
+    SYS_FB_INFO = 18,
+    SYS_FB_PRESENT = 19,
+    SYS_KEY_POLL = 20,
     SYS_UNKNOWN = -1,
 };
 

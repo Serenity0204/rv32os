@@ -34,4 +34,9 @@ private:
     SyscallResult handleSeek(const SyscallContext& ctx);
     SyscallResult handleTell(const SyscallContext& ctx);
     SyscallResult handleTimeMs(const SyscallContext& ctx);
+
+    // framebuffer and keyboard
+    SyscallResult handleFbInfo(const SyscallContext& ctx);
+    SyscallResult handleFbPresent(const SyscallContext& ctx);
+    SyscallResult handleKeyPoll(const SyscallContext& ctx);
 };
