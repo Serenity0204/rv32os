@@ -484,12 +484,19 @@ button, input { font: inherit; color: inherit; }
     .touch-dpad [data-dir="left"] { left: 4px; top: 49px; rotate: 270deg; }
     .touch-actions { grid-area: actions; display: grid; grid-template-columns: 60px 84px; grid-template-rows: 52px 84px; gap: var(--s2); }
     .touch [data-key="fire"] { border-radius: 50%; font-size: 15px; border-color: var(--accent); }
-    .touch-keys { grid-area: keys; justify-self: stretch; display: flex; gap: 1px; }
-    .touch .touch-keys button { flex: 1; min-width: 0; height: 44px; border-radius: var(--radius-sm); font-size: 11px; }
+    .touch-keys { grid-area: keys; justify-self: stretch; display: grid; grid-template-columns: repeat(21, minmax(0, 1fr)); gap: var(--s1); }
+    .touch .touch-keys button { grid-column: span 3; min-width: 0; height: 44px; border-radius: var(--radius-sm); font-size: 11px; }
+    /* ESC, ENTER, Y share the first row */
+    .touch .touch-keys button:nth-child(-n + 3) { grid-column: span 7; }
 }
 
 @media (pointer: coarse) and (max-width: 899px) {
     .main { padding-inline: var(--s2); }
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-height: 620px) {
+    .display-card .card-head { display: none; }
+    .display-wrap { border-radius: var(--radius); }
 }
 
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
@@ -504,6 +511,8 @@ button, input { font: inherit; color: inherit; }
         grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "dpad screen actions" "keys keys keys";
         padding: var(--s2); border-radius: var(--radius);
     }
+    .touch-keys { display: flex; }
+    .touch .touch-keys button { flex: 1; }
     /* as tall as fits under the top bar, above the key row */
     .display { width: min(100%, (100vh - var(--topbar) - 72px) * 1.6); width: min(100%, (100dvh - var(--topbar) - 72px) * 1.6); }
 }
