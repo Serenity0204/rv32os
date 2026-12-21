@@ -204,6 +204,7 @@ button, input { font: inherit; color: inherit; }
 .display-wrap { display: flex; justify-content: center; padding: var(--s4); background: var(--bg-sunk); border-radius: 0 0 var(--radius) var(--radius); }
 .display { display: block; width: 100%; max-width: 960px; aspect-ratio: 320 / 200; image-rendering: pixelated; background: #000; border-radius: var(--radius-sm); outline: none; }
 .display:focus-visible, .display:focus { box-shadow: 0 0 0 2px var(--accent); }
+.touch { display: none; }
 .results-card { min-height: 160px; }
 .results-card [hidden] { display: none !important; }
 .results-empty { padding: var(--s6) var(--s4); text-align: center; color: var(--faint); display: grid; gap: var(--s1); }
@@ -440,7 +441,7 @@ button, input { font: inherit; color: inherit; }
     .hero { height: auto; align-self: stretch; }
 }
 
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
     .icon-button { display: inline-flex; }
     .topbar { padding: 0 var(--s4); }
     .tagline { display: none; }
@@ -456,6 +457,55 @@ button, input { font: inherit; color: inherit; }
     .pill { width: 200px; }
     .hero { height: 170px; }
     .hero-tag { display: none; }
+}
+
+/* on-screen controls */
+@media (pointer: coarse) {
+    .display-card .hint { display: none; }
+    .search { font-size: 16px; } /* smaller text makes iOS zoom on focus */
+    .display-wrap {
+        display: grid; grid-template-columns: auto auto; justify-content: space-between; align-items: center;
+        grid-template-areas: "screen screen" "dpad actions" "keys keys"; gap: var(--s2); padding: var(--s2) var(--s1);
+        user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    .display { grid-area: screen; justify-self: center; }
+    .touch { display: contents; }
+    .touch-dpad, .touch-actions, .touch-keys { touch-action: none; -webkit-tap-highlight-color: transparent; }
+    .touch button, .touch-dpad { border: 1px solid var(--border-strong); background: var(--card); }
+    .touch button { padding: 0; border-radius: var(--radius); font: 600 12px var(--mono); touch-action: none; }
+    .touch button.on, .touch button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .touch-dpad { grid-area: dpad; position: relative; width: 144px; height: 144px; border-radius: 50%; }
+    .touch-dpad span { position: absolute; width: 44px; height: 44px; border-radius: 50%; color: var(--muted); }
+    .touch-dpad span::before { content: ""; position: absolute; inset: 14px; background: currentColor; clip-path: polygon(50% 10%, 100% 85%, 0 85%); }
+    .touch-dpad span.on { background: var(--accent); color: var(--accent-ink); }
+    .touch-dpad [data-dir="up"] { left: 49px; top: 4px; }
+    .touch-dpad [data-dir="right"] { right: 4px; top: 49px; rotate: 90deg; }
+    .touch-dpad [data-dir="down"] { left: 49px; bottom: 4px; rotate: 180deg; }
+    .touch-dpad [data-dir="left"] { left: 4px; top: 49px; rotate: 270deg; }
+    .touch-actions { grid-area: actions; display: grid; grid-template-columns: 60px 84px; grid-template-rows: 52px 84px; gap: var(--s2); }
+    .touch [data-key="fire"] { border-radius: 50%; font-size: 15px; border-color: var(--accent); }
+    .touch-keys { grid-area: keys; justify-self: stretch; display: flex; gap: 1px; }
+    .touch .touch-keys button { flex: 1; min-width: 0; height: 44px; border-radius: var(--radius-sm); font-size: 11px; }
+}
+
+@media (pointer: coarse) and (max-width: 899px) {
+    .main { padding-inline: var(--s2); }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+    /* drawer in two columns: programs, run controls */
+    .sidebar { flex-direction: row; width: min(640px, 92vw); }
+    .picker-section { min-width: 0; }
+    .run-section { flex: 0 1 280px; min-height: 0; overflow-y: auto; margin-top: 0; padding-bottom: 0; border-top: 0; border-left: 1px solid var(--border); gap: var(--s2); }
+    .run-section > * { flex: none; }
+    .buttons { position: sticky; bottom: 0; padding: var(--s2) 0; background: var(--card); }
+    .display-card .card-head { display: none; }
+    .display-wrap {
+        grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "dpad screen actions" "keys keys keys";
+        padding: var(--s2); border-radius: var(--radius);
+    }
+    /* as tall as fits under the top bar, above the key row */
+    .display { width: min(100%, (100vh - var(--topbar) - 72px) * 1.6); width: min(100%, (100dvh - var(--topbar) - 72px) * 1.6); }
 }
 
 @media (prefers-reduced-motion: reduce) {

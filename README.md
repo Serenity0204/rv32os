@@ -208,6 +208,7 @@ bash web/wasm/build.sh                           # web/src/generated/rv32os.{mjs
 cd web && npm ci && npm run assets && npm run dev
 ```
 * The page has a Display card (canvas) for the framebuffer; click it to send keys to the guest. Doom is in the program list when `bash scripts/fetch_doom.sh` ran before `bash build.sh` and `npm run assets` (the Pages build does this), with 32 MB RAM.
+* Touch devices get on-screen controls under the Display (beside it on a phone in landscape).
 * A new `user/programs/*.c` appears in the page after `bash build.sh` and `npm run assets`. Put a `// description` comment on its first line to label it.
 
 ## Testing

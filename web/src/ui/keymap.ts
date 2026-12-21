@@ -1,15 +1,15 @@
 // browser key events to guest key codes; mirrors Display.cpp mapKey
 const KEY_BACKSPACE = 8;
 const KEY_TAB = 9;
-const KEY_ENTER = 13;
-const KEY_ESCAPE = 27;
+export const KEY_ENTER = 13;
+export const KEY_ESCAPE = 27;
 export const KEY_UP = 0x80;
 export const KEY_DOWN = 0x81;
 export const KEY_LEFT = 0x82;
 export const KEY_RIGHT = 0x83;
-const KEY_CTRL = 0x84;
-const KEY_SHIFT = 0x85;
-const KEY_ALT = 0x86;
+export const KEY_CTRL = 0x84;
+export const KEY_SHIFT = 0x85;
+export const KEY_ALT = 0x86;
 const KEY_F1 = 0x90;
 
 // physical keys, so Shift does not change the code

@@ -13,6 +13,7 @@ import { Picker } from "./ui/picker";
 import { Results } from "./ui/results";
 import { Status } from "./ui/status";
 import { Term } from "./ui/terminal";
+import { TouchPad } from "./ui/touchPad";
 
 const assetBase = new URL("os/", document.baseURI).href;
 const encoder = new TextEncoder();
@@ -23,7 +24,9 @@ const hero = new Hero(byId("hero"));
 const line = new LineDiscipline();
 const results = new Results(byId("results"));
 const strip = new HartStrip(byId("harts"));
-const display = new Display(byId("display-card"), byId("display"), (code, pressed) => client.send({ type: "key", code, pressed }));
+const sendKey = (code: number, pressed: boolean) => client.send({ type: "key", code, pressed });
+const display = new Display(byId("display-card"), byId("display"), sendKey);
+const touchPad = new TouchPad(byId("touch-pad"), sendKey);
 const emptyState = byId("terminal-empty");
 
 let state: UiState = "loading";
@@ -33,6 +36,8 @@ let awaitingReset = false;
 
 // cores of the current run, for the status pill
 let runCores = 1;
+
+let drawn = false; // the current run has shown a frame
 
 const client = new SimClient(onWorkerMessage, (text) => fail(text, true));
 
@@ -52,8 +57,10 @@ const controls = new Controls(
             line.reset();
             results.setRunning();
             display.clear();
+            touchPad.clear();
             strip.clear();
             runCores = cores;
+            drawn = false;
             emptyState.classList.add("hidden");
             document.body.classList.remove("drawer-open");
             setState("booting");
@@ -69,6 +76,7 @@ const controls = new Controls(
             line.reset();
             results.clear();
             display.clear();
+            touchPad.clear();
             strip.clear();
             emptyState.classList.remove("hidden");
             client.send({ type: "reset" });
@@ -91,6 +99,7 @@ function fail(message: string, fatal = false): void
     term.error(fatal ? `${message}\nThe simulator worker is not usable. Reload the page to try again.` : message);
     if (fatal) controls.setDead();
     results.abort();
+    touchPad.clear();
     emptyState.classList.add("hidden");
     setState("error");
 }
@@ -101,6 +110,15 @@ function summarize(result: RunResult): string
     if (result.status === "stopped") return `stopped · ${stats}`;
     if (result.status === "error") return `error: ${result.error || "machine fault"} · ${stats}`;
     return `exited ${result.exitCode} · ${stats}`;
+}
+
+// touch devices: close the soft keyboard and bring the controls on screen
+function showDisplay(): void
+{
+    if (!matchMedia("(pointer: coarse)").matches) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && byId("terminal").contains(active)) active.blur();
+    byId("display-card").scrollIntoView();
 }
 
 function onWorkerMessage(message: WorkerMessage): void
@@ -131,6 +149,9 @@ function onWorkerMessage(message: WorkerMessage): void
             break;
         case "frame":
             display.draw(message.width, message.height, message.pixels);
+            touchPad.frame();
+            if (!drawn) showDisplay();
+            drawn = true;
             break;
         case "status":
             // a status without harts (run over) keeps the last board
@@ -139,6 +160,7 @@ function onWorkerMessage(message: WorkerMessage): void
             break;
         case "result":
             if (message.result.panic.trim()) term.error(message.result.panic.trim());
+            touchPad.clear();
             results.setResult(message.result);
             strip.freeze();
             term.summary(summarize(message.result));
