@@ -1,6 +1,7 @@
 // Doom (doomgeneric) running on rv32os; needs the shareware doom1.wad on the disk.
 // ram: 32
 #include "doomgeneric.h"
+#include "i_video.h"
 #include "stdlib.h"
 #include "string.h"
 #undef SYSCALL_NO_KEYS // set for the whole Doom build; only this file wants our codes
@@ -56,9 +57,22 @@ void DG_Init()
 static int exit_after; // -exitafter N: quit after N presented frames (smoke tests)
 static int frames;
 
+static uint32_t screen[DOOMGENERIC_RESX * DOOMGENERIC_RESY];
+
+// CMAP256: DG_ScreenBuffer holds palette indices and each colors[] entry is an XRGB8888 word
 void DG_DrawFrame()
 {
-    fb_present(DG_ScreenBuffer, DOOMGENERIC_RESX * DOOMGENERIC_RESY * 4);
+    const uint32_t* src = (const uint32_t*)DG_ScreenBuffer; // malloc: 8-byte aligned
+    const uint32_t* palette = (const uint32_t*)colors;
+    for (int i = 0; i < DOOMGENERIC_RESX * DOOMGENERIC_RESY; i += 4)
+    {
+        uint32_t four = *src++;
+        screen[i] = palette[four & 0xFF];
+        screen[i + 1] = palette[(four >> 8) & 0xFF];
+        screen[i + 2] = palette[(four >> 16) & 0xFF];
+        screen[i + 3] = palette[four >> 24];
+    }
+    fb_present(screen, sizeof(screen));
     if (exit_after > 0 && ++frames >= exit_after) exit(0);
 }
 

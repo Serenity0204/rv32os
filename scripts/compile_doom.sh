@@ -17,7 +17,7 @@ LIBGCC_FILE="$($CC -march=rv32im -mabi=ilp32 -print-libgcc-file-name)"
 GCCINC="$($CC -print-file-name=include)"
 
 CFLAGS="-march=rv32im -mabi=ilp32 -c -O2 -nostdlib -nostdinc -fno-builtin -mno-relax -fcommon -Wimplicit-function-declaration -Wint-conversion -Wincompatible-pointer-types"
-CFLAGS="$CFLAGS -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200 -DNORMALUNIX -DSYSCALL_NO_KEYS"
+CFLAGS="$CFLAGS -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200 -DNORMALUNIX -DSYSCALL_NO_KEYS -DCMAP256"
 INCLUDE_DIRS="-Iuser/lib -I$DG_DIR -I$GCCINC"
 
 # platform backends and sound are left out (FEATURE_SOUND is not defined)
@@ -37,7 +37,7 @@ SOURCES+=("user/doom/doomgeneric_rv32os.c|$OBJ_DIR/doom/doomgeneric_rv32os.o")
 compile_one()
 {
     local src="${1%%|*}" obj="${1##*|}"
-    if [ -f "$obj" ] && [ ! "$src" -nt "$obj" ] && [ -z "$(find user/lib -name '*.h' -newer "$obj")" ]; then return; fi
+    if [ -f "$obj" ] && [ ! "$src" -nt "$obj" ] && [ ! scripts/compile_doom.sh -nt "$obj" ] && [ -z "$(find user/lib -name '*.h' -newer "$obj")" ]; then return; fi
     $CC $CFLAGS $INCLUDE_DIRS "$src" -o "$obj.$$.tmp" && mv -f "$obj.$$.tmp" "$obj"
 }
 export -f compile_one
