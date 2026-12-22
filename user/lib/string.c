@@ -2,12 +2,33 @@
 #include "strings.h"
 #include "stdlib.h"
 
+// may_alias: these words overlay objects of any type
+typedef unsigned int __attribute__((__may_alias__)) word_t;
+
 void* memcpy(void* dest, const void* src, size_t n)
 {
     unsigned char* d = (unsigned char*)dest;
     const unsigned char* s = (const unsigned char*)src;
-    size_t i;
-    for (i = 0; i < n; ++i) d[i] = s[i];
+    size_t i = 0;
+    if (n >= 16 && (((size_t)d ^ (size_t)s) & 3) == 0)
+    {
+        for (; ((size_t)(d + i) & 3) != 0; ++i) d[i] = s[i];
+        for (; n - i >= 16; i += 16)
+        {
+            const word_t* from = (const word_t*)(s + i);
+            word_t* to = (word_t*)(d + i);
+            word_t w0 = from[0];
+            word_t w1 = from[1];
+            word_t w2 = from[2];
+            word_t w3 = from[3];
+            to[0] = w0;
+            to[1] = w1;
+            to[2] = w2;
+            to[3] = w3;
+        }
+        for (; n - i >= 4; i += 4) *(word_t*)(d + i) = *(const word_t*)(s + i);
+    }
+    for (; i < n; ++i) d[i] = s[i];
     return dest;
 }
 
@@ -31,8 +52,22 @@ void* memset(void* s, int c, size_t n)
 {
     unsigned char* p = (unsigned char*)s;
     unsigned char v = (unsigned char)(c & 0xFF);
-    size_t i;
-    for (i = 0; i < n; ++i) p[i] = v;
+    size_t i = 0;
+    if (n >= 16)
+    {
+        word_t w = v * 0x01010101u;
+        for (; ((size_t)(p + i) & 3) != 0; ++i) p[i] = v;
+        for (; n - i >= 16; i += 16)
+        {
+            word_t* to = (word_t*)(p + i);
+            to[0] = w;
+            to[1] = w;
+            to[2] = w;
+            to[3] = w;
+        }
+        for (; n - i >= 4; i += 4) *(word_t*)(p + i) = w;
+    }
+    for (; i < n; ++i) p[i] = v;
     return s;
 }
 
