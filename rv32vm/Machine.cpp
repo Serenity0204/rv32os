@@ -13,7 +13,7 @@ Machine::Machine(std::size_t hartId, Cluster& cluster) : hartId(hartId), cluster
 
 void Machine::reset()
 {
-    this->tlb.flush(false, 0, false, 0);
+    this->flushTLB(false, 0, false, 0);
     this->pc = MEMORY_BASE;
     this->nextPC = MEMORY_BASE;
     this->mode = PrivilegeMode::Machine;
@@ -491,7 +491,15 @@ static Word accessFaultCause(AccessType access)
     return CAUSE_LOAD_ACCESS_FAULT;
 }
 
-bool Machine::translate(Addr vaddr, AccessType access, Addr& paddr)
+void Machine::clearPageCache()
+{
+    for (auto& cache : this->pageCache)
+    {
+        for (PageEntry& e : cache) e.vpn = NO_PAGE;
+    }
+}
+
+inline bool Machine::translate(Addr vaddr, AccessType access, Addr& paddr)
 {
     // M-mode accesses are physical (no MPRV), so are U-mode ones while satp is Bare
     if (this->mode == PrivilegeMode::Machine || !(this->satp & SATP_MODE_SV32))
@@ -500,9 +508,29 @@ bool Machine::translate(Addr vaddr, AccessType access, Addr& paddr)
         return true;
     }
 
-    Word asid = (this->satp >> SATP_ASID_SHIFT) & SATP_ASID_MASK;
-    if (this->tlb.translate(vaddr, asid, access, paddr)) return true;
+    Addr vpn = vaddr >> 12;
+    PageEntry& e = this->pageCache[static_cast<std::size_t>(access)][vpn % PAGE_CACHE_SIZE];
+    if (e.vpn == vpn)
+    {
+        paddr = e.page | (vaddr & (SV32_PAGE_SIZE - 1));
+        return true;
+    }
 
+    return this->translateSlow(vaddr, access, paddr);
+}
+
+__attribute__((noinline)) bool Machine::translateSlow(Addr vaddr, AccessType access, Addr& paddr)
+{
+    Word asid = (this->satp >> SATP_ASID_SHIFT) & SATP_ASID_MASK;
+    if (this->tlb.translate(vaddr, asid, access, paddr))
+    {
+        Addr vpn = vaddr >> 12;
+        this->pageCache[static_cast<std::size_t>(access)][vpn % PAGE_CACHE_SIZE] = {vpn, paddr & ~(SV32_PAGE_SIZE - 1)};
+        return true;
+    }
+
+    // the TLB may have dropped an entry, and the walk may insert one
+    this->clearPageCache();
     return this->walk(vaddr, access, paddr);
 }
 
@@ -767,6 +795,7 @@ bool Machine::csrWrite(Word csr, Word value)
         return true;
     case CSR_SATP:
         // WARL: MODE Bare/Sv32, 9 bit ASID, 22 bit PPN; no TLB flush, entries carry the ASID
+        this->clearPageCache();
         this->satp = value;
         return true;
     default:

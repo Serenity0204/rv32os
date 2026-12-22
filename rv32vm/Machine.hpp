@@ -50,7 +50,11 @@ public:
     inline void wake() { this->waiting = false; }
     inline Word pendingInterrupts() const { return this->mip & this->mie; }
     inline Word getInterruptEnable() const { return this->mie; }
-    inline void flushTLB(bool hasAddr, Addr vaddr, bool hasASID, Word asid) { this->tlb.flush(hasAddr, vaddr, hasASID, asid); }
+    inline void flushTLB(bool hasAddr, Addr vaddr, bool hasASID, Word asid)
+    {
+        this->tlb.flush(hasAddr, vaddr, hasASID, asid);
+        this->clearPageCache();
+    }
     inline void clearReservation(Addr paddr)
     {
         if (this->reservationAddr == paddr) this->reservationValid = false;
@@ -110,6 +114,18 @@ private:
         Handler fn;
     };
     DecodeEntry decodeCache[DECODE_CACHE_SIZE];
+
+    // recent TLB answers per access type, emptied whenever the TLB or satp may change
+    static constexpr std::size_t PAGE_CACHE_SIZE = 64;
+    static constexpr Addr NO_PAGE = ~static_cast<Addr>(0);
+    struct PageEntry
+    {
+        Addr vpn;
+        Addr page;
+    };
+    PageEntry pageCache[3][PAGE_CACHE_SIZE];
+    void clearPageCache();
+
     static Handler decode(Word instr);
     static void execIllegal(Machine& m, Word instr);
     static void execNop(Machine& m, Word instr);
@@ -117,6 +133,7 @@ private:
 
     // M and Bare are physical, U goes through satp and the TLB; faults raise a trap
     bool translate(Addr vaddr, AccessType access, Addr& paddr);
+    bool translateSlow(Addr vaddr, AccessType access, Addr& paddr);
     bool walk(Addr vaddr, AccessType access, Addr& paddr);
     Word loadMemory(Addr vaddr, std::size_t size);
     void storeMemory(Addr vaddr, std::size_t size, Word value);
