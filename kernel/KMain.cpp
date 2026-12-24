@@ -90,7 +90,7 @@ static void loadBootPrograms()
     if (!hasReady)
     {
         LOG(KERNEL, WARNING, "No READY processes.");
-        Kernel::shutdown();
+        Kernel::shutdown(0);
     }
 
     CSRAccess::write<CSR_MSTATUS>(CSRAccess::read<CSR_MSTATUS>() & ~MSTATUS_MPP);

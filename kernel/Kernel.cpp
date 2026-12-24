@@ -24,6 +24,19 @@ HAL* Kernel::hal = nullptr;
 Spinlock Kernel::bigLock;
 Word Kernel::numHarts = 1;
 Word Kernel::idleMask = 0;
+
+// on the console, so that it shows without -logs
+static void reportDeadlock()
+{
+    klib::kprintf("[KERNEL] Deadlock: every thread is blocked, powering off.\n");
+    for (Thread* thread : K_PROC_MANAGER->activeThreads)
+    {
+        if (thread->getState() != ThreadState::BLOCKED) continue;
+        Process* process = thread->getProcess();
+        klib::kprintf("[KERNEL]   blocked: PID %d (%s) thread %d\n", process->getPID(), process->getName().c_str(), thread->getTID());
+    }
+}
+
 extern "C" TrapFrame* trapHandler(uint64_t userExitInstret)
 {
     Kernel::lock();
@@ -104,13 +117,16 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
 
 void Kernel::handleKernelTrap()
 {
-    PANIC(klib::format("Trap in the kernel: mcause %s mepc %s mtval %s", klib::toHex(CSRAccess::read<CSR_MCAUSE>()).c_str(), klib::toHex(CSRAccess::read<CSR_MEPC>()).c_str(), klib::toHex(CSRAccess::read<CSR_MTVAL>()).c_str()));
+    // on the stack: a broken heap may be what trapped
+    char reason[96];
+    klib::ksnprintf(reason, sizeof(reason), "Trap in the kernel: mcause 0x%lx mepc 0x%lx mtval 0x%lx", static_cast<unsigned long>(CSRAccess::read<CSR_MCAUSE>()), static_cast<unsigned long>(CSRAccess::read<CSR_MEPC>()), static_cast<unsigned long>(CSRAccess::read<CSR_MTVAL>()));
+    PANIC(reason);
 }
 
 TrapFrame* Kernel::enterUser(bool newQuantum)
 {
     TrapFrame* frame = Kernel::resumeFrame();
-    if (frame == nullptr) Kernel::shutdown();
+    if (frame == nullptr) Kernel::shutdown(0);
 
     // the next quantum starts as late as possible, or the trap return could already find the timer pending
     if (newQuantum) Kernel::handleTimerInterrupt();
@@ -164,8 +180,9 @@ TrapFrame* Kernel::resumeFrame()
 
         if (!K_PROC_MANAGER->hasConsoleWaiters() && !K_PROC_MANAGER->hasRunningOnOtherHart())
         {
-            LOG(SCHEDULER, ERROR, "Stall: current thread not runnable and no READY thread.");
-            return nullptr;
+            // not all terminated, nothing can wake a thread any more
+            reportDeadlock();
+            Kernel::shutdown(1);
         }
         // another hart may pick a BLOCKED thread up once it is READY: this one must not still own it
         K_PROC_MANAGER->setCurrentThread(nullptr);
@@ -173,11 +190,11 @@ TrapFrame* Kernel::resumeFrame()
     }
 }
 
-void Kernel::shutdown()
+void Kernel::shutdown(Word exitCode)
 {
     K_PROC_MANAGER->finishPendingTeardowns(true);
     STATS.printSummary();
-    SYSCON_HAL->halt(0);
+    SYSCON_HAL->halt(exitCode);
 }
 
 void Kernel::handleSyscall(SyscallID id)

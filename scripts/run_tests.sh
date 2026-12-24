@@ -20,7 +20,7 @@ if [ ! -x "$BIN" ]; then
     exit 1
 fi
 
-GLOBAL_SPECS=("-KERNEL PANIC" "-Deadlock" "-Stall:" "-Unknown Opcode" "-Illegal instruction")
+GLOBAL_SPECS=("-KERNEL PANIC" "-Deadlock" "-Unknown Opcode" "-Illegal instruction")
 
 PASSED=0
 FAILED=0
@@ -273,6 +273,46 @@ run_test test25 20 "" "programs/test25.elf" \
     "+[Main] Reading above the break" \
     "+Process 0 (CRASHED)" \
     "-FAILURE"
+
+# test26 deadlocks on purpose, so it exits 1 and check_test does not apply; without -logs to check the console
+# not a plain run_test line: the web parity tests skip it
+run_deadlock_test() {
+    local name="test26"
+    if [ "$SELECTED" != "  " ] && [[ "$SELECTED" != *" $name "* ]]; then return; fi
+    local out="$OUT_DIR/$name.out"
+    local reasons=""
+
+    local start end status elapsed
+    start=$(date +%s.%N)
+    timeout 10 $BIN programs/test26.elf $CORES_ARG $RUN_ARGS < /dev/null > "$out" 2>&1
+    status=$?
+    end=$(date +%s.%N)
+    elapsed=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", e - s }')
+
+    [ -n "$SAVE_OUTPUT_DIR" ] && cp "$out" "$SAVE_OUTPUT_DIR/$name.out"
+    [ $status -eq 1 ] || reasons="$reasons\n    exit status $status, expected 1"
+    local text
+    for text in "[KERNEL] Deadlock: every thread is blocked, powering off." \
+        "blocked: PID 0 (programs/test26.elf) thread 0" "blocked: PID 0 (programs/test26.elf) thread 1"; do
+        grep -qF -- "$text" "$out" || reasons="$reasons\n    missing: $text"
+    done
+    for text in "FAILURE" "KERNEL PANIC"; do
+        grep -qF -- "$text" "$out" && reasons="$reasons\n    unexpected: $text"
+    done
+
+    if [ -z "$reasons" ]; then
+        echo "PASS $name (${elapsed}s)"
+        PASSED=$((PASSED + 1))
+    else
+        echo "FAIL $name (${elapsed}s)"
+        echo -e "${reasons:2}"
+        echo "    output: $out"
+        FAILED=$((FAILED + 1))
+        FAILED_NAMES="$FAILED_NAMES $name"
+    fi
+}
+
+run_deadlock_test
 
 # Doom (only when `bash scripts/fetch_doom.sh` and the build made it): runs 50 timedemo frames, then the program exits itself
 # not a plain run_test line: the web parity tests skip it like test22

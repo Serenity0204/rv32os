@@ -83,7 +83,12 @@ void KernelHeap::free(void* ptr)
 static void* allocateOrPanic(size_t size)
 {
     void* ptr = KernelHeap::allocate(size);
-    if (ptr == nullptr) PANIC("Kernel heap exhausted (" + klib::toString(static_cast<unsigned long>(size)) + " bytes requested, " + klib::toString(static_cast<unsigned long>(KernelHeap::getFreeBytes())) + " free)");
+    if (ptr == nullptr)
+    {
+        char reason[96];
+        klib::ksnprintf(reason, sizeof(reason), "Kernel heap exhausted (%zu bytes requested, %zu free)", size, KernelHeap::getFreeBytes());
+        PANIC(reason);
+    }
     return ptr;
 }
 

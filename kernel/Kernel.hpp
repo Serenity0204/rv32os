@@ -65,7 +65,7 @@ public:
     static TrapFrame* handleTrap(uint64_t userExitInstret);
     [[noreturn]] static void handleKernelTrap();
     static TrapFrame* enterUser(bool newQuantum);
-    [[noreturn]] static void shutdown();
+    [[noreturn]] static void shutdown(Word exitCode);
 
     static void handleSyscall(SyscallID id);
     static void handlePageFault(Addr faultAddr, AccessType access);

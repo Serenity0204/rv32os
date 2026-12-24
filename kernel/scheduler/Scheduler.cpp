@@ -46,16 +46,8 @@ void Scheduler::preempt()
         K_PROC_MANAGER->reapTerminatedThreads();
         K_PROC_MANAGER->finishPendingTeardowns();
 
-        if (this->checkAllTerminated())
-        {
-            LOG(SCHEDULER, INFO, "All threads terminated.");
-            return;
-        }
-
-        if (K_PROC_MANAGER->hasConsoleWaiters() || K_PROC_MANAGER->hasRunningOnOtherHart()) return;
-
-        // not all dead, nobody waits for input: deadlock
-        LOG(SCHEDULER, ERROR, "Deadlock: no READY threads but not all terminated.");
+        // a deadlock is found and reported by Kernel::resumeFrame
+        if (this->checkAllTerminated()) LOG(SCHEDULER, INFO, "All threads terminated.");
         return;
     }
 
