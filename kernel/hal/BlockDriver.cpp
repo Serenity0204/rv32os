@@ -24,6 +24,7 @@ void BlockDriver::readBlock(size_t blockIndex, klib::Vector<Byte>& buffer)
 {
     if (blockIndex >= this->totalBlocks) return;
     if (buffer.size() != BLOCK_SIZE) return;
+    SleepGuard guard(this->dmaLock);
     this->readBlockToPhys(blockIndex, this->dmaBuffer);
     PhysMem::copyOut(this->dmaBuffer, buffer.data(), BLOCK_SIZE);
 }
@@ -32,6 +33,7 @@ void BlockDriver::writeBlock(size_t blockIndex, const klib::Vector<Byte>& buffer
 {
     if (blockIndex >= this->totalBlocks) return;
     if (buffer.size() != BLOCK_SIZE) return;
+    SleepGuard guard(this->dmaLock);
     PhysMem::copyIn(this->dmaBuffer, buffer.data(), BLOCK_SIZE);
     this->writeBlockFromPhys(blockIndex, this->dmaBuffer);
 }

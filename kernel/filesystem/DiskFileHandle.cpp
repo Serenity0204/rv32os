@@ -2,6 +2,8 @@
 #include "Mem.hpp"
 #include "Utility.hpp"
 
+SleepLock DiskFileHandle::writeLock;
+
 DiskFileHandle::DiskFileHandle(BlockDriver* disk, size_t start, size_t size)
     : disk(disk), startBlockIndex(start), fileSize(size), cursor(0)
 {
@@ -9,6 +11,7 @@ DiskFileHandle::DiskFileHandle(BlockDriver* disk, size_t start, size_t size)
 
 int DiskFileHandle::read(klib::Vector<Byte>& buffer, size_t size)
 {
+    SleepGuard guard(this->lock);
     if (this->eof()) return 0;
     size_t toRead = size;
 
@@ -40,6 +43,7 @@ int DiskFileHandle::read(klib::Vector<Byte>& buffer, size_t size)
 
 int DiskFileHandle::write(const klib::Vector<Byte>& buffer, size_t size)
 {
+    SleepGuard guard(this->lock);
     if (this->eof()) return 0;
     size_t toWrite = size;
 
@@ -54,6 +58,7 @@ int DiskFileHandle::write(const klib::Vector<Byte>& buffer, size_t size)
         Addr offsetInBlock = this->cursor % BLOCK_SIZE;
 
         // read the block, overwrite the portion, then write back
+        SleepGuard blockGuard(DiskFileHandle::writeLock);
         this->disk->readBlock(absoluteBlock, temp);
         size_t bytesLeftInBlock = BLOCK_SIZE - offsetInBlock;
         size_t remainingNeeded = toWrite - bytesWritten;
@@ -74,6 +79,7 @@ int DiskFileHandle::seek(int offset)
 
 int DiskFileHandle::seekTo(int offset, int whence)
 {
+    SleepGuard guard(this->lock);
     long base;
     if (whence == 0) base = 0;
     else if (whence == 2) base = static_cast<long>(this->fileSize);
@@ -88,6 +94,7 @@ int DiskFileHandle::seekTo(int offset, int whence)
 
 int DiskFileHandle::tell()
 {
+    SleepGuard guard(this->lock);
     return static_cast<int>(this->cursor);
 }
 

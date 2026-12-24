@@ -3,6 +3,8 @@
 #include "KernelAlias.hpp"
 #include "KernelHeap.hpp"
 
+WaitQueue Process::spaceReleased;
+
 Process::Process(int id, klib::String name)
 {
     this->pcb = new PCB(id, name);
@@ -55,6 +57,13 @@ Thread* Process::createThread(Addr entryPC, Word arg0, Word arg1)
     delete this->pcb->threads[slot];
     this->pcb->threads[slot] = thread;
     return thread;
+}
+
+void Process::unlockSpace()
+{
+    this->pcb->spaceLock.release();
+    // eviction waits here when every frame belongs to a locked address space
+    Process::spaceReleased.wakeAll(0);
 }
 
 int Process::findFreeThreadSlot()
@@ -116,18 +125,22 @@ bool Process::closeFileHandle(int fd)
     if (fd < 0 || fd >= static_cast<int>(this->pcb->fdTable.size())) return false;
     FileHandleInterface* h = this->pcb->fdTable[fd];
     if (h == nullptr) return false;
-    h->close();
-    delete h;
     this->pcb->fdTable[fd] = nullptr;
+    h->release();
     return true;
 }
 
 Addr Process::sbrk(int increment)
 {
+    this->lockSpace();
     Addr oldBreak = this->pcb->programBreak;
     Addr newBreak = this->pcb->programBreak + increment;
 
-    if (newBreak < HEAP_START || newBreak > HEAP_MAX_LIMIT) return 0;
+    if (newBreak < HEAP_START || newBreak > HEAP_MAX_LIMIT)
+    {
+        this->unlockSpace();
+        return 0;
+    }
     this->pcb->programBreak = newBreak;
 
     // give back the whole pages between the new and the old break (none when growing)
@@ -140,6 +153,7 @@ Addr Process::sbrk(int increment)
         Process::freePage(it->second);
         this->pcb->pageTable->erase(it);
     }
+    this->unlockSpace();
     return oldBreak;
 }
 
@@ -159,6 +173,8 @@ void Process::freePage(const PTE& pte)
 
 void Process::wipeMemory()
 {
+    // an eviction may be writing one of the pages out
+    this->lockSpace();
     // no translation of this pid may survive, the pid (asid) gets reused
     this->pcb->hwPageTable->clear();
     CSRAccess::sfenceVMAASID(static_cast<Word>(this->pcb->pid));
@@ -167,14 +183,19 @@ void Process::wipeMemory()
 
     // clear the page table so every frame and slot is freed only once
     this->pcb->pageTable->clear();
+    this->unlockSpace();
 }
 
 void Process::recycle(klib::String newName, FileHandleInterface* executable)
 {
+    // reserve the slot before anything that sleeps: from here on it can be killed and joined
+    this->pcb->active = true;
+    this->pcb->killed = false;
+    this->pcb->name = newName;
+
     // give back physical mem
     this->wipeMemory();
     this->pcb->instructionsExecuted = 0;
-    this->pcb->killed = false;
 
     for (Thread* thread : this->pcb->threads) delete thread;
     this->pcb->threads.clear();
@@ -187,15 +208,17 @@ void Process::recycle(klib::String newName, FileHandleInterface* executable)
 
     // reset VM pointers and proc name
     this->pcb->programBreak = HEAP_START;
-    this->pcb->name = newName;
 
-    if (this->pcb->executable != nullptr)
-    {
-        this->pcb->executable->close();
-        delete this->pcb->executable;
-    }
+    if (this->pcb->executable != nullptr) this->pcb->executable->release();
     this->pcb->executable = executable;
+}
 
-    // set the process to be active
-    this->pcb->active = true;
+void Process::discard()
+{
+    this->wipeMemory();
+    if (this->pcb->executable != nullptr) this->pcb->executable->release();
+    this->pcb->executable = nullptr;
+    // who joined it while it was loading
+    this->pcb->exitWaiters.wakeAll(static_cast<Word>(this->pcb->killed ? this->pcb->exitCode : -1));
+    this->pcb->active = false;
 }

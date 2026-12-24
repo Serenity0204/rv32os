@@ -39,6 +39,8 @@ private:
         ThreadQueue* queue;
         Thread* queueNext;
         Word wakeValue;
+        // false while it sleeps for something a kill must not cut short
+        bool interruptible;
         // set while the thread sleeps in futex_wait
         FutexKey futexKey;
         WaitQueue joinWaiters;
@@ -55,6 +57,7 @@ private:
                                                                queue(nullptr),
                                                                queueNext(nullptr),
                                                                wakeValue(0),
+                                                               interruptible(true),
                                                                futexKey(),
                                                                joinWaiters()
         {
@@ -97,6 +100,8 @@ public:
     inline void setQueueNext(Thread* next) { this->tcb->queueNext = next; }
     inline Word getWakeValue() const { return this->tcb->wakeValue; }
     inline void setWakeValue(Word value) { this->tcb->wakeValue = value; }
+    inline bool isInterruptible() const { return this->tcb->interruptible; }
+    inline void setInterruptible(bool value) { this->tcb->interruptible = value; }
     inline const FutexKey& getFutexKey() const { return this->tcb->futexKey; }
     inline void setFutexKey(const FutexKey& key) { this->tcb->futexKey = key; }
 

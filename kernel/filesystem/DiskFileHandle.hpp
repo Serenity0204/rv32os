@@ -2,6 +2,7 @@
 #include "Common.hpp"
 #include "BlockDriver.hpp"
 #include "FileHandleInterface.hpp"
+#include "SleepLock.hpp"
 #include "Vector.hpp"
 
 class DiskFileHandle : public FileHandleInterface
@@ -25,4 +26,8 @@ private:
     size_t startBlockIndex;
     size_t fileSize;
     Addr cursor;
+    // the cursor and the transfer
+    SleepLock lock;
+    // part of a block is read, changed and written back: one writer at a time, over all handles
+    static SleepLock writeLock;
 };

@@ -16,6 +16,16 @@ bool WaitQueue::sleep(Word* value)
     return true;
 }
 
+void WaitQueue::sleepUninterruptible()
+{
+    Thread* self = K_PROC_MANAGER->getCurrentThread();
+    self->setInterruptible(false);
+    self->setState(ThreadState::BLOCKED);
+    this->threads.push(self);
+    K_SCHEDULER->switchOut();
+    self->setInterruptible(true);
+}
+
 void WaitQueue::wakeOne(Word value)
 {
     Thread* thread = this->threads.front();

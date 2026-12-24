@@ -10,6 +10,22 @@
 #include "Utility.hpp"
 #include "Vector.hpp"
 
+// locks the address space that owns the frame, unless this thread holds it already
+static bool lockVictim(const FrameInfo& info)
+{
+    Process* owner = K_PROC_MANAGER->processList[info.ownerPID];
+    if (owner->holdsSpace()) return true;
+
+    int pid = info.ownerPID;
+    Addr vpn = info.vpn;
+    // never wait for it: its holder may be waiting for one of our frames
+    if (!owner->tryLockSpace()) return false;
+    // the frame may have changed hands before the lock was taken
+    if (info.allocated && info.ownerPID == pid && info.vpn == vpn) return true;
+    owner->unlockSpace();
+    return false;
+}
+
 bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr)
 {
     STATS.incPageFaults();
@@ -187,13 +203,12 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
 {
     FrameAllocInfo info = K_PMM->allocateFrame();
 
-    // full, must evict and try again
-    if (!info.status)
+    // full, must evict and try again: another thread may take a freed frame first
+    while (!info.status)
     {
         LOG(MMU, WARNING, "RAM Full. Evicting...");
-        this->evictPage();
+        if (!this->evictPage(pid)) Process::waitForSpaceRelease();
         info = K_PMM->allocateFrame();
-        if (!info.status) PANIC("Out of memory after eviction!");
     }
 
     // zero every fresh frame so no stale data of other processes leaks (swap-in overwrites the whole frame)
@@ -206,14 +221,21 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
     return info.paddr;
 }
 
-void VirtualMemoryManager::evictPage()
+bool VirtualMemoryManager::evictPage(int pid)
 {
-    int found = K_PRP->findVictim(K_PMM->getFrameTable(), K_PROC_MANAGER->processList);
-
-    // cannot find victim frame, something wrong
-    if (found == -1) PANIC("OOM and no victim frame found!");
+    int found = K_PRP->findVictim(K_PMM->getFrameTable(), K_PROC_MANAGER->processList, lockVictim);
+    if (found == -1) return false;
 
     size_t victimIndex = static_cast<size_t>(found);
+    // the frame table entry is cleared by the eviction
+    int owner = K_PMM->getFrameTable()[victimIndex].ownerPID;
+    this->evictFrame(victimIndex);
+    if (owner != pid) K_PROC_MANAGER->processList[owner]->unlockSpace();
+    return true;
+}
+
+void VirtualMemoryManager::evictFrame(size_t victimIndex)
+{
     const FrameInfo& info = K_PMM->getFrameTable()[victimIndex];
     Process* process = K_PROC_MANAGER->processList[info.ownerPID];
     auto it = process->getPageTable()->find(info.vpn);

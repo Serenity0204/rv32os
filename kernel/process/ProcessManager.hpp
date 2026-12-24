@@ -16,6 +16,8 @@ public:
     ProcessManager();
     ~ProcessManager();
     Thread* getCurrentThread();
+    // nullptr at boot and in the scheduler loop
+    Thread* getCurrentThreadOrNull();
     void setCurrentThread(Thread* thread);
     bool hasRunningOnOtherHart();
     bool createProcess(const klib::String& filename);
@@ -26,6 +28,6 @@ public:
     bool hasLiveThread();
 
 private:
-    static bool hasLiveThread(Process* process);
+    static bool hasLiveThread(Process* process, const Thread* except = nullptr);
     void finishProcess(Process* process);
 };

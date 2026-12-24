@@ -249,19 +249,17 @@ void Kernel::handlePageFault(Addr faultAddr, AccessType access)
 {
     Thread* current = K_PROC_MANAGER->getCurrentThread();
 
-    PageTable* pageTable = current->getProcess()->getPageTable();
+    Process* process = current->getProcess();
+    process->lockSpace();
+    PageTable* pageTable = process->getPageTable();
     auto it = pageTable->find(faultAddr >> 12);
     bool wasResident = it != pageTable->end() && it->second.valid;
 
     PTE* pte = Kernel::resolvePage(current, faultAddr, access);
-    if (pte == nullptr)
-    {
-        Kernel::killCurrentProcess();
-        return;
-    }
-
-    // a resident page without a leaf (not expected): map it, keeping D, and retry the same pc
-    if (wasResident) K_VMM->mapPage(current->getProcess(), faultAddr >> 12, *pte);
+    if (pte == nullptr) Kernel::killCurrentProcess();
+    // resident already, another thread paged it in first: map it, keeping D, and retry the same pc
+    else if (wasResident) K_VMM->mapPage(process, faultAddr >> 12, *pte);
+    process->unlockSpace();
 }
 
 void Kernel::handleFatalTrap(Word cause, Word tval)
@@ -295,10 +293,14 @@ bool Kernel::copyGuest(Thread* thread, Addr addr, Byte* data, size_t n, bool toG
         Addr vaddr = addr + static_cast<Addr>(done);
         size_t chunk = klib::min(n - done, static_cast<size_t>(KERNEL_PAGE_SIZE - (vaddr & 0xFFF)));
         Addr paddr = 0;
-        if (!Kernel::translateGuest(thread, vaddr, toGuest ? AccessType::Write : AccessType::Read, paddr)) return false;
-
-        if (toGuest) PhysMem::copyIn(paddr, data + done, chunk);
-        else PhysMem::copyOut(paddr, data + done, chunk);
+        // held from the lookup until the bytes are copied: the page stays where it is
+        Process* process = thread->getProcess();
+        process->lockSpace();
+        bool mapped = Kernel::translateGuest(thread, vaddr, toGuest ? AccessType::Write : AccessType::Read, paddr);
+        if (mapped && toGuest) PhysMem::copyIn(paddr, data + done, chunk);
+        else if (mapped) PhysMem::copyOut(paddr, data + done, chunk);
+        process->unlockSpace();
+        if (!mapped) return false;
         done += chunk;
     }
     return true;

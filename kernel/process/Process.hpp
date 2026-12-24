@@ -4,6 +4,7 @@
 #include "FileHandleInterface.hpp"
 #include "PTE.hpp"
 #include "Segment.hpp"
+#include "SleepLock.hpp"
 #include "String.hpp"
 #include "Sv32PageTable.hpp"
 #include "Thread.hpp"
@@ -31,6 +32,9 @@ private:
         bool killed;
         int exitCode;
         ProcessEnd end;
+
+        // the address space lock: page table, hardware page table, segments and program break
+        SleepLock spaceLock;
 
         // shared info
         PageTable* pageTable;
@@ -67,8 +71,7 @@ private:
             for (FileHandleInterface*& handle : this->fdTable)
             {
                 if (handle == nullptr) continue;
-                handle->close();
-                delete handle;
+                handle->release();
                 handle = nullptr;
             }
         }
@@ -93,12 +96,12 @@ private:
             for (FileHandleInterface* handle : this->fdTable)
             {
                 if (handle != nullptr)
-                    delete handle;
+                    handle->release();
             }
 
             this->fdTable.clear();
 
-            if (this->executable != nullptr) delete this->executable;
+            if (this->executable != nullptr) this->executable->release();
         }
     };
 
@@ -111,6 +114,17 @@ public:
     // core memory and lifecycle management
     void wipeMemory();
     void recycle(klib::String newName, FileHandleInterface* executable);
+    // a failed load: gives back what recycle and the loader took, and frees the slot
+    void discard();
+
+public:
+    // address space lock, order: it comes before a file handle's
+    inline void lockSpace() { this->pcb->spaceLock.acquire(); }
+    inline bool tryLockSpace() { return this->pcb->spaceLock.tryAcquire(); }
+    inline bool holdsSpace() const { return this->pcb->spaceLock.heldByCurrent(); }
+    void unlockSpace();
+    // sleeps until the next unlockSpace of any process
+    static inline void waitForSpaceRelease() { Process::spaceReleased.sleepUninterruptible(); }
 
 public:
     // getters and setters
@@ -146,6 +160,7 @@ public:
 public:
     // file related
     int addFileHandle(FileHandleInterface* handle);
+    // no reference is taken: hold a FileRef before anything that sleeps
     FileHandleInterface* getFileHandle(int fd);
     bool closeFileHandle(int fd);
     inline void closeFileHandles() { this->pcb->closeFileHandles(); }
@@ -163,4 +178,5 @@ private:
 
 private:
     PCB* pcb;
+    static WaitQueue spaceReleased;
 };

@@ -81,7 +81,7 @@ rv32os/
 │   ├── thread/         Thread, TrapFrame                                           (kernel)
 │   ├── scheduler/      round-robin Scheduler                                       (kernel)
 │   ├── memory/         VMM, PMM, Swap, FIFO replacement, Sv32PageTable             (kernel)
-│   ├── sync/           Futex, WaitQueue, Spinlock                                  (kernel)
+│   ├── sync/           Futex, WaitQueue, locks                                     (kernel)
 │   ├── syscall/        syscall IDs and handlers                                    (kernel)
 │   └── filesystem/     VFS, on-disk filesystem, console / disk file handles        (kernel)
 ├── user/
@@ -136,6 +136,7 @@ sequenceDiagram
 * Boot: hart 0 boots the kernel; the others park in `boot.S` until released through their `mtimecmp`, then run user threads from their own scheduler loops on their 64 KB stacks.
 * Kernel threads: every thread has a 16 KB kernel stack from the kernel heap (canary at the bottom), and `switchContext` moves a hart between it and the scheduler loop.
 * Big kernel lock (`Spinlock`, a ticket lock) around every trap, so the kernel stays non-preemptive (`MIE` = 0) and single-threaded in effect.
+* What may wait for the disk has a `SleepLock`, kept while the thread sleeps: each process's address space, each file handle, the file system directory.
 * Idle: a hart with no work disarms its timer and sleeps in `wfi`; a thread becoming READY kicks idle harts by setting their `mtimecmp` to 0.
 * A thread only ends itself: one on another hart notices that its process was killed at its next trap (the timer at the latest), and the last one closes the fds and frees the memory and the pid.
 * `sfence.vma` is broadcast to every hart's TLB; the UART interrupt goes to hart 0 only.

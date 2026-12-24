@@ -63,11 +63,7 @@ int Loader::loadELF(const klib::String& commandLine)
     FileHandleInterface* file = K_VFS->open(filename);
     if (file == nullptr) return -1;
     int pid = Loader::loadFromFile(filename, argv, file);
-    if (file != nullptr)
-    {
-        file->close();
-        delete file;
-    }
+    if (file != nullptr) file->release();
     return pid;
 }
 
@@ -128,6 +124,8 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
         // slot holds a non active process
         if (!p->isActive())
         {
+            // before recycle: it can sleep, and a join of the new process must not see the old code
+            K_PROC_MANAGER->exitCodes.erase(static_cast<int>(i));
             p->recycle(filename, file);
             file = nullptr;
             newPID = static_cast<int>(i);
@@ -137,8 +135,6 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
 
     // full
     if (newPID == -1) return -1;
-
-    K_PROC_MANAGER->exitCodes.erase(newPID);
 
     Process* process = K_PROC_MANAGER->processList[newPID];
     for (const Segment& seg : segments)
@@ -152,7 +148,7 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
     if (mainThread == nullptr)
     {
         // create main thread fails, kill the process
-        process->setActive(false);
+        process->discard();
         LOG(LOADER, ERROR, "Create process failed " + filename);
         return -1;
     }
@@ -161,7 +157,7 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
         // it never became READY, so it cannot end itself
         mainThread->setState(ThreadState::TERMINATED);
         mainThread->freeKernelStack();
-        process->setActive(false);
+        process->discard();
         LOG(LOADER, ERROR, "Argument setup failed " + filename);
         return -1;
     }

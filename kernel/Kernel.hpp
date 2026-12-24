@@ -100,6 +100,7 @@ public:
     static bool readGuestString(Addr addr, klib::String& out, size_t maxLen);
     // same page walk for a thread that is not running; false on an invalid address, nobody is killed
     // the physical address of a readable user address of the current thread (paged in); kills the process when it is invalid
+    // the caller holds the address space lock until it is done with the address
     static bool translateCurrentRead(Addr addr, Addr& paddr);
     static bool storeThreadWord(Thread* thread, Addr addr, Word value);
     static bool storeThreadBytes(Thread* thread, Addr addr, const Byte* data, size_t n);

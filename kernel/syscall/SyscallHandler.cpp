@@ -197,6 +197,7 @@ SyscallResult SyscallHandler::handleWrite(const SyscallContext& ctx)
         return result;
     }
 
+    FileRef ref(handle);
     klib::Vector<Byte> buffer;
     Word total = 0;
     while (total < count)
@@ -260,6 +261,7 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
         if (!Kernel::waitForConsole()) return result;
     }
 
+    FileRef ref(handle);
     klib::Vector<Byte> buffer;
     Word total = 0;
     while (total < count)
@@ -319,8 +321,7 @@ SyscallResult SyscallHandler::handleOpen(const SyscallContext& ctx)
 
     if (fd == -1)
     {
-        handle->close();
-        delete handle;
+        handle->release();
         result.returnValue = -1;
         return result;
     }
@@ -358,6 +359,7 @@ SyscallResult SyscallHandler::handleSeek(const SyscallContext& ctx)
         return result;
     }
 
+    FileRef ref(handle);
     result.returnValue = static_cast<Word>(handle->seekTo(offset, whence));
     return result;
 }
@@ -376,6 +378,7 @@ SyscallResult SyscallHandler::handleTell(const SyscallContext& ctx)
         return result;
     }
 
+    FileRef ref(handle);
     result.returnValue = static_cast<Word>(handle->tell());
     return result;
 }
@@ -422,12 +425,16 @@ SyscallResult SyscallHandler::handleFbPresent(const SyscallContext& ctx)
         Addr vaddr = addr + done;
         Word chunk = klib::min(length - done, static_cast<Word>(KERNEL_PAGE_SIZE - (vaddr & 0xFFF)));
         Addr paddr = 0;
-        if (!Kernel::translateCurrentRead(vaddr, paddr))
+        Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+        current->lockSpace();
+        bool mapped = Kernel::translateCurrentRead(vaddr, paddr);
+        if (mapped) FB_HAL->copyFromPhys(done, paddr, chunk);
+        current->unlockSpace();
+        if (!mapped)
         {
             result.returnValue = static_cast<Word>(-1);
             return result;
         }
-        FB_HAL->copyFromPhys(done, paddr, chunk);
         done += chunk;
     }
 
@@ -499,24 +506,28 @@ SyscallResult SyscallHandler::handleFutexWait(const SyscallContext& ctx)
 
     Addr addr = ctx.arg0;
     Word expected = ctx.arg1;
-    Addr paddr = 0;
-    // an unmapped address kills the process like any bad pointer
-    if (addr % sizeof(Word) != 0 || !Kernel::translateCurrentRead(addr, paddr))
-    {
-        result.returnValue = static_cast<Word>(-1);
-        return result;
-    }
-
-    // whoever changes the word wakes after that, and needs the big kernel lock: no wake-up is lost
-    Word value = 0;
-    PhysMem::copyOut(paddr, &value, sizeof(value));
-    if (value != expected)
-    {
-        result.returnValue = static_cast<Word>(-1);
-        return result;
-    }
-
     Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    if (addr % sizeof(Word) != 0)
+    {
+        result.returnValue = static_cast<Word>(-1);
+        return result;
+    }
+
+    current->lockSpace();
+    Addr paddr = 0;
+    Word value = 0;
+    // an unmapped address kills the process like any bad pointer
+    bool mapped = Kernel::translateCurrentRead(addr, paddr);
+    if (mapped) PhysMem::copyOut(paddr, &value, sizeof(value));
+    current->unlockSpace();
+    // whoever changes the word wakes after that, and needs the big kernel lock: no wake-up is lost
+    // (nothing sleeps between the read and Futex::wait)
+    if (!mapped || value != expected)
+    {
+        result.returnValue = static_cast<Word>(-1);
+        return result;
+    }
+
     if (!Futex::wait(Futex::key(current, addr))) return result;
     result.returnValue = 0;
     return result;

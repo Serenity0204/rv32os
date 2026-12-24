@@ -28,16 +28,18 @@ void FIFOPolicy::onFree(size_t ppn)
     if (ppn < this->generation.size()) this->generation[ppn]++;
 }
 
-int FIFOPolicy::findVictim(const klib::Vector<FrameInfo>& frameTable, const klib::Vector<Process*>&)
+int FIFOPolicy::findVictim(const klib::Vector<FrameInfo>& frameTable, const klib::Vector<Process*>&, FrameFilter take)
 {
-    while (!this->queue.empty())
+    // one pass over the queue
+    for (size_t n = this->queue.size(); n > 0; --n)
     {
-        size_t victim = this->queue.front().first;
-        size_t gen = this->queue.front().second;
+        klib::Pair<size_t, size_t> entry = this->queue.front();
         this->queue.pop();
 
-        if (gen != this->generation[victim]) continue;
-        if (frameTable[victim].allocated) return static_cast<int>(victim);
+        if (entry.second != this->generation[entry.first] || !frameTable[entry.first].allocated) continue;
+        if (take(frameTable[entry.first])) return static_cast<int>(entry.first);
+        // skipped, it stays a candidate
+        this->queue.push(entry);
     }
     return -1;
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "FileHandleInterface.hpp"
+#include "SleepLock.hpp"
 #include "String.hpp"
 
 class VFSInterface
@@ -16,4 +17,8 @@ public:
     virtual FileHandleInterface* openImpl(const klib::String& filename) = 0;
     virtual bool createFileImpl(const klib::String& filename, size_t sizeBytes) = 0;
     virtual bool removeFileImpl(const klib::String& filename) = 0;
+
+private:
+    // the directory, the file table and extent allocation
+    SleepLock lock;
 };

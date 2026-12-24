@@ -16,9 +16,10 @@ int SwapManager::swapOut(Addr paddr)
         if (!this->allocationMap[i])
         {
             size_t realBlockIndex = this->swapStartBlock + i;
-            this->disk->writeBlockFromPhys(realBlockIndex, paddr);
+            // taken before the write: it can sleep, and nobody else may pick this slot
             this->allocationMap[i] = true;
             this->nextFree = i + 1 < size ? i + 1 : 0;
+            this->disk->writeBlockFromPhys(realBlockIndex, paddr);
             return static_cast<int>(i);
         }
     }

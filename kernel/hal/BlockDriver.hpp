@@ -1,6 +1,7 @@
 #pragma once
 #include "Common.hpp"
 #include "Device.hpp"
+#include "SleepLock.hpp"
 #include "Vector.hpp"
 #include <cstddef>
 
@@ -22,6 +23,8 @@ public:
 private:
     Addr base;
     Addr dmaBuffer;
+    // every thread shares the one DMA buffer
+    SleepLock dmaLock;
     size_t totalBlocks;
 
     void transfer(Word cmd, size_t blockIndex, Addr paddr);

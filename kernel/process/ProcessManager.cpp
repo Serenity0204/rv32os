@@ -10,9 +10,14 @@
 
 Thread* ProcessManager::getCurrentThread()
 {
-    Thread* thread = this->current[CSRAccess::read<CSR_MHARTID>()];
+    Thread* thread = this->getCurrentThreadOrNull();
     if (thread == nullptr) PANIC("No current thread on this hart");
     return thread;
+}
+
+Thread* ProcessManager::getCurrentThreadOrNull()
+{
+    return this->current[CSRAccess::read<CSR_MHARTID>()];
 }
 
 void ProcessManager::setCurrentThread(Thread* thread)
@@ -53,7 +58,7 @@ void ProcessManager::endProcess(Process* process, int exitCode, ProcessEnd end)
 
     for (Thread* thread : process->getThreads())
     {
-        if (thread->getState() != ThreadState::BLOCKED) continue;
+        if (thread->getState() != ThreadState::BLOCKED || !thread->isInterruptible()) continue;
         thread->getQueue()->remove(thread);
         K_SCHEDULER->makeReady(thread);
     }
@@ -64,7 +69,6 @@ void ProcessManager::exitThread(int exitCode)
     Thread* self = this->getCurrentThread();
     Process* process = self->getProcess();
 
-    self->setState(ThreadState::TERMINATED);
     self->setExitCode(exitCode);
 
     Thread* joiner = self->getJoinWaiters().front();
@@ -74,19 +78,22 @@ void ProcessManager::exitThread(int exitCode)
         self->getJoinWaiters().wakeAll(static_cast<Word>(exitCode));
     }
 
-    if (!ProcessManager::hasLiveThread(process))
+    // nothing sleeps between this check and TERMINATED below unless we are the last: exactly one thread is
+    if (!ProcessManager::hasLiveThread(process, self))
     {
         // the last thread left by itself: its code is the process's
         this->endProcess(process, exitCode, ProcessEnd::Exit);
+        // still a thread while it cleans up: that may sleep
         this->finishProcess(process);
     }
+    self->setState(ThreadState::TERMINATED);
 
     // the scheduler loop frees the kernel stack
     K_SCHEDULER->switchOut();
     PANIC("A terminated thread ran again");
 }
 
-// no thread of the process runs any more, so no hart translates with its page table in U-mode
+// only the current thread of the process is left, in the kernel, so no hart translates with its page table in U-mode
 void ProcessManager::finishProcess(Process* process)
 {
     int pid = process->getPID();
@@ -106,11 +113,11 @@ void ProcessManager::finishProcess(Process* process)
     else LOG(KERNEL, INFO, "Process " + klib::toString(pid) + " (Group Exit) terminated with code " + klib::toString(exitCode));
 }
 
-bool ProcessManager::hasLiveThread(Process* process)
+bool ProcessManager::hasLiveThread(Process* process, const Thread* except)
 {
     for (Thread* thread : process->getThreads())
     {
-        if (thread->getState() != ThreadState::TERMINATED) return true;
+        if (thread != except && thread->getState() != ThreadState::TERMINATED) return true;
     }
     return false;
 }

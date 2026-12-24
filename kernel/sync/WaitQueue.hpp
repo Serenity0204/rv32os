@@ -9,6 +9,8 @@ public:
     // the current thread sleeps here, value gets what its waker passed
     // false when its process is killed (then it does not sleep at all): the caller returns early
     bool sleep(Word* value = nullptr);
+    // a kill does not cut this one short
+    void sleepUninterruptible();
     // thread must sleep here
     void wake(Thread* thread, Word value);
     void wakeOne(Word value);
