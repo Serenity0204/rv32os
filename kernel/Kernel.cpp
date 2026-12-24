@@ -154,7 +154,7 @@ void Kernel::idle()
     if (console) LOG(KERNEL, INFO, "Idle: waiting for console input.");
     Kernel::idleMask |= 1u << self;
     CLINT_HAL->disarmTimer();
-    if (self == 0) UART_HAL->setRxInterrupt(true);
+    // hart 0 takes the console interrupt, armed by waitForConsole only: end of input keeps it pending for ever
     Word wakeMask = self == 0 ? (MIP_MEIP | MIP_MTIP) : MIP_MTIP;
     Kernel::unlock();
     // MIE stays 0: wfi wakes on mip & mie anyway, taking the interrupt as a trap would panic (mscratch is 0)
