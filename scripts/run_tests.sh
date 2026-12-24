@@ -256,6 +256,12 @@ elif [ "$SELECTED" == "  " ] || [[ "$SELECTED" == *" test22 "* ]]; then
     echo "FAIL test22 framebuffer: no PPM written"; FAILED=$((FAILED + 1)); FAILED_NAMES="$FAILED_NAMES test22_fb"
 fi
 
+run_test test23 10 "" "programs/test23.elf" \
+    "+[Main] Thread joined with code 0." \
+    "+[Main] Reading through NULL" \
+    "+Process 0 (CRASHED)" \
+    "-FAILURE"
+
 # Doom (only when `bash scripts/fetch_doom.sh` and the build made it): runs 50 timedemo frames, then the program exits itself
 # not a plain run_test line: the web parity tests skip it like test22
 run_doom_test() {

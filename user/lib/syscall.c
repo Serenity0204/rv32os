@@ -19,9 +19,16 @@ int read(int fd, void* buf, int count)
     return syscall(SYS_READ, fd, (int)buf, count);
 }
 
+// every thread starts here, so that returning from func ends the thread
+static void threadStart(void (*func)(void*), void* arg)
+{
+    func(arg);
+    thread_exit(0);
+}
+
 int thread_create(void (*func)(void*), void* arg)
 {
-    return syscall(SYS_THREAD_CREATE, (int)func, (int)arg);
+    return syscall(SYS_THREAD_CREATE, (int)threadStart, (int)func, (int)arg);
 }
 
 void thread_exit(int status)

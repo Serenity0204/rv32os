@@ -187,13 +187,14 @@ SyscallResult SyscallHandler::handleThreadCreate(const SyscallContext& ctx)
     // reset status
     SyscallResult result;
 
-    Word funcPtr = ctx.arg0;
-    Word arg = ctx.arg1;
+    Word entry = ctx.arg0;
+    Word arg0 = ctx.arg1;
+    Word arg1 = ctx.arg2;
 
     Thread* current = K_PROC_MANAGER->getCurrentThread();
 
     Process* proc = current->getProcess();
-    Thread* newThread = proc->createThread(funcPtr, arg);
+    Thread* newThread = proc->createThread(entry, arg0, arg1);
     if (newThread == nullptr)
     {
         LOG(SYSCALL, ERROR, "Thread Creation Failed");

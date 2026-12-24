@@ -16,7 +16,7 @@ Process::~Process()
     }
 }
 
-Thread* Process::createThread(Addr entryPC, Word arg)
+Thread* Process::createThread(Addr entryPC, Word arg0, Word arg1)
 {
     bool isExecutable = false;
 
@@ -38,7 +38,8 @@ Thread* Process::createThread(Addr entryPC, Word arg)
     if (slot == -1) return nullptr;
 
     Thread* thread = new Thread(slot, this, entryPC, Process::getSlotStackTop(slot));
-    thread->getTrapFrame().regs[10] = arg; // a0
+    thread->getTrapFrame().regs[10] = arg0; // a0
+    thread->getTrapFrame().regs[11] = arg1; // a1
 
     if (static_cast<size_t>(slot) == this->pcb->threads.size())
     {

@@ -226,16 +226,16 @@ doomgeneric is GPLv2 and Doom's id Software code is GPL; both are fetched by `sc
 `./rv32os programs/test3.elf -logs`
 ```
 Logs:=======================================
-[LOADER   ] Segment: 0x0 Size: 27304 Flags: 5
-[LOADER   ] Segment: 0x7000 Size: 4112 Flags: 6
+[LOADER   ] Segment: 0x1000 Size: 28888 Flags: 5
+[LOADER   ] Segment: 0x9000 Size: 4112 Flags: 6
 [LOADER   ] Created Process 0: programs/test3.elf
 [KERNEL   ] rv32os Booting...
 [KERNEL   ] Simulation started...
 [SCHEDULER] Switching to Thread 0 (PID 0)
-[MMU      ] Segment Page Loaded: 0x0
-[MMU      ] Segment Page Loaded: 0x4000
+[MMU      ] Segment Page Loaded: 0x1000
+[MMU      ] Segment Page Loaded: 0x5000
 [MMU      ] Stack Page Allocated: 0x3fffffc
-[MMU      ] Segment Page Loaded: 0x6000
+[MMU      ] Segment Page Loaded: 0x7000
 [SYSCALL  ] Write called by PID 0
 [SYSCALL  ] Write called by PID 0
 [SYSCALL  ] Write called by PID 0

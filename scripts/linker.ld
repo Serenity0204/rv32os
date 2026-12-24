@@ -3,8 +3,8 @@ ENTRY(_start)
 
 MEMORY
 {
-    /* Enforce exactly 16 MB for the ELF sections starting at 0x0 */
-    EXEC_RAM (rwx) : ORIGIN = 0x00000000, LENGTH = 16M
+    /* ELF sections must end by 16 MB, page 0 stays unmapped for NULL */
+    EXEC_RAM (rwx) : ORIGIN = 0x00001000, LENGTH = 16M - 4K
 }
 
 /* Define segments with specific permissions */
@@ -17,8 +17,8 @@ PHDRS
 
 SECTIONS
 {
-    /* Start at 0x00000000. */
-    . = 0x00000000;
+    /* Start at 0x00001000. */
+    . = 0x00001000;
 
     /* CODE SEGMENT */
     .text : {

@@ -8,7 +8,7 @@ int main()
     putstr("=== Segfault Test ===\n");
 
     // 1. Calculate an address that is definitely invalid.
-    // Code starts at 0x00000000 (Low memory)
+    // Code starts at 0x00001000 (Low memory)
     // Stack starts at 0x07800000 (High memory)
     // Address 0x04000000 (64MB) is right in the middle (The Void).
     volatile int* invalid_addr = (int*)0x04000000;

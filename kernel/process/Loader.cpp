@@ -105,6 +105,13 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
         // only care about LOAD segments
         if (phdr.p_type != ELF_PT_LOAD) continue;
 
+        // page 0 stays unmapped so that NULL faults
+        if (phdr.p_memsz > 0 && phdr.p_vaddr < KERNEL_PAGE_SIZE)
+        {
+            LOG(LOADER, ERROR, "Segment in page 0: " + filename);
+            return -1;
+        }
+
         Segment seg;
         seg.vaddr = phdr.p_vaddr;
         seg.memSize = phdr.p_memsz;
@@ -141,7 +148,7 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
         LOG(LOADER, INFO, "Segment: " + klib::toHex(seg.vaddr) + " Size: " + klib::toString(seg.memSize) + " Flags: " + klib::toString(seg.flags));
     }
 
-    Thread* mainThread = process->createThread(ehdr.e_entry, 0);
+    Thread* mainThread = process->createThread(ehdr.e_entry, 0, 0);
     if (mainThread == nullptr)
     {
         // create main thread fails, kill the process

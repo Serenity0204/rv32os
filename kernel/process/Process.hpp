@@ -78,7 +78,7 @@ public:
     Process(int id, klib::String name);
     ~Process();
 
-    Thread* createThread(Addr entryPC, Word arg);
+    Thread* createThread(Addr entryPC, Word arg0, Word arg1);
 
     // core memory and lifecycle management
     void wipeMemory();
