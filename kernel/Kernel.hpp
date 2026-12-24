@@ -13,6 +13,7 @@
 #include "Vector.hpp"
 #include "VFSInterface.hpp"
 #include "VirtualMemoryManager.hpp"
+#include "WaitQueue.hpp"
 
 class HAL;
 
@@ -39,6 +40,10 @@ private:
     static Word numHarts;
     // bit h: hart h waits in idle(); only touched under the big kernel lock
     static Word idleMask;
+    // bit h: the timer of hart h is disarmed, a new quantum starts on its way to U-mode
+    static Word quantumEndedMask;
+    // threads in read() waiting for console input
+    static WaitQueue consoleWaiters;
 
 public:
     Kernel() = delete;
@@ -64,15 +69,21 @@ public:
     // trap from U-mode: dispatches on mcause, returns the trap frame to resume; userExitInstret is instret when U-mode stopped
     static TrapFrame* handleTrap(uint64_t userExitInstret);
     [[noreturn]] static void handleKernelTrap();
-    static TrapFrame* enterUser(bool newQuantum);
+    // frame to resume the current thread with
+    static TrapFrame* enterUser();
+    static void endQuantum();
     [[noreturn]] static void shutdown(Word exitCode);
 
     static void handleSyscall(SyscallID id);
     static void handlePageFault(Addr faultAddr, AccessType access);
     static void handleFatalTrap(Word cause, Word tval);
     static void handleTimerInterrupt();
-    // read(STDIN) with nothing buffered: BLOCKED until the console interrupt, the ecall is not stepped over and runs again then
-    static void waitForConsole(Thread* thread);
+    // read(STDIN) with nothing buffered: the current thread sleeps until the console interrupt
+    static void waitForConsole();
+    static inline bool hasConsoleWaiters() { return !Kernel::consoleWaiters.empty(); }
+    // wfi until a timer kick or console input, without the big kernel lock
+    static void idle();
+    static void wakeIdleHarts();
     static void handleExternalInterrupt();
 
     // Fault-aware guest memory access for syscall handlers.
@@ -95,13 +106,6 @@ public:
     static bool storeThreadBytes(Thread* thread, Addr addr, const Byte* data, size_t n);
 
 private:
-    // frame of the thread to run next, nullptr when every thread terminated or nothing can ever run
-    static TrapFrame* resumeFrame();
-    static void idle();
-    // wake idle harts when a thread is READY for them
-    static void kickIdleHarts();
-    static bool currentRunning();
-
     static PTE* resolvePage(Thread* thread, Addr addr, AccessType access);
     static bool translateGuest(Thread* thread, Addr addr, AccessType access, Addr& paddr);
     static bool copyGuest(Thread* thread, Addr addr, Byte* data, size_t n, bool toGuest);

@@ -1,6 +1,6 @@
 #pragma once
-#include "Queue.hpp"
 #include "Thread.hpp"
+#include "WaitQueue.hpp"
 
 class Mutex
 {
@@ -8,12 +8,13 @@ public:
     Mutex();
     ~Mutex() = default;
 
-    bool acquire(Thread* thread);
+    // sleeps until the thread owns the lock
+    void acquire(Thread* thread);
     bool release(Thread* thread);
     bool isLocked() const;
 
 private:
     Thread* owner;
-    klib::Queue<Thread*> waitQueue;
+    WaitQueue waiters;
     bool locked;
 };

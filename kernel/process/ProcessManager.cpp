@@ -2,7 +2,6 @@
 #include "CSRAccess.hpp"
 #include "Common.hpp"
 #include "Format.hpp"
-#include "Kernel.hpp"
 #include "KernelPanic.hpp"
 #include "Loader.hpp"
 #include "Logger.hpp"
@@ -13,11 +12,6 @@ Thread* ProcessManager::getCurrentThread()
     Thread* thread = this->current[CSRAccess::read<CSR_MHARTID>()];
     if (thread == nullptr) PANIC("No current thread on this hart");
     return thread;
-}
-
-Thread* ProcessManager::getCurrentThreadOrNull()
-{
-    return this->current[CSRAccess::read<CSR_MHARTID>()];
 }
 
 void ProcessManager::setCurrentThread(Thread* thread)
@@ -57,8 +51,6 @@ ProcessManager::ProcessManager()
 
 ProcessManager::~ProcessManager()
 {
-    this->activeThreads.clear();
-
     for (auto* p : this->processList) delete p;
     this->processList.clear();
 }
@@ -92,39 +84,14 @@ bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
 
     // terminate all threads
     for (Thread* thread : process->getThreads())
-        thread->setState(ThreadState::TERMINATED);
+        this->terminateThread(thread);
 
     for (Thread* thread : process->getThreads())
         process->releaseMutexes(thread);
 
-    for (auto& entry : this->processWaiters)
-    {
-        klib::Vector<Thread*>& waiters = entry.second;
-        waiters.removeIf([process](Thread* t)
-                         { return t->getProcess() == process; });
-    }
-
     this->exitCodes[pid] = exitCode;
 
-    // wake join_process waiters and finish their syscall here: status via the waiter's page table, a0 = 1, pc += 4
-    auto it = this->processWaiters.find(pid);
-    if (it != this->processWaiters.end())
-    {
-        for (Thread* waiter : it->second)
-        {
-            if (waiter->getState() != ThreadState::BLOCKED) continue;
-
-            Word ret = 1;
-            Addr statusAddr = waiter->getJoinStatusAddr();
-            if (statusAddr != 0 && !Kernel::storeThreadWord(waiter, statusAddr, static_cast<Word>(exitCode)))
-                ret = static_cast<Word>(-1);
-            waiter->setJoinStatusAddr(0);
-            waiter->getTrapFrame().regs[10] = ret; // a0
-            waiter->setPC(waiter->getPC() + 4);
-            waiter->setState(ThreadState::READY);
-        }
-        this->processWaiters.erase(it);
-    }
+    process->getExitWaiters().wakeAll(static_cast<Word>(exitCode));
 
     if (deferTeardown)
         process->setTeardownPending(true);
@@ -147,35 +114,28 @@ bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
     return true;
 }
 
-void ProcessManager::removeActiveThread(Thread* thread)
+void ProcessManager::terminateThread(Thread* thread)
 {
-    int index = -1;
-    for (size_t i = 0; i < this->activeThreads.size(); ++i)
-    {
-        if (this->activeThreads[i] == thread)
-        {
-            index = static_cast<int>(i);
-            break;
-        }
-    }
-    if (index == -1) return;
-    this->activeThreads.erase(this->activeThreads.begin() + index);
+    thread->setState(ThreadState::TERMINATED);
+    if (thread->getQueue() != nullptr) thread->getQueue()->remove(thread);
 
     for (size_t h = 0; h < MAX_HARTS; ++h)
     {
-        if (this->current[h] == thread) this->current[h] = nullptr;
+        if (this->current[h] == thread) return;
     }
+    thread->freeKernelStack();
 }
 
-void ProcessManager::reapTerminatedThreads()
+bool ProcessManager::hasLiveThread()
 {
-    Thread* self = this->getCurrentThreadOrNull();
-
-    size_t removed = this->activeThreads.removeIf([this](Thread* t)
-                                                  { return t->getState() == ThreadState::TERMINATED && !this->isCurrentOnOtherHart(t); });
-    if (removed == 0) return;
-
-    if (self != nullptr && self->getState() == ThreadState::TERMINATED) this->setCurrentThread(nullptr);
+    for (Process* process : this->processList)
+    {
+        for (Thread* thread : process->getThreads())
+        {
+            if (thread->getState() != ThreadState::TERMINATED) return true;
+        }
+    }
+    return false;
 }
 
 void ProcessManager::finishPendingTeardowns(bool force)
@@ -196,27 +156,6 @@ void ProcessManager::finishPendingTeardowns(bool force)
         STATS.recordProcessStats(process->getPID(), process->getName(), process->getTotalInstructions());
         process->setActive(false);
         process->setTeardownPending(false);
-    }
-}
-
-bool ProcessManager::hasConsoleWaiters()
-{
-    for (Thread* thread : this->activeThreads)
-    {
-        if (thread->getState() == ThreadState::BLOCKED && thread->isWaitingForConsole()) return true;
-    }
-    return false;
-}
-
-void ProcessManager::wakeConsoleWaiters()
-{
-    for (Thread* thread : this->activeThreads)
-    {
-        if (thread->getState() == ThreadState::BLOCKED && thread->isWaitingForConsole())
-        {
-            thread->setWaitingForConsole(false);
-            thread->setState(ThreadState::READY);
-        }
     }
 }
 

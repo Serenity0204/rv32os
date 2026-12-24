@@ -1,10 +1,14 @@
 #pragma once
+#include "Context.hpp"
 #include "TrapFrame.hpp"
 
 extern "C"
 {
     void trapEntry();
     [[noreturn]] void trapReturn(TrapFrame* frame);
+    void switchContext(Context* from, Context* to);
+    // where a new thread's context starts
+    [[noreturn]] void threadEntry();
 
     // instret when each hart last entered U-mode (written by trapReturn, indexed by mhartid)
     extern uint64_t userEntryInstret[MAX_HARTS];

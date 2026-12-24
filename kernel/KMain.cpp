@@ -11,7 +11,7 @@
 #include "SystemConfig.hpp"
 #include "Trap.hpp"
 
-// the kernel's boot path: kmain (boot.S) -> init -> loadBootPrograms -> start, which enters U-mode for good.
+// the kernel's boot path: kmain (boot.S) -> init -> loadBootPrograms -> start, which stays in the scheduler loop.
 static_assert(BOOTINFO_MAX_PROGRAMS <= static_cast<uint32_t>(MAX_PROCESS), "BootInfo holds more programs than the kernel has process slots");
 
 static BootInfo bootInfo = {};
@@ -86,8 +86,7 @@ static void loadBootPrograms()
 
 [[noreturn]] static void start()
 {
-    bool hasReady = !K_PROC_MANAGER->activeThreads.empty();
-    if (!hasReady)
+    if (!K_SCHEDULER->hasReady())
     {
         LOG(KERNEL, WARNING, "No READY processes.");
         Kernel::shutdown(0);
@@ -106,11 +105,8 @@ static void loadBootPrograms()
         __atomic_store_n(&smpRelease, 1, __ATOMIC_RELEASE);
         for (Word h = 1; h < bootInfo.numHarts; ++h) CLINT_HAL->wakeHart(h);
     }
-    K_SCHEDULER->preempt();
-
-    TrapFrame* frame = Kernel::enterUser(true);
-    Kernel::unlock();
-    trapReturn(frame);
+    Kernel::endQuantum();
+    K_SCHEDULER->run();
 }
 
 extern "C" void kmain(Word, Addr bootInfoAddr)
@@ -127,10 +123,8 @@ extern "C" void ksecondary(Word)
 
     // the UART interrupt goes to hart 0 only
     CSRAccess::write<CSR_MIE>(MIP_MTIP);
-    CLINT_HAL->disarmTimer();
 
     Kernel::lock();
-    TrapFrame* frame = Kernel::enterUser(true);
-    Kernel::unlock();
-    trapReturn(frame);
+    Kernel::endQuantum();
+    K_SCHEDULER->run();
 }

@@ -127,12 +127,8 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     // target still running, block the current thread
     LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " blocking for Thread " + klib::toString(targetThreadTID));
 
-    // set the id and block the current thread
-    targetThread->setJoiner(current);
-    current->setState(ThreadState::BLOCKED);
-
-    result.advancePC = false;
-    result.hasReturnValue = false;
+    // the target wakes us with its exit code
+    result.returnValue = targetThread->getJoinWaiters().sleep();
     return result;
 }
 
@@ -144,22 +140,18 @@ SyscallResult SyscallHandler::handleThreadExit(const SyscallContext& ctx)
     Word exitCode = ctx.arg0;
     Thread* current = K_PROC_MANAGER->getCurrentThread();
 
-    current->setState(ThreadState::TERMINATED);
+    K_PROC_MANAGER->terminateThread(current);
     current->setExitCode(exitCode);
     Process* proc = current->getProcess();
     LOG(KERNEL, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(proc->getPID()) + ")" + " exited code " + klib::toString(exitCode));
 
     proc->releaseMutexes(current);
 
-    Thread* joiner = current->getJoiner();
-    if (joiner != nullptr && joiner->getState() == ThreadState::BLOCKED)
+    Thread* joiner = current->getJoinWaiters().front();
+    if (joiner != nullptr)
     {
-        joiner->setState(ThreadState::READY);
-        // pass the exit code to joiner for their ecall
-        joiner->getTrapFrame().regs[10] = exitCode; // a0
-        // advance joiner PC
-        joiner->setPC(joiner->getPC() + 4);
         LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " waking up Joiner " + klib::toString(joiner->getTID()));
+        current->getJoinWaiters().wakeAll(exitCode);
     }
 
     bool lastThread = true;
@@ -177,8 +169,6 @@ SyscallResult SyscallHandler::handleThreadExit(const SyscallContext& ctx)
         if (!ok) PANIC("KERNEL PANIC: Failed to terminate process " + klib::toString(proc->getPID()));
     }
 
-    result.advancePC = false;
-    result.hasReturnValue = false;
     return result;
 }
 
@@ -202,8 +192,7 @@ SyscallResult SyscallHandler::handleThreadCreate(const SyscallContext& ctx)
         result.returnValue = -1;
         return result;
     }
-    newThread->setState(ThreadState::READY);
-    K_PROC_MANAGER->activeThreads.push_back(newThread);
+    K_SCHEDULER->makeReady(newThread);
 
     LOG(SYSCALL, INFO, "Created Thread " + klib::toString(newThread->getTID()) + " (PID " + klib::toString(proc->getPID()) + ")");
 
@@ -278,22 +267,22 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
 
     // get file handle
     int fd = static_cast<int>(rawFD);
-    FileHandleInterface* handle = current->getFileHandle(fd);
-    // if not valid
-    if (handle == nullptr)
+    FileHandleInterface* handle = nullptr;
+    while (true)
     {
-        result.returnValue = -1;
-        return result;
-    }
+        // looked up again after a sleep: another thread may have closed the fd
+        handle = current->getFileHandle(fd);
+        // if not valid
+        if (handle == nullptr)
+        {
+            result.returnValue = -1;
+            return result;
+        }
+        if (count == 0 || !handle->wouldBlock()) break;
 
-    // nothing buffered on the console yet: the thread sleeps until the UART interrupt, then this ecall runs again
-    if (count > 0 && handle->wouldBlock())
-    {
+        // nothing buffered on the console yet: the thread sleeps until the UART interrupt
         LOG(SYSCALL, DEBUG, "Read: PID " + klib::toString(current->getPID()) + " waits for console input");
-        Kernel::waitForConsole(K_PROC_MANAGER->getCurrentThread());
-        result.advancePC = false;
-        result.hasReturnValue = false;
-        return result;
+        Kernel::waitForConsole();
     }
 
     klib::Vector<Byte> buffer;
@@ -558,17 +547,9 @@ SyscallResult SyscallHandler::handleMutexLock(const SyscallContext& ctx)
         return result;
     }
 
-    bool acquired = lock->acquire(current);
+    // sleeps while the lock is held, the releaser hands it over
+    lock->acquire(current);
 
-    // if lock is held, block without advancing PC, the releaser hands the lock over and advances it
-    if (!acquired)
-    {
-        result.advancePC = false;
-        result.hasReturnValue = false;
-        return result;
-    }
-
-    // lock is acquired, just advance PC and return 0
     result.returnValue = 0;
     return result;
 }
@@ -670,16 +651,16 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
     }
 
     // if process still running
-    K_PROC_MANAGER->processWaiters[targetPID].push_back(current);
-    current->setJoinStatusAddr(statusPtr);
-    current->setState(ThreadState::BLOCKED);
-
-    result.advancePC = false;
-    result.hasReturnValue = false;
-
     LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " BLOCKED waiting for PID " + klib::toString(targetPID));
-    // PC is NOT advanced: the exiting process finishes this syscall for us (status, a0 = 1, pc + 4),
-    // so a recycled PID can never be joined by mistake. an unwritable status pointer then returns -1
+    // the exiting process wakes us with its exit code, so a recycled PID can never be joined by mistake
+    Word exitCode = K_PROC_MANAGER->processList[targetPID]->getExitWaiters().sleep();
+    if (statusPtr != 0 && !Kernel::storeGuestWord(statusPtr, exitCode))
+    {
+        result.returnValue = static_cast<Word>(-1);
+        return result;
+    }
+
+    result.returnValue = 1;
     return result;
 }
 
@@ -697,7 +678,5 @@ SyscallResult SyscallHandler::handleExit(const SyscallContext& ctx)
     bool ok = K_PROC_MANAGER->terminateProcess(currentPID, static_cast<int>(exitCode), false);
     if (!ok) PANIC("KERNEL PANIC: Failed to terminate process " + klib::toString(currentPID));
 
-    result.advancePC = false;
-    result.hasReturnValue = false;
     return result;
 }

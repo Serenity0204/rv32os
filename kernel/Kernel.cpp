@@ -24,18 +24,8 @@ HAL* Kernel::hal = nullptr;
 Spinlock Kernel::bigLock;
 Word Kernel::numHarts = 1;
 Word Kernel::idleMask = 0;
-
-// on the console, so that it shows without -logs
-static void reportDeadlock()
-{
-    klib::kprintf("[KERNEL] Deadlock: every thread is blocked, powering off.\n");
-    for (Thread* thread : K_PROC_MANAGER->activeThreads)
-    {
-        if (thread->getState() != ThreadState::BLOCKED) continue;
-        Process* process = thread->getProcess();
-        klib::kprintf("[KERNEL]   blocked: PID %d (%s) thread %d\n", process->getPID(), process->getName().c_str(), thread->getTID());
-    }
-}
+Word Kernel::quantumEndedMask = 0;
+WaitQueue Kernel::consoleWaiters;
 
 extern "C" TrapFrame* trapHandler(uint64_t userExitInstret)
 {
@@ -43,6 +33,13 @@ extern "C" TrapFrame* trapHandler(uint64_t userExitInstret)
     TrapFrame* frame = Kernel::handleTrap(userExitInstret);
     Kernel::unlock();
     return frame;
+}
+
+extern "C" void threadEntry()
+{
+    TrapFrame* frame = Kernel::enterUser();
+    Kernel::unlock();
+    trapReturn(frame);
 }
 
 extern "C" void kernelTrapHandler()
@@ -110,9 +107,12 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
 
     bool timerExpired = cause == CAUSE_MACHINE_TIMER_INT || (CSRAccess::read<CSR_MIP>() & MIP_MTIP);
 
+    if (timerExpired) Kernel::endQuantum();
+    if (self->getState() == ThreadState::TERMINATED) K_SCHEDULER->switchOut(); // for good
+    else if (timerExpired) K_SCHEDULER->yield();
+
     // back to U-mode at the trap frame's pc: retries a faulting instruction, or the instruction after an ecall.
-    if (self->getState() != ThreadState::RUNNING || timerExpired) K_SCHEDULER->preempt();
-    return Kernel::enterUser(timerExpired);
+    return Kernel::enterUser();
 }
 
 void Kernel::handleKernelTrap()
@@ -123,26 +123,28 @@ void Kernel::handleKernelTrap()
     PANIC(reason);
 }
 
-TrapFrame* Kernel::enterUser(bool newQuantum)
+TrapFrame* Kernel::enterUser()
 {
-    TrapFrame* frame = Kernel::resumeFrame();
-    if (frame == nullptr) Kernel::shutdown(0);
-
     // the next quantum starts as late as possible, or the trap return could already find the timer pending
-    if (newQuantum) Kernel::handleTimerInterrupt();
-    Kernel::kickIdleHarts();
-    return frame;
+    Word bit = 1u << CSRAccess::read<CSR_MHARTID>();
+    if (Kernel::quantumEndedMask & bit)
+    {
+        Kernel::quantumEndedMask &= ~bit;
+        Kernel::handleTimerInterrupt();
+    }
+    return &K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
 }
 
-bool Kernel::currentRunning()
+void Kernel::endQuantum()
 {
-    return K_PROC_MANAGER->getCurrentThreadOrNull() != nullptr && K_PROC_MANAGER->getCurrentThread()->getState() == ThreadState::RUNNING;
+    CLINT_HAL->disarmTimer();
+    Kernel::quantumEndedMask |= 1u << CSRAccess::read<CSR_MHARTID>();
 }
 
 void Kernel::idle()
 {
     Word self = CSRAccess::read<CSR_MHARTID>();
-    bool console = K_PROC_MANAGER->hasConsoleWaiters();
+    bool console = Kernel::hasConsoleWaiters();
     if (console) LOG(KERNEL, INFO, "Idle: waiting for console input.");
     Kernel::idleMask |= 1u << self;
     CLINT_HAL->disarmTimer();
@@ -154,40 +156,13 @@ void Kernel::idle()
     Kernel::lock();
     Kernel::idleMask &= ~(1u << self);
     if (CSRAccess::read<CSR_MIP>() & MIP_MEIP) Kernel::handleExternalInterrupt();
-    Kernel::handleTimerInterrupt();
+    Kernel::endQuantum();
 }
 
-void Kernel::kickIdleHarts()
+void Kernel::wakeIdleHarts()
 {
-    if (Kernel::idleMask == 0) return;
-    bool ready = false;
-    for (Thread* thread : K_PROC_MANAGER->activeThreads) ready |= thread->getState() == ThreadState::READY;
-    if (!ready) return;
     for (Word h = 0; h < Kernel::numHarts; ++h)
         if (Kernel::idleMask & (1u << h)) CLINT_HAL->wakeHart(h);
-}
-
-TrapFrame* Kernel::resumeFrame()
-{
-    while (true)
-    {
-        if (K_SCHEDULER->checkAllTerminated()) return nullptr;
-        if (Kernel::currentRunning()) return &K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
-
-        K_SCHEDULER->preempt();
-        if (K_SCHEDULER->checkAllTerminated()) return nullptr;
-        if (Kernel::currentRunning()) return &K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
-
-        if (!K_PROC_MANAGER->hasConsoleWaiters() && !K_PROC_MANAGER->hasRunningOnOtherHart())
-        {
-            // not all terminated, nothing can wake a thread any more
-            reportDeadlock();
-            Kernel::shutdown(1);
-        }
-        // another hart may pick a BLOCKED thread up once it is READY: this one must not still own it
-        K_PROC_MANAGER->setCurrentThread(nullptr);
-        Kernel::idle();
-    }
 }
 
 void Kernel::shutdown(Word exitCode)
@@ -211,11 +186,8 @@ void Kernel::handleSyscall(SyscallID id)
 
     SyscallResult result = K_SYSCALLS->dispatch(ctx);
 
-    if (result.hasReturnValue)
-        frame.regs[10] = result.returnValue;
-
-    if (result.advancePC)
-        frame.pc += 4;
+    frame.regs[10] = result.returnValue;
+    frame.pc += 4;
 
     if (result.error)
     {
@@ -235,19 +207,18 @@ void Kernel::handleTimerInterrupt()
     CLINT_HAL->armTimer(SCHED_QUANTUM_INSTRUCTIONS);
 }
 
-void Kernel::waitForConsole(Thread* thread)
+void Kernel::waitForConsole()
 {
-    thread->setWaitingForConsole(true);
-    thread->setState(ThreadState::BLOCKED);
     // input that arrived meanwhile raises the interrupt right away, no wake-up is lost
     UART_HAL->setRxInterrupt(true);
+    Kernel::consoleWaiters.sleep();
 }
 
 void Kernel::handleExternalInterrupt()
 {
-    // level-triggered: mask it; woken readers re-block (re-enabling it) if another reader took the input
+    // level-triggered: mask it; woken readers sleep again (re-enabling it) if another reader took the input
     UART_HAL->setRxInterrupt(false);
-    K_PROC_MANAGER->wakeConsoleWaiters();
+    Kernel::consoleWaiters.wakeAll(0);
 }
 
 PTE* Kernel::resolvePage(Thread* current, Addr addr, AccessType access)

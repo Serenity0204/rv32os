@@ -1,7 +1,8 @@
 // mscratch holds the current thread's TrapFrame* while U-mode runs and 0 while the kernel runs.
-// TrapFrame (kernel/thread/TrapFrame.hpp): regs[32] at 0 (x<n> at n * 4), pc at 128
+// TrapFrame (kernel/thread/TrapFrame.hpp): regs[32] at 0 (x<n> at n * 4), pc at 128, kernelSp at 132
 
 #define FRAME_PC 128
+#define FRAME_KERNEL_SP 132
 
 // straight-line instruction counts around the instret reads (keep in sync with the code below; the kernel's
 // "User Instructions" equals the simulator's Total minus Kernel Instructions only when they are right)
@@ -40,11 +41,8 @@ trapEntry:
     sub a1, a1, t1
 
     csrw mscratch, zero
-    // kernel stack of this hart: _kstack_top - hartid * 64K
-    csrr t0, mhartid
-    slli t0, t0, 16
-    la sp, _kstack_top
-    sub sp, sp, t0
+    // the thread's own kernel stack, from its top
+    lw sp, FRAME_KERNEL_SP(sp)
     call trapHandler
 
     .globl trapReturn

@@ -1,6 +1,7 @@
 #include "Process.hpp"
 #include "CSRAccess.hpp"
 #include "KernelAlias.hpp"
+#include "KernelHeap.hpp"
 
 Process::Process(int id, klib::String name)
 {
@@ -37,7 +38,11 @@ Thread* Process::createThread(Addr entryPC, Word arg0, Word arg1)
     int slot = this->findFreeThreadSlot();
     if (slot == -1) return nullptr;
 
-    Thread* thread = new Thread(slot, this, entryPC, Process::getSlotStackTop(slot));
+    // not new: a full heap fails the call instead of the kernel
+    void* kernelStack = KernelHeap::allocate(THREAD_KERNEL_STACK_SIZE);
+    if (kernelStack == nullptr) return nullptr;
+
+    Thread* thread = new Thread(slot, this, entryPC, Process::getSlotStackTop(slot), kernelStack);
     thread->getTrapFrame().regs[10] = arg0; // a0
     thread->getTrapFrame().regs[11] = arg1; // a1
 
@@ -47,9 +52,7 @@ Thread* Process::createThread(Addr entryPC, Word arg0, Word arg1)
         return thread;
     }
 
-    Thread* old = this->pcb->threads[slot];
-    K_PROC_MANAGER->removeActiveThread(old);
-    delete old;
+    delete this->pcb->threads[slot];
     this->pcb->threads[slot] = thread;
     return thread;
 }
@@ -192,11 +195,7 @@ void Process::recycle(klib::String newName, FileHandleInterface* executable)
     this->wipeMemory();
     this->pcb->instructionsExecuted = 0;
 
-    for (Thread* thread : this->pcb->threads)
-    {
-        K_PROC_MANAGER->removeActiveThread(thread);
-        delete thread;
-    }
+    for (Thread* thread : this->pcb->threads) delete thread;
     this->pcb->threads.clear();
 
     // clear old segments and mutexes

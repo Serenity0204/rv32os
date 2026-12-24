@@ -9,6 +9,7 @@
 #include "Sv32PageTable.hpp"
 #include "Thread.hpp"
 #include "Vector.hpp"
+#include "WaitQueue.hpp"
 
 class Process
 {
@@ -30,6 +31,8 @@ private:
         klib::Vector<FileHandleInterface*> fdTable;
         FileHandleInterface* executable;
         Addr programBreak;
+        // threads of other processes in join_process
+        WaitQueue exitWaiters;
 
         // for stats
         uint64_t instructionsExecuted;
@@ -107,6 +110,7 @@ public:
     inline klib::Vector<Segment>& getSegments() { return this->pcb->segments; }
     inline klib::Vector<Thread*>& getThreads() { return this->pcb->threads; }
     inline FileHandleInterface* getExecutable() const { return this->pcb->executable; }
+    inline WaitQueue& getExitWaiters() { return this->pcb->exitWaiters; }
 
     inline void setActive(bool val) { this->pcb->active = val; }
     inline bool isActive() const { return this->pcb->active; }

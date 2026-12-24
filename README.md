@@ -115,10 +115,10 @@ sequenceDiagram
     participant K as Kernel handleTrap
     U->>M: ecall / page fault / timer / UART
     M->>T: mepc, mcause, mtval, jump to mtvec
-    T->>T: save registers in the thread's TrapFrame
+    T->>T: save registers in the thread's TrapFrame, switch to its kernel stack
     T->>K: handleTrap
-    K->>K: handle the cause, maybe pick another thread
-    K-->>T: TrapFrame to resume
+    K->>K: handle the cause, may sleep or yield to the scheduler and continue later
+    K-->>T: the thread's TrapFrame
     T->>U: restore registers, mret
 ```
 
@@ -126,15 +126,16 @@ sequenceDiagram
 |---|---|---|
 | `ecall` | `SyscallHandler`, result in `a0` | next instruction |
 | page fault 12/13/15 | VMM: lazy ELF load, stack/heap growth or swap-in, then installs the Sv32 leaf; otherwise kills the process | same instruction |
-| timer (5000 ticks of `mtime`) | `Scheduler::preempt`, `satp` of the next process | next thread |
-| UART interrupt | wakes threads waiting for input | readers re-run their `read` |
-| `read` with no input | thread BLOCKED; hart idles in `wfi` if nothing can run | same `ecall` later |
+| timer (5000 ticks of `mtime`) | `Scheduler::yield` to the next READY thread | next thread |
+| UART interrupt | wakes threads waiting for input | readers continue their `read` |
+| `read`, `join`, `join_process`, `mutex_lock` that must wait | the thread sleeps in a `WaitQueue`; hart idles in `wfi` if nothing can run | same place in the kernel later |
 | last thread exits | stats to the debug port, SysCon power off | — |
 
 ### Multi-core
-* Boot: hart 0 boots the kernel; the others park in `boot.S` until released through their `mtimecmp`, then run user threads on their own 64 KB stacks.
+* Boot: hart 0 boots the kernel; the others park in `boot.S` until released through their `mtimecmp`, then run user threads from their own scheduler loops on their 64 KB stacks.
+* Kernel threads: every thread has a 16 KB kernel stack from the kernel heap (canary at the bottom), and `switchContext` moves a hart between it and the scheduler loop.
 * Big kernel lock (`Spinlock`, `amoswap`) around every trap, so the kernel stays non-preemptive (`MIE` = 0) and single-threaded in effect.
-* Idle: a hart with no work disarms its timer and sleeps in `wfi`; a hart that leaves READY work behind kicks idle harts by setting their `mtimecmp` to 0.
+* Idle: a hart with no work disarms its timer and sleeps in `wfi`; a thread becoming READY kicks idle harts by setting their `mtimecmp` to 0.
 * Teardown of a killed process is deferred until its last thread leaves the other hart.
 * `sfence.vma` is broadcast to every hart's TLB; the UART interrupt goes to hart 0 only.
 * Stepping is deterministic: harts retire one instruction each, round-robin, on a shared bus.

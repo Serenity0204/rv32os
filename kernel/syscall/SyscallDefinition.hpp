@@ -41,7 +41,5 @@ struct SyscallContext
 struct SyscallResult
 {
     Word returnValue = 0;
-    bool hasReturnValue = true;
     bool error = false;
-    bool advancePC = true;
 };

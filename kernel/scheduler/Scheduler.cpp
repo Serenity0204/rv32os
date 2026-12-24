@@ -1,99 +1,93 @@
 #include "Scheduler.hpp"
 #include "CSRAccess.hpp"
 #include "Format.hpp"
+#include "Kernel.hpp"
 #include "KernelAlias.hpp"
+#include "KernelPanic.hpp"
 #include "Logger.hpp"
 #include "Stats.hpp"
 #include "Thread.hpp"
+#include "Trap.hpp"
 
-void Scheduler::preempt()
+// on the console, so that it shows without -logs
+static void reportDeadlock()
 {
-    if (K_PROC_MANAGER->activeThreads.empty())
+    klib::kprintf("[KERNEL] Deadlock: every thread is blocked, powering off.\n");
+    for (Process* process : K_PROC_MANAGER->processList)
     {
-        return;
-    }
-
-    Thread* prev = K_PROC_MANAGER->getCurrentThreadOrNull();
-    int nextIndex = -1;
-    for (size_t i = 0; i < K_PROC_MANAGER->activeThreads.size(); ++i)
-    {
-        if (K_PROC_MANAGER->activeThreads[i] == prev)
+        for (Thread* thread : process->getThreads())
         {
-            nextIndex = static_cast<int>(i);
-            break;
+            if (thread->getState() != ThreadState::BLOCKED) continue;
+            klib::kprintf("[KERNEL]   blocked: PID %d (%s) thread %d\n", process->getPID(), process->getName().c_str(), thread->getTID());
         }
     }
-    size_t attempts = 0;
-    bool found = false;
-    size_t count = K_PROC_MANAGER->activeThreads.size();
+}
 
-    do
+void Scheduler::run()
+{
+    while (true)
     {
-        nextIndex = (nextIndex + 1) % count;
-        attempts++;
-        if (K_PROC_MANAGER->activeThreads[nextIndex]->getState() == ThreadState::READY)
+        Thread* next = this->ready.pop();
+        if (next != nullptr)
         {
-            found = true;
-            break;
+            this->switchInto(next);
+            continue;
         }
-    } while (attempts < count);
 
-    if (!found)
-    {
-        // No READY thread. Keep running current if it is still runnable
-        if (this->checkCurrentThreadRunnable()) return;
-
-        K_PROC_MANAGER->reapTerminatedThreads();
-        K_PROC_MANAGER->finishPendingTeardowns();
-
-        // a deadlock is found and reported by Kernel::resumeFrame
-        if (this->checkAllTerminated()) LOG(SCHEDULER, INFO, "All threads terminated.");
-        return;
+        if (!Kernel::hasConsoleWaiters() && !K_PROC_MANAGER->hasRunningOnOtherHart())
+        {
+            if (!K_PROC_MANAGER->hasLiveThread())
+            {
+                LOG(SCHEDULER, INFO, "All threads terminated.");
+                Kernel::shutdown(0);
+            }
+            // not all terminated, nothing can wake a thread any more
+            reportDeadlock();
+            Kernel::shutdown(1);
+        }
+        Kernel::idle();
     }
+}
 
-    // also when nextIndex == prevIndex: a woken console waiter is READY and must become RUNNING again
-    {
-        Thread* nextThread = K_PROC_MANAGER->activeThreads[nextIndex];
-        Process* proc = nextThread->getProcess();
-        LOG(SCHEDULER, INFO, "Switching to Thread " + klib::toString(nextThread->getTID()) + " (PID " + klib::toString(proc->getPID()) + ")");
-        this->contextSwitch(nextIndex);
-    }
+void Scheduler::switchInto(Thread* thread)
+{
+    STATS.incContextSwitches();
+    Process* process = thread->getProcess();
+    LOG(SCHEDULER, INFO, "Switching to Thread " + klib::toString(thread->getTID()) + " (PID " + klib::toString(process->getPID()) + ")");
 
-    K_PROC_MANAGER->reapTerminatedThreads();
+    thread->setState(ThreadState::RUNNING);
+    // switch address space on process change: satp = Sv32, ASID = pid (no fence, TLB entries are ASID tagged)
+    Word satp = process->getHwPageTable()->getSATP(static_cast<Word>(process->getPID()));
+    if (CSRAccess::read<CSR_SATP>() != satp) CSRAccess::write<CSR_SATP>(satp);
+    K_PROC_MANAGER->setCurrentThread(thread);
+    // a quantum that ran out in a thread that then slept or ended is not the next one's
+    if (CSRAccess::read<CSR_MIP>() & MIP_MTIP) Kernel::endQuantum();
+
+    switchContext(&this->hartContexts[CSRAccess::read<CSR_MHARTID>()], &thread->getContext());
+
+    // the thread sleeps, yielded or ended: this hart is off its stack
+    K_PROC_MANAGER->setCurrentThread(nullptr);
+    if (!thread->isKernelStackIntact()) PANIC("Kernel stack overflow");
+    if (thread->getState() == ThreadState::TERMINATED) thread->freeKernelStack();
     K_PROC_MANAGER->finishPendingTeardowns();
 }
 
-void Scheduler::contextSwitch(size_t nextIndex)
+void Scheduler::makeReady(Thread* thread)
 {
-    STATS.incContextSwitches();
-
-    Thread* prevThread = K_PROC_MANAGER->getCurrentThreadOrNull();
-    Thread* nextThread = K_PROC_MANAGER->activeThreads[nextIndex];
-
-    if (prevThread != nullptr && prevThread->getState() == ThreadState::RUNNING) prevThread->setState(ThreadState::READY);
-    nextThread->setState(ThreadState::RUNNING);
-
-    // switch address space on process change: satp = Sv32, ASID = pid (no fence, TLB entries are ASID tagged)
-    if (prevThread == nullptr || prevThread->getProcess()->getPID() != nextThread->getProcess()->getPID())
-    {
-        Process* nextProcess = nextThread->getProcess();
-        CSRAccess::write<CSR_SATP>(nextProcess->getHwPageTable()->getSATP(static_cast<Word>(nextProcess->getPID())));
-    }
-
-    K_PROC_MANAGER->setCurrentThread(nextThread);
+    thread->setState(ThreadState::READY);
+    this->ready.push(thread);
+    Kernel::wakeIdleHarts();
 }
 
-bool Scheduler::checkCurrentThreadRunnable()
+void Scheduler::yield()
 {
-    Thread* current = K_PROC_MANAGER->getCurrentThreadOrNull();
-    return current != nullptr && current->getState() == ThreadState::RUNNING;
+    if (this->ready.empty()) return;
+    this->makeReady(K_PROC_MANAGER->getCurrentThread());
+    this->switchOut();
 }
 
-bool Scheduler::checkAllTerminated()
+void Scheduler::switchOut()
 {
-    for (auto* t : K_PROC_MANAGER->activeThreads)
-    {
-        if (t->getState() != ThreadState::TERMINATED) return false;
-    }
-    return true;
+    Thread* self = K_PROC_MANAGER->getCurrentThread();
+    switchContext(&self->getContext(), &this->hartContexts[CSRAccess::read<CSR_MHARTID>()]);
 }

@@ -6,4 +6,6 @@ struct TrapFrame
 {
     Word regs[32];
     Addr pc;
+    // top of the thread's kernel stack, where trapEntry continues
+    Addr kernelSp;
 };

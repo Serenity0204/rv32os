@@ -1,7 +1,10 @@
 #pragma once
 
 #include "Common.hpp"
+#include "Context.hpp"
+#include "ThreadQueue.hpp"
 #include "TrapFrame.hpp"
+#include "WaitQueue.hpp"
 
 class Process;
 
@@ -19,7 +22,6 @@ class Thread
 private:
     struct TCB
     {
-        Thread* joiner;
         bool hasBeenJoined;
         int tid;
         int exitCode;
@@ -28,19 +30,29 @@ private:
         TrapFrame frame;
         Process* parent;
         Addr stackTop;
-        Addr joinStatusAddr;
-        bool waitingForConsole;
 
-        TCB(int id, Process* p, Addr entryPC, Addr stackPtr) : joiner(nullptr),
-                                                               hasBeenJoined(false),
+        // where the thread stands inside the kernel, nullptr stack once it is freed
+        Context context;
+        void* kernelStack;
+        // the queue the thread is in, if any
+        ThreadQueue* queue;
+        Thread* queueNext;
+        Word wakeValue;
+        WaitQueue joinWaiters;
+
+        TCB(int id, Process* p, Addr entryPC, Addr stackPtr) : hasBeenJoined(false),
                                                                tid(id),
                                                                exitCode(0),
                                                                state(ThreadState::NEW),
                                                                frame(),
                                                                parent(p),
                                                                stackTop(stackPtr),
-                                                               joinStatusAddr(0),
-                                                               waitingForConsole(false)
+                                                               context(),
+                                                               kernelStack(nullptr),
+                                                               queue(nullptr),
+                                                               queueNext(nullptr),
+                                                               wakeValue(0),
+                                                               joinWaiters()
         {
             this->frame.pc = entryPC;
             this->frame.regs[2] = stackPtr; // sp
@@ -48,7 +60,8 @@ private:
     };
 
 public:
-    Thread(int id, Process* parent, Addr entry, Addr stack);
+    // kernelStack: THREAD_KERNEL_STACK_SIZE bytes from the kernel heap, owned by the thread from here on
+    Thread(int id, Process* parent, Addr entry, Addr stack, void* kernelStack);
 
     ~Thread();
     inline int getTID() const { return this->tcb->tid; }
@@ -56,26 +69,30 @@ public:
     inline void setState(ThreadState s) { this->tcb->state = s; }
 
     inline Addr getPC() const { return this->tcb->frame.pc; }
-    inline void setPC(Addr pc) { this->tcb->frame.pc = pc; }
     inline Addr getStackTop() const { return this->tcb->stackTop; }
 
     inline TrapFrame& getTrapFrame() { return this->tcb->frame; }
     inline Process* getProcess() const { return this->tcb->parent; }
 
-    inline Thread* getJoiner() const { return this->tcb->joiner; }
-    inline void setJoiner(Thread* t) { this->tcb->joiner = t; }
-
     inline void setHasBeenJoined(bool status) { this->tcb->hasBeenJoined = status; }
     inline bool getHasBeenJoined() const { return this->tcb->hasBeenJoined; }
-
-    inline void setJoinStatusAddr(Addr addr) { this->tcb->joinStatusAddr = addr; }
-    inline Addr getJoinStatusAddr() const { return this->tcb->joinStatusAddr; }
-
-    inline void setWaitingForConsole(bool waiting) { this->tcb->waitingForConsole = waiting; }
-    inline bool isWaitingForConsole() const { return this->tcb->waitingForConsole; }
+    inline WaitQueue& getJoinWaiters() { return this->tcb->joinWaiters; }
 
     inline void setExitCode(int code) { this->tcb->exitCode = code; }
     inline int getExitCode() const { return this->tcb->exitCode; }
+
+    inline Context& getContext() { return this->tcb->context; }
+    // false once something ran past the bottom of the kernel stack
+    bool isKernelStackIntact() const;
+    // not while a hart runs on it
+    void freeKernelStack();
+
+    inline ThreadQueue* getQueue() const { return this->tcb->queue; }
+    inline void setQueue(ThreadQueue* queue) { this->tcb->queue = queue; }
+    inline Thread* getQueueNext() const { return this->tcb->queueNext; }
+    inline void setQueueNext(Thread* next) { this->tcb->queueNext = next; }
+    inline Word getWakeValue() const { return this->tcb->wakeValue; }
+    inline void setWakeValue(Word value) { this->tcb->wakeValue = value; }
 
 private:
     TCB* tcb;

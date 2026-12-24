@@ -4,6 +4,8 @@
 // Max process
 const int MAX_PROCESS = 8;
 const int MAX_THREADS = 5;
+// kernel stack of a thread, from the kernel heap
+const size_t THREAD_KERNEL_STACK_SIZE = 16 * 1024;
 
 // 4kb
 const Addr KERNEL_PAGE_SIZE = 4096;

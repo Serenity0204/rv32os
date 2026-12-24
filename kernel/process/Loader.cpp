@@ -158,13 +158,12 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
     }
     if (!Loader::setupArgs(mainThread, argv))
     {
+        K_PROC_MANAGER->terminateThread(mainThread);
         process->setActive(false);
         LOG(LOADER, ERROR, "Argument setup failed " + filename);
         return -1;
     }
-    mainThread->setState(ThreadState::READY);
-
-    K_PROC_MANAGER->activeThreads.push_back(mainThread);
+    K_SCHEDULER->makeReady(mainThread);
 
     LOG(LOADER, INFO, "Created Process " + klib::toString(newPID) + ": " + filename);
     return newPID;
