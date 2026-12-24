@@ -2,6 +2,7 @@
 #include "Bus.hpp"
 #include "Machine.hpp"
 #include "Platform.hpp"
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -29,6 +30,8 @@ public:
 
     // one round: every hart that is not waiting in wfi steps, then mtime advances by 1
     void step();
+    // a seed other than 0 stalls harts and reorders them at random, to find races in the kernel
+    inline void setShuffle(uint32_t seed) { this->shuffleState = seed * 0x9E3779B9u; }
 
     // a store or atomic to the word drops the LR reservation of every hart
     inline void invalidateReservation(Addr paddr)
@@ -52,7 +55,13 @@ private:
     UART* uart = nullptr;
     // false only when no hart holds a valid reservation (true may be stale)
     bool reservationsLive = false;
+    // xorshift state, 0 without a shuffle seed
+    uint32_t shuffleState = 0;
+    // rounds each hart still sits out
+    std::array<uint32_t, MAX_HARTS> stalls{};
 
+    uint32_t nextRandom();
+    void shuffledStep();
     void dropReservations(Addr word);
     // every hart waits: jump to the nearest timer deadline, else block on host input, else wfi is a nop
     void idle();

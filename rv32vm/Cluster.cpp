@@ -24,6 +24,12 @@ void Cluster::step()
         return;
     }
 
+    if (this->shuffleState != 0)
+    {
+        this->shuffledStep();
+        return;
+    }
+
     bool allWaiting = true;
     for (std::unique_ptr<Machine>& hart : this->harts)
     {
@@ -34,6 +40,56 @@ void Cluster::step()
         }
         hart->step();
         if (!hart->isWaiting()) allWaiting = false;
+    }
+
+    if (this->clint != nullptr) this->clint->advance(1);
+    if (allWaiting) this->idle();
+}
+
+uint32_t Cluster::nextRandom()
+{
+    this->shuffleState ^= this->shuffleState << 13;
+    this->shuffleState ^= this->shuffleState >> 17;
+    this->shuffleState ^= this->shuffleState << 5;
+    return this->shuffleState;
+}
+
+__attribute__((noinline)) void Cluster::shuffledStep()
+{
+    std::array<std::size_t, MAX_HARTS> order{};
+    for (std::size_t i = 0; i < this->harts.size(); ++i)
+    {
+        std::size_t other = this->nextRandom() % (i + 1);
+        order[i] = order[other];
+        order[other] = i;
+    }
+
+    bool allWaiting = true;
+    for (std::size_t i = 0; i < this->harts.size(); ++i)
+    {
+        std::size_t id = order[i];
+        Machine& hart = *this->harts[id];
+        if (hart.isWaiting() && hart.pendingInterrupts() == 0) continue;
+
+        if (this->stalls[id] == 0 && this->nextRandom() % 64 == 0)
+        {
+            // mostly a few rounds, sometimes long enough for a whole trap handler, rarely far longer
+            uint32_t kind = this->nextRandom() % 512;
+            if (kind == 0) this->stalls[id] = 2000 + this->nextRandom() % 8000;
+            else if (kind < 52) this->stalls[id] = 16 + this->nextRandom() % 500;
+            else this->stalls[id] = 1 + this->nextRandom() % 8;
+        }
+        if (this->stalls[id] > 0)
+        {
+            this->stalls[id]--;
+            // it still has work: the cluster must not idle
+            if (!hart.isWaiting()) allWaiting = false;
+            continue;
+        }
+
+        hart.wake();
+        hart.step();
+        if (!hart.isWaiting()) allWaiting = false;
     }
 
     if (this->clint != nullptr) this->clint->advance(1);

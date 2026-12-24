@@ -168,12 +168,13 @@ The kernel keeps its own `PageTable` (HashMap) for swap slots, permissions and l
 bash build.sh [Release|Debug]   # ./rv32os, build/kernel.elf, build/disk.img, programs/*.elf
 bash clean.sh
 
-./rv32os programs/<a.elf> [programs/<b.elf> ...] [-logs] [-persist] [-cores N] [-ram MB] [-nogui] [-fbdump PATH] [-keys STR]
+./rv32os programs/<a.elf> [programs/<b.elf> ...] [-logs] [-persist] [-cores N] [-ram MB] [-shuffle SEED] [-nogui] [-fbdump PATH] [-keys STR]
 ./rv32os -raw test.elf        # bare-metal ELF in M-mode, no kernel
 ```
 * `-logs`: print the kernel log · `-persist`: write the disk back to `build/disk.img`
 * `-cores N`: number of harts, 1..4 (default 1)
 * `-ram MB`: guest RAM, 8..64 (default 8)
+* `-shuffle SEED`: with several harts, stall and reorder them pseudo-randomly to find races (0, the default, is off; a seed repeats its run)
 * `-nogui`: no SDL2 window · `-fbdump PATH`: write the last presented frame as a P6 PPM · `-keys STR`: type STR into the keyboard FIFO at start
 * A program can take arguments: quote it with its arguments, e.g. `./rv32os "programs/doom.elf -timedemo demo1"` (argc/argv on its main stack).
 * Stdin is the console; end of input makes `read` return 0.

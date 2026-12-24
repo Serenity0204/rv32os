@@ -327,7 +327,7 @@ run_doom_test() {
 
     local start end status elapsed
     start=$(date +%s.%N)
-    timeout "$limit" $BIN -ram 32 "programs/doom.elf -timedemo demo1 -exitafter 50" -nogui -fbdump "$ppm" -logs $CORES_ARG < /dev/null > "$out" 2>&1
+    timeout "$limit" $BIN $RUN_ARGS -ram 32 "programs/doom.elf -timedemo demo1 -exitafter 50" -nogui -fbdump "$ppm" -logs $CORES_ARG < /dev/null > "$out" 2>&1
     status=$?
     end=$(date +%s.%N)
     elapsed=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", e - s }')

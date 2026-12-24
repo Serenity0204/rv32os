@@ -61,11 +61,13 @@ static bool useGui = true;
 static Display* display = nullptr;
 static std::size_t numCores = 1;
 static Addr ramSize = MEMORY_SIZE;
+static uint32_t shuffleSeed = 0;
 
 static void buildBoard(std::vector<Byte> diskImage)
 {
     board = new Board(numCores, ramSize);
     board->cluster.setRamSize(ramSize);
+    board->cluster.setShuffle(shuffleSeed);
     board->disk.reset(new BlockDevice(&board->cluster.getBus(), std::move(diskImage)));
     for (std::size_t i = 0; i < numCores; ++i) board->clint.attachHart(i, &board->cluster.hart(i));
     board->cluster.attachCLINT(&board->clint);
@@ -227,6 +229,23 @@ static bool parseRam(const std::vector<std::string>& args)
     return true;
 }
 
+static bool parseShuffle(const std::vector<std::string>& args)
+{
+    for (std::size_t i = 1; i < args.size(); ++i)
+    {
+        if (args[i] != "-shuffle") continue;
+        char* end = nullptr;
+        long long value = (i + 1 < args.size()) ? std::strtoll(args[i + 1].c_str(), &end, 10) : 0;
+        if (i + 1 >= args.size() || *end != '\0' || args[i + 1].empty() || value < 0 || value > static_cast<long long>(UINT32_MAX))
+        {
+            std::cerr << "Invalid -shuffle value, expected 0.." << UINT32_MAX << std::endl;
+            return false;
+        }
+        shuffleSeed = static_cast<uint32_t>(value);
+    }
+    return true;
+}
+
 // the value after an option, empty when absent
 static std::string parseOptionValue(const std::vector<std::string>& args, const std::string& option)
 {
@@ -381,8 +400,8 @@ int main(int argc, char* argv[])
 {
     if (argc < 2)
     {
-        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N> <-ram MB> <-keys STR> <-fbdump PATH> <-nogui>\n";
-        std::cout << "       ./rv32os -raw <bare-metal elf> <-cores N> <-ram MB>\n";
+        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N> <-ram MB> <-shuffle SEED> <-keys STR> <-fbdump PATH> <-nogui>\n";
+        std::cout << "       ./rv32os -raw <bare-metal elf> <-cores N> <-ram MB> <-shuffle SEED>\n";
         return 1;
     }
 
@@ -390,7 +409,7 @@ int main(int argc, char* argv[])
     std::atexit(flushBoard);
 
     std::vector<std::string> args = parseArgs(argc, argv);
-    if (!parseCores(args) || !parseRam(args)) return 1;
+    if (!parseCores(args) || !parseRam(args) || !parseShuffle(args)) return 1;
 
     if (args[1] == "-raw")
     {
