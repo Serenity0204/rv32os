@@ -44,11 +44,23 @@ private:
             this->teardownPending = false;
             this->executable = nullptr;
 
-            this->fdTable.resize(FD_TABLE_SIZE);
+            this->fdTable.resize(FD_TABLE_SIZE); // all nullptr
+            this->resetFileHandles();
+        }
+
+        // closes whatever is open and gives fds 0..2 the console
+        void resetFileHandles()
+        {
+            for (FileHandleInterface*& handle : this->fdTable)
+            {
+                if (handle == nullptr) continue;
+                handle->close();
+                delete handle;
+                handle = nullptr;
+            }
             this->fdTable[0] = new ConsoleHandle(FileDescriptor::STDIN);
             this->fdTable[1] = new ConsoleHandle(FileDescriptor::STDOUT);
             this->fdTable[2] = new ConsoleHandle(FileDescriptor::STDERR);
-            for (size_t i = 3; i < FD_TABLE_SIZE; ++i) this->fdTable[i] = nullptr;
         }
 
         ~PCB()
@@ -126,6 +138,8 @@ public:
 private:
     int findFreeThreadSlot();
     static Addr getSlotStackTop(int slot);
+    // frees the frame or the swap slot behind a page table entry
+    static void freePage(const PTE& pte);
 
 private:
     PCB* pcb;

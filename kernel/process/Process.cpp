@@ -146,7 +146,32 @@ Addr Process::sbrk(int increment)
 
     if (newBreak < HEAP_START || newBreak > HEAP_MAX_LIMIT) return 0;
     this->pcb->programBreak = newBreak;
+
+    // give back the whole pages between the new and the old break (none when growing)
+    Addr endVPN = (oldBreak + KERNEL_PAGE_SIZE - 1) / KERNEL_PAGE_SIZE;
+    for (Addr vpn = (newBreak + KERNEL_PAGE_SIZE - 1) / KERNEL_PAGE_SIZE; vpn < endVPN; ++vpn)
+    {
+        auto it = this->pcb->pageTable->find(vpn);
+        if (it == this->pcb->pageTable->end()) continue;
+        K_VMM->unmapPage(this, vpn, it->second);
+        Process::freePage(it->second);
+        this->pcb->pageTable->erase(it);
+    }
     return oldBreak;
+}
+
+void Process::freePage(const PTE& pte)
+{
+    if (pte.valid)
+    {
+        Addr paddr = pte.ppn * KERNEL_PAGE_SIZE;
+        K_PMM->freeFrame(paddr);
+        K_PRP->onFree(K_PMM->getFrameIndex(paddr));
+    }
+    else if (pte.swapped)
+    {
+        K_SWAP->freeSlot(static_cast<int>(pte.ppn));
+    }
 }
 
 void Process::wipeMemory()
@@ -155,19 +180,7 @@ void Process::wipeMemory()
     this->pcb->hwPageTable->clear();
     CSRAccess::sfenceVMAASID(static_cast<Word>(this->pcb->pid));
 
-    for (auto const& [vpn, pte] : *this->pcb->pageTable)
-    {
-        if (pte.valid)
-        {
-            Addr paddr = pte.ppn * KERNEL_PAGE_SIZE;
-            K_PMM->freeFrame(paddr);
-            K_PRP->onFree(K_PMM->getFrameIndex(paddr));
-        }
-        else if (pte.swapped)
-        {
-            K_SWAP->freeSlot(static_cast<int>(pte.ppn));
-        }
-    }
+    for (auto const& [vpn, pte] : *this->pcb->pageTable) Process::freePage(pte);
 
     // clear the page table so every frame and slot is freed only once
     this->pcb->pageTable->clear();
@@ -192,15 +205,7 @@ void Process::recycle(klib::String newName, FileHandleInterface* executable)
     this->pcb->mutexList.clear();
 
     // reset FDs
-    for (size_t i = 3; i < this->pcb->fdTable.size(); ++i)
-    {
-        if (this->pcb->fdTable[i])
-        {
-            this->pcb->fdTable[i]->close();
-            delete this->pcb->fdTable[i];
-            this->pcb->fdTable[i] = nullptr;
-        }
-    }
+    this->pcb->resetFileHandles();
 
     // reset VM pointers and proc name
     this->pcb->programBreak = HEAP_START;

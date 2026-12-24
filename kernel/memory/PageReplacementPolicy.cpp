@@ -9,6 +9,17 @@ void FIFOPolicy::onAllocate(size_t ppn)
 {
     if (ppn >= this->generation.size()) this->generation.resize(ppn + 1, 0);
     this->generation[ppn]++;
+
+    // freed frames leave stale entries behind, drop them before they fill the kernel heap
+    if (this->queue.size() >= 2 * this->generation.size())
+    {
+        for (size_t n = this->queue.size(); n > 0; --n)
+        {
+            klib::Pair<size_t, size_t> entry = this->queue.front();
+            this->queue.pop();
+            if (entry.second == this->generation[entry.first]) this->queue.push(entry);
+        }
+    }
     this->queue.push({ppn, this->generation[ppn]});
 }
 

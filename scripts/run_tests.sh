@@ -262,6 +262,18 @@ run_test test23 10 "" "programs/test23.elf" \
     "+Process 0 (CRASHED)" \
     "-FAILURE"
 
+run_test test24 10 "" "programs/test24.elf" \
+    "+[CHILD] Hello! I am the spawned process." \
+    "+[Main] SUCCESS: every process got a fresh console." \
+    "-FAILURE" \
+    "+terminated with code 0"
+
+run_test test25 20 "" "programs/test25.elf" \
+    "+[Main] SUCCESS: sbrk gave the memory back." \
+    "+[Main] Reading above the break" \
+    "+Process 0 (CRASHED)" \
+    "-FAILURE"
+
 # Doom (only when `bash scripts/fetch_doom.sh` and the build made it): runs 50 timedemo frames, then the program exits itself
 # not a plain run_test line: the web parity tests skip it like test22
 run_doom_test() {
