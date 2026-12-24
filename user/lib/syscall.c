@@ -1,4 +1,5 @@
 #include "syscall.h"
+#include "sync.h"
 #include "sysdef.h"
 
 void exit(int code)
@@ -22,6 +23,8 @@ int read(int fd, void* buf, int count)
 // every thread starts here, so that returning from func ends the thread
 static void threadStart(void (*func)(void*), void* arg)
 {
+    thread_self_t self;
+    thread_self_init(&self);
     func(arg);
     thread_exit(0);
 }
@@ -33,6 +36,7 @@ int thread_create(void (*func)(void*), void* arg)
 
 void thread_exit(int status)
 {
+    thread_release_locks();
     syscall(SYS_THREAD_EXIT, status);
     while (1);
 }
@@ -40,25 +44,6 @@ void thread_exit(int status)
 int thread_join(int tid)
 {
     return syscall(SYS_THREAD_JOIN, tid);
-}
-
-mutex_t mutex_create()
-{
-    return syscall(SYS_MUTEX_CREATE);
-}
-
-void mutex_lock(mutex_t* lock)
-{
-    if (lock == NULL) exit(-1);
-    int status = syscall(SYS_MUTEX_LOCK, *lock);
-    if (status == -1) exit(-1);
-}
-
-void mutex_unlock(mutex_t* lock)
-{
-    if (lock == NULL) exit(-1);
-    int status = syscall(SYS_MUTEX_UNLOCK, *lock);
-    if (status == -1) exit(-1);
 }
 
 int open(const char* filename)
@@ -126,4 +111,14 @@ int join_process(int pid, int* status)
 int kill(int pid)
 {
     return syscall(SYS_KILL, pid);
+}
+
+int futex_wait(int* addr, int expected)
+{
+    return syscall(SYS_FUTEX_WAIT, (int)addr, expected);
+}
+
+int futex_wake(int* addr, int count)
+{
+    return syscall(SYS_FUTEX_WAKE, (int)addr, count);
 }

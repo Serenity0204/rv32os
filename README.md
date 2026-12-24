@@ -7,7 +7,7 @@ Features:
 * Sv32 virtual memory: hardware page walk, hardware A/D bits, 64-entry ASID TLB, `sfence.vma`
 * Demand paging, page replacement and swap
 * Preemptive round-robin scheduling on a timer interrupt
-* Processes, threads, mutexes, join/exit
+* Processes, threads, join/exit, futexes (mutex, condition variable, semaphore, rwlock and barrier in the user library)
 * On-disk filesystem behind a VFS layer
 * Interrupt-driven console: a reader sleeps, the others keep running
 * Framebuffer (320x200) and keyboard devices; native SDL2 window and web canvas
@@ -81,7 +81,7 @@ rv32os/
 │   ├── thread/         Thread, TrapFrame                                           (kernel)
 │   ├── scheduler/      round-robin Scheduler                                       (kernel)
 │   ├── memory/         VMM, PMM, Swap, FIFO replacement, Sv32PageTable             (kernel)
-│   ├── sync/           Mutex, Spinlock                                             (kernel)
+│   ├── sync/           Futex, WaitQueue, Spinlock                                  (kernel)
 │   ├── syscall/        syscall IDs and handlers                                    (kernel)
 │   └── filesystem/     VFS, on-disk filesystem, console / disk file handles        (kernel)
 ├── user/
@@ -128,7 +128,7 @@ sequenceDiagram
 | page fault 12/13/15 | VMM: lazy ELF load, stack/heap growth or swap-in, then installs the Sv32 leaf; otherwise kills the process | same instruction |
 | timer (5000 ticks of `mtime`) | `Scheduler::yield` to the next READY thread | next thread |
 | UART interrupt | wakes threads waiting for input | readers continue their `read` |
-| `read`, `join`, `join_process`, `mutex_lock` that must wait | the thread sleeps in a `WaitQueue`; hart idles in `wfi` if nothing can run | same place in the kernel later |
+| `read`, `join`, `join_process`, `futex_wait` that must wait | the thread sleeps in a `WaitQueue`; hart idles in `wfi` if nothing can run | same place in the kernel later |
 | exit_group, crash, `kill` | the process is marked killed, its sleeping threads wake up, each thread ends on its way back to U-mode | — |
 | last thread exits | stats to the debug port, SysCon power off | — |
 
@@ -157,7 +157,7 @@ The kernel keeps its own `PageTable` (HashMap) for swap slots, permissions and l
 
 ## Toolchain
 * Host: CMake ≥ 3.10, C++17 g++
-* Cross: `riscv64-unknown-elf-{gcc,g++,ld,nm}`, GCC 10 with the `rv32im/ilp32` multilib (the kernel is built as `rv32ima`, programs as `rv32im`; libgcc comes from the rv32im multilib) (tested: SiFive GCC 10.1.0-2020.08.2). GCC ≥ 12 needs `_zicsr` and is not supported; Ubuntu's `gcc-riscv64-unknown-elf` has no g++.
+* Cross: `riscv64-unknown-elf-{gcc,g++,ld,nm}`, GCC 10 with the `rv32im/ilp32` multilib (kernel and programs are built as `rv32ima`; libgcc comes from the rv32im multilib) (tested: SiFive GCC 10.1.0-2020.08.2). GCC ≥ 12 needs `_zicsr` and is not supported; Ubuntu's `gcc-riscv64-unknown-elf` has no g++.
   ```bash
   curl -fsSLO https://static.dev.sifive.com/dev-tools/freedom-tools/v2020.08/riscv64-unknown-elf-gcc-10.1.0-2020.08.2-x86_64-linux-ubuntu14.tar.gz
   tar -xzf riscv64-unknown-elf-gcc-10.1.0-2020.08.2-x86_64-linux-ubuntu14.tar.gz
@@ -182,15 +182,32 @@ bash clean.sh
 * Stdin is the console; end of input makes `read` return 0.
 * New program: add `user/programs/<name>.c` (only `user/lib/` available) and rebuild. Use Release unless debugging the machine.
 
-### Syscalls 18-21
+### Syscalls 18-23
 | ID | Call | Does |
 |---|---|---|
 | 18 | `SYS_FB_INFO` | writes `{width, height}` of the framebuffer |
 | 19 | `SYS_FB_PRESENT` | copies the pixel buffer to the framebuffer and shows the frame |
 | 20 | `SYS_KEY_POLL` | next key event from the keyboard FIFO |
 | 21 | `SYS_KILL` | ends the process with that pid, `join_process` then reports 137; -1 for a bad or finished pid |
+| 22 | `SYS_FUTEX_WAIT` | sleeps while the word at the address is the expected one: 0 when woken, -1 when it differs or the address is not aligned |
+| 23 | `SYS_FUTEX_WAKE` | wakes at most that many threads of the process sleeping on the address, returns how many |
 
-Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill` in `user/lib/syscall.h`.
+IDs 6 to 8 are unused.
+
+Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill`, `futex_wait`, `futex_wake` in `user/lib/syscall.h`.
+
+### Synchronisation library
+`user/lib/sync.h`, all on futexes: a thread enters the kernel only to sleep or to wake another one.
+
+| Type | Calls |
+|---|---|
+| `mtx_t` | `mtx_lock`, `mtx_trylock`, `mtx_unlock` (-1 when not the owner) |
+| `cond_t` | `cond_wait`, `cond_signal`, `cond_broadcast` |
+| `sem_t` | `sem_init`, `sem_wait`, `sem_trywait`, `sem_post` |
+| `rwlock_t` | `rwlock_read_lock`, `rwlock_write_lock`, `rwlock_unlock` (waiting writers keep new readers out) |
+| `barrier_t` | `barrier_init`, `barrier_wait` (1 in one thread per round) |
+
+`mutex_create`, `mutex_lock` and `mutex_unlock` (`syscall.h`) work on an `mtx_t` from `malloc`, at most 65536 of them. A thread that ends releases the mutexes it holds. `malloc` and `free` are safe to call from several threads.
 
 ### Doom
 Doom runs through [doomgeneric](https://github.com/ozkl/doomgeneric) (`user/doom/doomgeneric_rv32os.c`). The sources (pinned commit, into `third_party/`) and the shareware `doom1.wad` (into `build/`) are fetched, not committed.

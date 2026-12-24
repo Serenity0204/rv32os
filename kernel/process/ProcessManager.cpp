@@ -66,7 +66,6 @@ void ProcessManager::exitThread(int exitCode)
 
     self->setState(ThreadState::TERMINATED);
     self->setExitCode(exitCode);
-    process->releaseMutexes(self);
 
     Thread* joiner = self->getJoinWaiters().front();
     if (joiner != nullptr)

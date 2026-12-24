@@ -37,6 +37,8 @@ CTYPE_SRC="${LIB_DIR}/ctype.c"
 CTYPE_OBJ="${LIB_DIR}/ctype.o"
 MATH_SRC="${LIB_DIR}/math.c"
 MATH_OBJ="${LIB_DIR}/math.o"
+SYNC_SRC="${LIB_DIR}/sync.c"
+SYNC_OBJ="${LIB_DIR}/sync.o"
 
 # Toolchain Variables
 RISCV_PREFIX="${RISCV_PREFIX:-riscv64-unknown-elf-}"
@@ -45,6 +47,7 @@ LD="${RISCV_PREFIX}ld"
 
 # libgcc for 64-bit arithmetic + soft-float (guest math + Doom FixedMul/Div).
 # Resolved via the driver so it tracks the installed toolchain multilib.
+# There is no rv32ima ilp32 multilib, rv32im is the same code.
 LIBGCC_FILE="$($CC -march=rv32im -mabi=ilp32 -print-libgcc-file-name)"
 
 # GCC private headers (stdarg.h for printf-style code; freestanding-safe).
@@ -52,7 +55,7 @@ GCCINC="$($CC -print-file-name=include)"
 INCLUDE_DIRS="$INCLUDE_DIRS -I$GCCINC"
 
 # Flags
-CFLAGS="-march=rv32im -mabi=ilp32 -c -nostdlib -nostdinc -fno-builtin -mno-relax"
+CFLAGS="-march=rv32ima -mabi=ilp32 -c -nostdlib -nostdinc -fno-builtin -mno-relax"
 LDFLAGS="-m elf32lriscv -T scripts/linker.ld -nostdlib"
 
 echo "--- Building $SOURCE_FILE in directory: $DIR_NAME ---"
@@ -86,6 +89,7 @@ compile_lib "$STRING_SRC" "$STRING_OBJ"
 compile_lib "$FILE_SRC" "$FILE_OBJ"
 compile_lib "$CTYPE_SRC" "$CTYPE_OBJ"
 compile_lib "$MATH_SRC" "$MATH_OBJ"
+compile_lib "$SYNC_SRC" "$SYNC_OBJ"
 if [ $LIB_BUILT -eq 1 ]; then echo "      System Libs compiled."; else echo "      System Libs up to date."; fi
 
 
@@ -96,7 +100,7 @@ if [ $? -ne 0 ]; then echo "Error: Compilation failed"; exit 1; fi
 
 # Step 3: Link to ELF
 echo "[3/4] Linking..."
-$LD $LDFLAGS "$START_OBJ" "$SYSCALL_OBJ" "$STDIO_OBJ" "$STDLIB_OBJ" "$STRING_OBJ" "$FILE_OBJ" "$CTYPE_OBJ" "$MATH_OBJ" "$OBJ_FILE" "$LIBGCC_FILE" -o "$ELF_FILE"
+$LD $LDFLAGS "$START_OBJ" "$SYSCALL_OBJ" "$STDIO_OBJ" "$STDLIB_OBJ" "$STRING_OBJ" "$FILE_OBJ" "$CTYPE_OBJ" "$MATH_OBJ" "$SYNC_OBJ" "$OBJ_FILE" "$LIBGCC_FILE" -o "$ELF_FILE"
 if [ $? -ne 0 ]; then echo "Error: Linking failed"; exit 1; fi
 
 

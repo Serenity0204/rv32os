@@ -26,10 +26,9 @@ private:
     SyscallResult handleThreadExit(const SyscallContext& ctx);
     SyscallResult handleThreadJoin(const SyscallContext& ctx);
 
-    // mutex related
-    SyscallResult handleMutexCreate(const SyscallContext& ctx);
-    SyscallResult handleMutexLock(const SyscallContext& ctx);
-    SyscallResult handleMutexUnlock(const SyscallContext& ctx);
+    // futex related
+    SyscallResult handleFutexWait(const SyscallContext& ctx);
+    SyscallResult handleFutexWake(const SyscallContext& ctx);
 
     // file positioning + wall-clock (synchronous, never blocks)
     SyscallResult handleSeek(const SyscallContext& ctx);

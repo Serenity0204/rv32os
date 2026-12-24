@@ -280,6 +280,21 @@ run_test test27 30 "" "programs/test27.elf" \
     "-FAILURE" \
     "+Process 0 (Group Exit) terminated with code 0"
 
+run_test test28 30 "" "programs/test28.elf" \
+    "+[Main] SUCCESS: futexes and mutexes." \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
+run_test test29 30 "" "programs/test29.elf" \
+    "+[Main] SUCCESS: synchronisation library." \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
+run_test test30 30 "" "programs/test30.elf" \
+    "+[Main] SUCCESS: malloc from four threads." \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
 # test26 deadlocks on purpose, so it exits 1 and check_test does not apply; without -logs to check the console
 # not a plain run_test line: the web parity tests skip it
 run_deadlock_test() {

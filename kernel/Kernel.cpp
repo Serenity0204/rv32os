@@ -193,8 +193,6 @@ void Kernel::handleSyscall(SyscallID id)
 
     frame.regs[10] = result.returnValue;
     frame.pc += 4;
-
-    if (result.error) Kernel::killCurrentProcess();
 }
 
 void Kernel::killCurrentProcess()

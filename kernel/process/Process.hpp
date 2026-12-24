@@ -2,7 +2,6 @@
 #include "Common.hpp"
 #include "ConsoleHandle.hpp"
 #include "FileHandleInterface.hpp"
-#include "Mutex.hpp"
 #include "PTE.hpp"
 #include "Segment.hpp"
 #include "String.hpp"
@@ -38,7 +37,6 @@ private:
         Sv32PageTable* hwPageTable;
         klib::Vector<Segment> segments;
         klib::Vector<Thread*> threads;
-        klib::Vector<Mutex*> mutexList;
         klib::Vector<FileHandleInterface*> fdTable;
         FileHandleInterface* executable;
         Addr programBreak;
@@ -92,8 +90,6 @@ private:
             for (Thread* thread : this->threads) delete thread;
             this->threads.clear();
 
-            for (Mutex* mutex : this->mutexList) delete mutex;
-
             for (FileHandleInterface* handle : this->fdTable)
             {
                 if (handle != nullptr)
@@ -101,7 +97,6 @@ private:
             }
 
             this->fdTable.clear();
-            this->mutexList.clear();
 
             if (this->executable != nullptr) delete this->executable;
         }
@@ -147,12 +142,6 @@ public:
     // for stats
     inline void addInstructions(uint64_t count) { this->pcb->instructionsExecuted += count; }
     inline uint64_t getTotalInstructions() const { return this->pcb->instructionsExecuted; }
-
-public:
-    // mutex related
-    int createMutex();
-    Mutex* getMutex(int id);
-    void releaseMutexes(Thread* thread);
 
 public:
     // file related

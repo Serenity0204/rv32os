@@ -66,6 +66,11 @@ static int child(char** argv)
         for (int i = 1; i < 5; i++) thread_create(locker, 0);
         thread_join(first);
     }
+    if (mode == 'u') // futex: nobody ever wakes it
+    {
+        int word = 0;
+        futex_wait(&word, 0);
+    }
     if (mode == 'w') join_process(argv[2][0] - '0', 0); // wait for another process
     if (mode == 'k') kill(argv[2][0] - '0'); // kill itself
     if (mode == 'f') // files: an open file and a second thread
@@ -126,6 +131,7 @@ int main(int argc, char** argv)
     killCase(PROGRAM "read", SETTLE, "kill a child that reads the console");
     killCase(PROGRAM "join", SETTLE, "kill a child in thread_join");
     killCase(PROGRAM "mutex", SETTLE, "kill a child that waits for a mutex");
+    killCase(PROGRAM "u", SETTLE, "kill a child that waits on a futex");
     killCase(PROGRAM "files", SETTLE, "kill a child with an open file");
     killCase(PROGRAM "spin", 0, "kill a child that was just created");
     killCase(PROGRAM "mutex", 0, "kill a mutex child that was just created");

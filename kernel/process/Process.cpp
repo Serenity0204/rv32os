@@ -84,26 +84,6 @@ Addr Process::getSlotStackTop(int slot)
     return mainBottom - static_cast<Addr>(slot - 1) * (THREAD_STACK_SIZE + GUARD_PAGE_SIZE);
 }
 
-int Process::createMutex()
-{
-    Mutex* mutex = new Mutex();
-    int id = this->pcb->mutexList.size();
-    this->pcb->mutexList.push_back(mutex);
-    return id;
-}
-
-Mutex* Process::getMutex(int id)
-{
-    if (id < 0 || static_cast<size_t>(id) >= this->pcb->mutexList.size()) return nullptr;
-    return this->pcb->mutexList[id];
-}
-
-void Process::releaseMutexes(Thread* thread)
-{
-    // release only succeeds for the owner and skips waiters that are no longer blocked
-    for (Mutex* mutex : this->pcb->mutexList) mutex->release(thread);
-}
-
 int Process::addFileHandle(FileHandleInterface* handle)
 {
     if (handle == nullptr) return -1;
@@ -199,10 +179,8 @@ void Process::recycle(klib::String newName, FileHandleInterface* executable)
     for (Thread* thread : this->pcb->threads) delete thread;
     this->pcb->threads.clear();
 
-    // clear old segments and mutexes
+    // clear old segments
     this->pcb->segments.clear();
-    for (Mutex* m : this->pcb->mutexList) delete m;
-    this->pcb->mutexList.clear();
 
     // reset FDs
     this->pcb->resetFileHandles();

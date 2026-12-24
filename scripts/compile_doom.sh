@@ -13,10 +13,11 @@ ELF_FILE=programs/doom.elf
 RISCV_PREFIX="${RISCV_PREFIX:-riscv64-unknown-elf-}"
 CC="${RISCV_PREFIX}gcc"
 LD="${RISCV_PREFIX}ld"
+# there is no rv32ima ilp32 multilib for libgcc, rv32im is the same code
 LIBGCC_FILE="$($CC -march=rv32im -mabi=ilp32 -print-libgcc-file-name)"
 GCCINC="$($CC -print-file-name=include)"
 
-CFLAGS="-march=rv32im -mabi=ilp32 -c -O2 -nostdlib -nostdinc -fno-builtin -mno-relax -fcommon -Wimplicit-function-declaration -Wint-conversion -Wincompatible-pointer-types"
+CFLAGS="-march=rv32ima -mabi=ilp32 -c -O2 -nostdlib -nostdinc -fno-builtin -mno-relax -fcommon -Wimplicit-function-declaration -Wint-conversion -Wincompatible-pointer-types"
 CFLAGS="$CFLAGS -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200 -DNORMALUNIX -DSYSCALL_NO_KEYS -DCMAP256"
 INCLUDE_DIRS="-Iuser/lib -I$DG_DIR -I$GCCINC"
 

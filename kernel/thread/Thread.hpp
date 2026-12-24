@@ -2,6 +2,7 @@
 
 #include "Common.hpp"
 #include "Context.hpp"
+#include "Futex.hpp"
 #include "ThreadQueue.hpp"
 #include "TrapFrame.hpp"
 #include "WaitQueue.hpp"
@@ -38,6 +39,8 @@ private:
         ThreadQueue* queue;
         Thread* queueNext;
         Word wakeValue;
+        // set while the thread sleeps in futex_wait
+        FutexKey futexKey;
         WaitQueue joinWaiters;
 
         TCB(int id, Process* p, Addr entryPC, Addr stackPtr) : hasBeenJoined(false),
@@ -52,6 +55,7 @@ private:
                                                                queue(nullptr),
                                                                queueNext(nullptr),
                                                                wakeValue(0),
+                                                               futexKey(),
                                                                joinWaiters()
         {
             this->frame.pc = entryPC;
@@ -93,6 +97,8 @@ public:
     inline void setQueueNext(Thread* next) { this->tcb->queueNext = next; }
     inline Word getWakeValue() const { return this->tcb->wakeValue; }
     inline void setWakeValue(Word value) { this->tcb->wakeValue = value; }
+    inline const FutexKey& getFutexKey() const { return this->tcb->futexKey; }
+    inline void setFutexKey(const FutexKey& key) { this->tcb->futexKey = key; }
 
 private:
     TCB* tcb;

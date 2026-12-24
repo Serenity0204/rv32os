@@ -9,9 +9,7 @@ enum class SyscallID : int
     SYS_THREAD_CREATE = 3,
     SYS_THREAD_EXIT = 4,
     SYS_THREAD_JOIN = 5,
-    SYS_MUTEX_CREATE = 6,
-    SYS_MUTEX_LOCK = 7,
-    SYS_MUTEX_UNLOCK = 8,
+    // 6 to 8 are unused (were the kernel mutex)
     SYS_OPEN = 9,
     SYS_CLOSE = 10,
     SYS_CREATE = 11,
@@ -25,6 +23,8 @@ enum class SyscallID : int
     SYS_FB_PRESENT = 19,
     SYS_KEY_POLL = 20,
     SYS_KILL = 21,
+    SYS_FUTEX_WAIT = 22,
+    SYS_FUTEX_WAKE = 23,
     SYS_UNKNOWN = -1,
 };
 
@@ -42,5 +42,4 @@ struct SyscallContext
 struct SyscallResult
 {
     Word returnValue = 0;
-    bool error = false;
 };

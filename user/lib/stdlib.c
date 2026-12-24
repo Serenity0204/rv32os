@@ -1,6 +1,7 @@
 #include "stdlib.h"
 #include "limits.h"
 #include "string.h"
+#include "sync.h"
 #include "syscall.h"
 
 // K&R style first-fit free list allocator, every block has an 8-byte header
@@ -18,6 +19,9 @@ typedef union header
 
 static Header base;
 static Header* freeList = (Header*)0;
+static int heapLock = 0;
+
+static void freeLocked(void* ptr);
 
 unsigned int strlen(const char* str)
 {
@@ -36,14 +40,12 @@ static Header* growHeap(unsigned int units)
 
     Header* block = (Header*)p;
     block->s.size = units;
-    free((void*)(block + 1));
+    freeLocked((void*)(block + 1));
     return freeList;
 }
 
-void* malloc(int size)
+static void* mallocLocked(int size)
 {
-    if (size <= 0) return (void*)0;
-
     unsigned int units = ((unsigned int)size + sizeof(Header) - 1) / sizeof(Header) + 1;
 
     if (freeList == (Header*)0)
@@ -80,10 +82,8 @@ void* malloc(int size)
     }
 }
 
-void free(void* ptr)
+static void freeLocked(void* ptr)
 {
-    if (ptr == (void*)0) return;
-
     Header* block = (Header*)ptr - 1;
 
     Header* p = freeList;
@@ -113,6 +113,25 @@ void free(void* ptr)
     }
 
     freeList = p;
+}
+
+void* malloc(int size)
+{
+    if (size <= 0) return (void*)0;
+
+    word_lock(&heapLock);
+    void* ptr = mallocLocked(size);
+    word_unlock(&heapLock);
+    return ptr;
+}
+
+void free(void* ptr)
+{
+    if (ptr == (void*)0) return;
+
+    word_lock(&heapLock);
+    freeLocked(ptr);
+    word_unlock(&heapLock);
 }
 
 void* calloc(int count, int size)

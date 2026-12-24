@@ -10,10 +10,6 @@
 #define SYS_THREAD_EXIT 4
 #define SYS_THREAD_JOIN 5
 
-#define SYS_MUTEX_CREATE 6
-#define SYS_MUTEX_LOCK 7
-#define SYS_MUTEX_UNLOCK 8
-
 #define SYS_OPEN 9
 #define SYS_CLOSE 10
 #define SYS_CREATE 11
@@ -29,12 +25,14 @@
 #define SYS_FB_PRESENT 19
 #define SYS_KEY_POLL 20
 #define SYS_KILL 21
+#define SYS_FUTEX_WAIT 22
+#define SYS_FUTEX_WAKE 23
 
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
 
-// mutex id
+// mutex handle (sync.c)
 typedef int mutex_t;
 
 void exit(int code);
@@ -46,6 +44,7 @@ int thread_create(void (*func)(void*), void* arg);
 void thread_exit(int status);
 int thread_join(int tid);
 
+// -1 when there is no memory or too many of them; lock and unlock end the process on a bad handle
 mutex_t mutex_create();
 void mutex_lock(mutex_t* lock);
 void mutex_unlock(mutex_t* lock);
@@ -103,4 +102,9 @@ int create_process(const char* filename);
 int join_process(int pid, int* status);
 // ends the process, join_process then reports 137; -1 when there is no such process
 int kill(int pid);
+
+// sleeps while *addr is expected: 0 when woken, -1 when the value differs or addr is not aligned
+int futex_wait(int* addr, int expected);
+// wakes at most count threads that sleep on addr, returns how many
+int futex_wake(int* addr, int count);
 #endif

@@ -1,11 +1,13 @@
 #include "SyscallHandler.hpp"
 #include "Common.hpp"
 #include "Format.hpp"
+#include "Futex.hpp"
 #include "HAL.hpp"
 #include "KernelAlias.hpp"
 #include "KernelPanic.hpp"
 #include "Loader.hpp"
 #include "Logger.hpp"
+#include "PhysMem.hpp"
 #include "Stats.hpp"
 #include "Utility.hpp"
 #include "Vector.hpp"
@@ -31,12 +33,6 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleThreadExit(ctx);
     case SyscallID::SYS_THREAD_JOIN:
         return this->handleThreadJoin(ctx);
-    case SyscallID::SYS_MUTEX_CREATE:
-        return this->handleMutexCreate(ctx);
-    case SyscallID::SYS_MUTEX_LOCK:
-        return this->handleMutexLock(ctx);
-    case SyscallID::SYS_MUTEX_UNLOCK:
-        return this->handleMutexUnlock(ctx);
     case SyscallID::SYS_OPEN:
         return this->handleOpen(ctx);
     case SyscallID::SYS_CLOSE:
@@ -63,6 +59,10 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleKeyPoll(ctx);
     case SyscallID::SYS_KILL:
         return this->handleKill(ctx);
+    case SyscallID::SYS_FUTEX_WAIT:
+        return this->handleFutexWait(ctx);
+    case SyscallID::SYS_FUTEX_WAKE:
+        return this->handleFutexWake(ctx);
     default:
     {
         LOG(SYSCALL, ERROR, "Unimplemented syscall id: " + klib::toString((int)ctx.id));
@@ -493,72 +493,49 @@ SyscallResult SyscallHandler::handleSbrk(const SyscallContext& ctx)
     return result;
 }
 
-SyscallResult SyscallHandler::handleMutexCreate(const SyscallContext&)
+SyscallResult SyscallHandler::handleFutexWait(const SyscallContext& ctx)
 {
-    // reset status
     SyscallResult result;
 
-    Thread* current = K_PROC_MANAGER->getCurrentThread();
-    int mutexID = current->getProcess()->createMutex();
-    result.returnValue = mutexID;
-    return result;
-}
-
-SyscallResult SyscallHandler::handleMutexLock(const SyscallContext& ctx)
-{
-    // reset status
-    SyscallResult result;
-
-    int mutexID = ctx.arg0;
-    Thread* current = K_PROC_MANAGER->getCurrentThread();
-    Process* process = current->getProcess();
-    Mutex* lock = process->getMutex(mutexID);
-
-    // not valid lock, error
-    if (lock == nullptr)
+    Addr addr = ctx.arg0;
+    Word expected = ctx.arg1;
+    Addr paddr = 0;
+    // an unmapped address kills the process like any bad pointer
+    if (addr % sizeof(Word) != 0 || !Kernel::translateCurrentRead(addr, paddr))
     {
-        result.error = true;
-        result.returnValue = -1;
+        result.returnValue = static_cast<Word>(-1);
         return result;
     }
 
-    // sleeps while the lock is held, the releaser hands it over
-    lock->acquire(current);
+    // whoever changes the word wakes after that, and needs the big kernel lock: no wake-up is lost
+    Word value = 0;
+    PhysMem::copyOut(paddr, &value, sizeof(value));
+    if (value != expected)
+    {
+        result.returnValue = static_cast<Word>(-1);
+        return result;
+    }
 
+    Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    if (!Futex::wait(Futex::key(current, addr))) return result;
     result.returnValue = 0;
     return result;
 }
-SyscallResult SyscallHandler::handleMutexUnlock(const SyscallContext& ctx)
+
+SyscallResult SyscallHandler::handleFutexWake(const SyscallContext& ctx)
 {
-    // reset status
     SyscallResult result;
 
-    int mutexID = ctx.arg0;
-    Thread* current = K_PROC_MANAGER->getCurrentThread();
-    Process* process = current->getProcess();
-    Mutex* lock = process->getMutex(mutexID);
-
-    // not valid lock
-    if (lock == nullptr)
+    Addr addr = ctx.arg0;
+    int count = static_cast<int>(ctx.arg1);
+    if (addr % sizeof(Word) != 0)
     {
-        result.error = true;
-        result.returnValue = -1;
+        result.returnValue = static_cast<Word>(-1);
         return result;
     }
 
-    // try to release
-    bool success = lock->release(current);
-
-    // not the owner releasing the lock
-    if (!success)
-    {
-        result.error = true;
-        result.returnValue = -1;
-        return result;
-    }
-
-    // releasing success
-    result.returnValue = 0;
+    Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    result.returnValue = static_cast<Word>(Futex::wake(Futex::key(current, addr), count));
     return result;
 }
 

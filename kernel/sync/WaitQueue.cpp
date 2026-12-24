@@ -18,8 +18,13 @@ bool WaitQueue::sleep(Word* value)
 
 void WaitQueue::wakeOne(Word value)
 {
-    Thread* thread = this->threads.pop();
-    if (thread == nullptr) return;
+    Thread* thread = this->threads.front();
+    if (thread != nullptr) this->wake(thread, value);
+}
+
+void WaitQueue::wake(Thread* thread, Word value)
+{
+    this->threads.remove(thread);
     thread->setWakeValue(value);
     K_SCHEDULER->makeReady(thread);
 }
