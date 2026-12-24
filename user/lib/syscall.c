@@ -122,3 +122,8 @@ int join_process(int pid, int* status)
 {
     return syscall(SYS_JOIN_PROCESS, pid, (int)status);
 }
+
+int kill(int pid)
+{
+    return syscall(SYS_KILL, pid);
+}

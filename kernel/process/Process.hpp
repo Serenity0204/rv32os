@@ -11,6 +11,14 @@
 #include "Vector.hpp"
 #include "WaitQueue.hpp"
 
+// what started the end of a process
+enum class ProcessEnd
+{
+    Exit,
+    Crash,
+    Kill
+};
+
 class Process
 {
 private:
@@ -20,7 +28,10 @@ private:
         int pid;
         klib::String name;
         bool active;
-        bool teardownPending;
+        // the process is ending: its threads end themselves before they reach U-mode again
+        bool killed;
+        int exitCode;
+        ProcessEnd end;
 
         // shared info
         PageTable* pageTable;
@@ -44,15 +55,16 @@ private:
             this->hwPageTable = new Sv32PageTable();
             this->programBreak = HEAP_START;
             this->active = false;
-            this->teardownPending = false;
+            this->killed = false;
+            this->exitCode = 0;
+            this->end = ProcessEnd::Exit;
             this->executable = nullptr;
 
             this->fdTable.resize(FD_TABLE_SIZE); // all nullptr
             this->resetFileHandles();
         }
 
-        // closes whatever is open and gives fds 0..2 the console
-        void resetFileHandles()
+        void closeFileHandles()
         {
             for (FileHandleInterface*& handle : this->fdTable)
             {
@@ -61,6 +73,12 @@ private:
                 delete handle;
                 handle = nullptr;
             }
+        }
+
+        // closes whatever is open and gives fds 0..2 the console
+        void resetFileHandles()
+        {
+            this->closeFileHandles();
             this->fdTable[0] = new ConsoleHandle(FileDescriptor::STDIN);
             this->fdTable[1] = new ConsoleHandle(FileDescriptor::STDOUT);
             this->fdTable[2] = new ConsoleHandle(FileDescriptor::STDERR);
@@ -114,8 +132,16 @@ public:
 
     inline void setActive(bool val) { this->pcb->active = val; }
     inline bool isActive() const { return this->pcb->active; }
-    inline void setTeardownPending(bool val) { this->pcb->teardownPending = val; }
-    inline bool isTeardownPending() const { return this->pcb->teardownPending; }
+
+    inline void setKilled(int exitCode, ProcessEnd end)
+    {
+        this->pcb->killed = true;
+        this->pcb->exitCode = exitCode;
+        this->pcb->end = end;
+    }
+    inline bool isKilled() const { return this->pcb->killed; }
+    inline int getExitCode() const { return this->pcb->exitCode; }
+    inline ProcessEnd getEnd() const { return this->pcb->end; }
 
 public:
     // for stats
@@ -133,6 +159,7 @@ public:
     int addFileHandle(FileHandleInterface* handle);
     FileHandleInterface* getFileHandle(int fd);
     bool closeFileHandle(int fd);
+    inline void closeFileHandles() { this->pcb->closeFileHandles(); }
 
 public:
     // heap related

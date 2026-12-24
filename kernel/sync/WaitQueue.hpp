@@ -6,8 +6,9 @@
 class WaitQueue
 {
 public:
-    // the current thread sleeps here, returns the value its waker passed
-    Word sleep();
+    // the current thread sleeps here, value gets what its waker passed
+    // false when its process is killed (then it does not sleep at all): the caller returns early
+    bool sleep(Word* value = nullptr);
     void wakeOne(Word value);
     void wakeAll(Word value);
     inline Thread* front() const { return this->threads.front(); }

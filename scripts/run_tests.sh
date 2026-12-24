@@ -274,6 +274,12 @@ run_test test25 20 "" "programs/test25.elf" \
     "+Process 0 (CRASHED)" \
     "-FAILURE"
 
+run_test test27 30 "" "programs/test27.elf" \
+    "+[Main] SUCCESS: kill ended every child." \
+    "+Process 1 (KILLED)" \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
 # test26 deadlocks on purpose, so it exits 1 and check_test does not apply; without -logs to check the console
 # not a plain run_test line: the web parity tests skip it
 run_deadlock_test() {

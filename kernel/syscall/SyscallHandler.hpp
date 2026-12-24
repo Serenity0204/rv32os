@@ -19,6 +19,7 @@ private:
     SyscallResult handleSbrk(const SyscallContext& ctx);
     SyscallResult handleCreateProcess(const SyscallContext& ctx);
     SyscallResult handleJoinProcess(const SyscallContext& ctx);
+    SyscallResult handleKill(const SyscallContext& ctx);
 
     // threads related
     SyscallResult handleThreadCreate(const SyscallContext& ctx);

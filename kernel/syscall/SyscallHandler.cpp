@@ -10,6 +10,9 @@
 #include "Utility.hpp"
 #include "Vector.hpp"
 
+// what join_process sees for a killed process
+static const int KILLED_EXIT_CODE = 137;
+
 SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
 {
     STATS.incSyscalls();
@@ -58,6 +61,8 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleFbPresent(ctx);
     case SyscallID::SYS_KEY_POLL:
         return this->handleKeyPoll(ctx);
+    case SyscallID::SYS_KILL:
+        return this->handleKill(ctx);
     default:
     {
         LOG(SYSCALL, ERROR, "Unimplemented syscall id: " + klib::toString((int)ctx.id));
@@ -128,48 +133,18 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " blocking for Thread " + klib::toString(targetThreadTID));
 
     // the target wakes us with its exit code
-    result.returnValue = targetThread->getJoinWaiters().sleep();
+    Word exitCode = 0;
+    if (targetThread->getJoinWaiters().sleep(&exitCode)) result.returnValue = exitCode;
     return result;
 }
 
 SyscallResult SyscallHandler::handleThreadExit(const SyscallContext& ctx)
 {
-    // reset status
-    SyscallResult result;
-
     Word exitCode = ctx.arg0;
     Thread* current = K_PROC_MANAGER->getCurrentThread();
+    LOG(KERNEL, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(current->getProcess()->getPID()) + ")" + " exited code " + klib::toString(exitCode));
 
-    K_PROC_MANAGER->terminateThread(current);
-    current->setExitCode(exitCode);
-    Process* proc = current->getProcess();
-    LOG(KERNEL, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(proc->getPID()) + ")" + " exited code " + klib::toString(exitCode));
-
-    proc->releaseMutexes(current);
-
-    Thread* joiner = current->getJoinWaiters().front();
-    if (joiner != nullptr)
-    {
-        LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " waking up Joiner " + klib::toString(joiner->getTID()));
-        current->getJoinWaiters().wakeAll(exitCode);
-    }
-
-    bool lastThread = true;
-    for (Thread* thread : proc->getThreads())
-    {
-        if (thread->getState() != ThreadState::TERMINATED)
-        {
-            lastThread = false;
-            break;
-        }
-    }
-    if (lastThread)
-    {
-        bool ok = K_PROC_MANAGER->terminateProcess(proc->getPID(), static_cast<int>(exitCode), false);
-        if (!ok) PANIC("KERNEL PANIC: Failed to terminate process " + klib::toString(proc->getPID()));
-    }
-
-    return result;
+    K_PROC_MANAGER->exitThread(static_cast<int>(exitCode));
 }
 
 SyscallResult SyscallHandler::handleThreadCreate(const SyscallContext& ctx)
@@ -282,7 +257,7 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
 
         // nothing buffered on the console yet: the thread sleeps until the UART interrupt
         LOG(SYSCALL, DEBUG, "Read: PID " + klib::toString(current->getPID()) + " waits for console input");
-        Kernel::waitForConsole();
+        if (!Kernel::waitForConsole()) return result;
     }
 
     klib::Vector<Byte> buffer;
@@ -653,7 +628,8 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
     // if process still running
     LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " BLOCKED waiting for PID " + klib::toString(targetPID));
     // the exiting process wakes us with its exit code, so a recycled PID can never be joined by mistake
-    Word exitCode = K_PROC_MANAGER->processList[targetPID]->getExitWaiters().sleep();
+    Word exitCode = 0;
+    if (!K_PROC_MANAGER->processList[targetPID]->getExitWaiters().sleep(&exitCode)) return result;
     if (statusPtr != 0 && !Kernel::storeGuestWord(statusPtr, exitCode))
     {
         result.returnValue = static_cast<Word>(-1);
@@ -670,13 +646,26 @@ SyscallResult SyscallHandler::handleExit(const SyscallContext& ctx)
     SyscallResult result;
 
     Word exitCode = ctx.arg0;
-    Thread* current = K_PROC_MANAGER->getCurrentThread();
+    Process* proc = K_PROC_MANAGER->getCurrentThread()->getProcess();
 
-    Process* proc = current->getProcess();
-    int currentPID = proc->getPID();
+    K_PROC_MANAGER->endProcess(proc, static_cast<int>(exitCode), ProcessEnd::Exit);
 
-    bool ok = K_PROC_MANAGER->terminateProcess(currentPID, static_cast<int>(exitCode), false);
-    if (!ok) PANIC("KERNEL PANIC: Failed to terminate process " + klib::toString(currentPID));
+    return result;
+}
 
+SyscallResult SyscallHandler::handleKill(const SyscallContext& ctx)
+{
+    SyscallResult result;
+
+    int pid = static_cast<int>(ctx.arg0);
+    if (pid < 0 || pid >= MAX_PROCESS || !K_PROC_MANAGER->processList[pid]->isActive())
+    {
+        LOG(SYSCALL, ERROR, "Kill failed: invalid or inactive PID " + klib::toString(pid));
+        result.returnValue = static_cast<Word>(-1);
+        return result;
+    }
+
+    LOG(SYSCALL, INFO, "Kill PID " + klib::toString(pid));
+    K_PROC_MANAGER->endProcess(K_PROC_MANAGER->processList[pid], KILLED_EXIT_CODE, ProcessEnd::Kill);
     return result;
 }

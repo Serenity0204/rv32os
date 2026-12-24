@@ -17,15 +17,15 @@ public:
     ~ProcessManager();
     Thread* getCurrentThread();
     void setCurrentThread(Thread* thread);
-    bool isCurrentOnOtherHart(Thread* thread);
     bool hasRunningOnOtherHart();
-    bool killProcess(int pid);
     bool createProcess(const klib::String& filename);
-    bool terminateProcess(int pid, int exitCode, bool crashed);
-
-    // TERMINATED and out of its queue; its kernel stack goes now, or in Scheduler::run when a hart is on it
-    void terminateThread(Thread* thread);
+    // starts the end of an active process, the first caller's code wins; sleeping threads are woken to end
+    void endProcess(Process* process, int exitCode, ProcessEnd end);
+    // ends the current thread, the last live one of its process also finishes the process
+    [[noreturn]] void exitThread(int exitCode);
     bool hasLiveThread();
-    // force: also when a hart's current still points at the dead thread (shutdown)
-    void finishPendingTeardowns(bool force = false);
+
+private:
+    static bool hasLiveThread(Process* process);
+    void finishProcess(Process* process);
 };

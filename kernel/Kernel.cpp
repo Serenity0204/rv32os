@@ -79,8 +79,8 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
 
     Word cause = CSRAccess::read<CSR_MCAUSE>();
     Word tval = CSRAccess::read<CSR_MTVAL>();
-    // another hart terminated this thread's process while it ran: only the interrupts are still handled
-    bool dead = self->getState() == ThreadState::TERMINATED;
+    // the process was killed while this thread ran: only the interrupts are still handled
+    bool dead = self->getProcess()->isKilled();
     if (cause == CAUSE_MACHINE_EXTERNAL_INT) Kernel::handleExternalInterrupt();
     else if (!dead)
         switch (cause)
@@ -107,9 +107,11 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
 
     bool timerExpired = cause == CAUSE_MACHINE_TIMER_INT || (CSRAccess::read<CSR_MIP>() & MIP_MTIP);
 
-    if (timerExpired) Kernel::endQuantum();
-    if (self->getState() == ThreadState::TERMINATED) K_SCHEDULER->switchOut(); // for good
-    else if (timerExpired) K_SCHEDULER->yield();
+    if (timerExpired)
+    {
+        Kernel::endQuantum();
+        K_SCHEDULER->yield();
+    }
 
     // back to U-mode at the trap frame's pc: retries a faulting instruction, or the instruction after an ecall.
     return Kernel::enterUser();
@@ -125,6 +127,10 @@ void Kernel::handleKernelTrap()
 
 TrapFrame* Kernel::enterUser()
 {
+    // the one place where a thread of a killed process ends
+    Process* process = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    if (process->isKilled()) K_PROC_MANAGER->exitThread(process->getExitCode());
+
     // the next quantum starts as late as possible, or the trap return could already find the timer pending
     Word bit = 1u << CSRAccess::read<CSR_MHARTID>();
     if (Kernel::quantumEndedMask & bit)
@@ -167,7 +173,6 @@ void Kernel::wakeIdleHarts()
 
 void Kernel::shutdown(Word exitCode)
 {
-    K_PROC_MANAGER->finishPendingTeardowns(true);
     STATS.printSummary();
     SYSCON_HAL->halt(exitCode);
 }
@@ -189,17 +194,12 @@ void Kernel::handleSyscall(SyscallID id)
     frame.regs[10] = result.returnValue;
     frame.pc += 4;
 
-    if (result.error)
-    {
-        bool killed = K_PROC_MANAGER->killProcess(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPID());
-        if (!killed) PANIC("Failed to kill process after Syscall Error!");
-    }
+    if (result.error) Kernel::killCurrentProcess();
 }
 
 void Kernel::killCurrentProcess()
 {
-    bool killed = K_PROC_MANAGER->killProcess(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPID());
-    if (!killed) PANIC("KERNEL PANIC: Failed to kill process after fatal trap!");
+    K_PROC_MANAGER->endProcess(K_PROC_MANAGER->getCurrentThread()->getProcess(), -1, ProcessEnd::Crash);
 }
 
 void Kernel::handleTimerInterrupt()
@@ -207,11 +207,11 @@ void Kernel::handleTimerInterrupt()
     CLINT_HAL->armTimer(SCHED_QUANTUM_INSTRUCTIONS);
 }
 
-void Kernel::waitForConsole()
+bool Kernel::waitForConsole()
 {
     // input that arrived meanwhile raises the interrupt right away, no wake-up is lost
     UART_HAL->setRxInterrupt(true);
-    Kernel::consoleWaiters.sleep();
+    return Kernel::consoleWaiters.sleep();
 }
 
 void Kernel::handleExternalInterrupt()

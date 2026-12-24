@@ -1,14 +1,19 @@
 #include "WaitQueue.hpp"
 #include "KernelAlias.hpp"
+#include "Process.hpp"
 #include "Thread.hpp"
 
-Word WaitQueue::sleep()
+bool WaitQueue::sleep(Word* value)
 {
     Thread* self = K_PROC_MANAGER->getCurrentThread();
+    if (self->getProcess()->isKilled()) return false;
     self->setState(ThreadState::BLOCKED);
     this->threads.push(self);
     K_SCHEDULER->switchOut();
-    return self->getWakeValue();
+    // a wake-up by the kill passes no value
+    if (self->getProcess()->isKilled()) return false;
+    if (value != nullptr) *value = self->getWakeValue();
+    return true;
 }
 
 void WaitQueue::wakeOne(Word value)

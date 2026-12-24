@@ -78,8 +78,8 @@ public:
     static void handlePageFault(Addr faultAddr, AccessType access);
     static void handleFatalTrap(Word cause, Word tval);
     static void handleTimerInterrupt();
-    // read(STDIN) with nothing buffered: the current thread sleeps until the console interrupt
-    static void waitForConsole();
+    // read(STDIN) with nothing buffered: the current thread sleeps until the console interrupt; false when killed
+    static bool waitForConsole();
     static inline bool hasConsoleWaiters() { return !Kernel::consoleWaiters.empty(); }
     // wfi until a timer kick or console input, without the big kernel lock
     static void idle();
@@ -90,8 +90,7 @@ public:
     // These walk the current process page table in software (the MMU is
     // not involved); a non resident page goes through the VMM like a page
     // fault. Returns false when the access failed and the process was
-    // killed (caller must return -1 WITHOUT setting result.error, or the
-    // error path will try to kill an already-dead process and PANIC).
+    // killed (the caller returns -1).
     static bool loadGuestByte(Addr addr, Byte& out);
     static bool storeGuestByte(Addr addr, Byte value);
     static bool storeGuestWord(Addr addr, Word value);

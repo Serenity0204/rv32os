@@ -69,7 +69,6 @@ void Scheduler::switchInto(Thread* thread)
     K_PROC_MANAGER->setCurrentThread(nullptr);
     if (!thread->isKernelStackIntact()) PANIC("Kernel stack overflow");
     if (thread->getState() == ThreadState::TERMINATED) thread->freeKernelStack();
-    K_PROC_MANAGER->finishPendingTeardowns();
 }
 
 void Scheduler::makeReady(Thread* thread)

@@ -194,6 +194,7 @@ void Process::recycle(klib::String newName, FileHandleInterface* executable)
     // give back physical mem
     this->wipeMemory();
     this->pcb->instructionsExecuted = 0;
+    this->pcb->killed = false;
 
     for (Thread* thread : this->pcb->threads) delete thread;
     this->pcb->threads.clear();

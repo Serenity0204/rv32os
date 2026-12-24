@@ -2,6 +2,7 @@
 #include "CSRAccess.hpp"
 #include "Common.hpp"
 #include "Format.hpp"
+#include "KernelAlias.hpp"
 #include "KernelPanic.hpp"
 #include "Loader.hpp"
 #include "Logger.hpp"
@@ -17,16 +18,6 @@ Thread* ProcessManager::getCurrentThread()
 void ProcessManager::setCurrentThread(Thread* thread)
 {
     this->current[CSRAccess::read<CSR_MHARTID>()] = thread;
-}
-
-bool ProcessManager::isCurrentOnOtherHart(Thread* thread)
-{
-    size_t self = CSRAccess::read<CSR_MHARTID>();
-    for (size_t h = 0; h < MAX_HARTS; ++h)
-    {
-        if (h != self && this->current[h] == thread) return true;
-    }
-    return false;
 }
 
 bool ProcessManager::hasRunningOnOtherHart()
@@ -55,108 +46,83 @@ ProcessManager::~ProcessManager()
     this->processList.clear();
 }
 
-bool ProcessManager::killProcess(int pid)
+void ProcessManager::endProcess(Process* process, int exitCode, ProcessEnd end)
 {
-    return this->terminateProcess(pid, -1, true);
+    if (process->isKilled()) return;
+    process->setKilled(exitCode, end);
+
+    for (Thread* thread : process->getThreads())
+    {
+        if (thread->getState() != ThreadState::BLOCKED) continue;
+        thread->getQueue()->remove(thread);
+        K_SCHEDULER->makeReady(thread);
+    }
 }
 
-bool ProcessManager::terminateProcess(int pid, int exitCode, bool crashed)
+void ProcessManager::exitThread(int exitCode)
 {
-    if (pid < 0 || static_cast<size_t>(pid) >= this->processList.size())
+    Thread* self = this->getCurrentThread();
+    Process* process = self->getProcess();
+
+    self->setState(ThreadState::TERMINATED);
+    self->setExitCode(exitCode);
+    process->releaseMutexes(self);
+
+    Thread* joiner = self->getJoinWaiters().front();
+    if (joiner != nullptr)
     {
-        LOG(KERNEL, ERROR, "Killing process with PID: " + klib::toString(pid) + " that does not exist.");
-        return false;
+        LOG(SYSCALL, INFO, "Thread " + klib::toString(self->getTID()) + " waking up Joiner " + klib::toString(joiner->getTID()));
+        self->getJoinWaiters().wakeAll(static_cast<Word>(exitCode));
     }
 
-    Process* process = this->processList[pid];
-    if (!process->isActive() || process->isTeardownPending())
+    if (!ProcessManager::hasLiveThread(process))
     {
-        LOG(KERNEL, ERROR, "Killing process with PID: " + klib::toString(pid) + " that is not active.");
-        return false;
+        // the last thread left by itself: its code is the process's
+        this->endProcess(process, exitCode, ProcessEnd::Exit);
+        this->finishProcess(process);
     }
 
-    // another hart may still run this address space in U-mode: memory, tables and pid wait until it left
-    bool deferTeardown = false;
-    for (Thread* thread : process->getThreads())
-        deferTeardown |= this->isCurrentOnOtherHart(thread);
+    // the scheduler loop frees the kernel stack
+    K_SCHEDULER->switchOut();
+    PANIC("A terminated thread ran again");
+}
 
-    if (!deferTeardown) process->wipeMemory();
+// no thread of the process runs any more, so no hart translates with its page table in U-mode
+void ProcessManager::finishProcess(Process* process)
+{
+    int pid = process->getPID();
+    int exitCode = process->getExitCode();
 
-    // terminate all threads
-    for (Thread* thread : process->getThreads())
-        this->terminateThread(thread);
-
-    for (Thread* thread : process->getThreads())
-        process->releaseMutexes(thread);
+    process->closeFileHandles();
+    process->wipeMemory();
+    STATS.recordProcessStats(pid, process->getName(), process->getTotalInstructions());
 
     this->exitCodes[pid] = exitCode;
-
     process->getExitWaiters().wakeAll(static_cast<Word>(exitCode));
+    // return slot to pool
+    process->setActive(false);
 
-    if (deferTeardown)
-        process->setTeardownPending(true);
-    else
-    {
-        // record the stats
-        STATS.recordProcessStats(pid, process->getName(), process->getTotalInstructions());
-
-        // return slot to pool
-        process->setActive(false);
-    }
-
-    if (crashed)
-    {
-        LOG(KERNEL, INFO, "Killing Process " + klib::toString(pid) + " (CRASHED)");
-        return true;
-    }
-    LOG(KERNEL, INFO, "Process " + klib::toString(pid) + " (Group Exit) terminated with code " + klib::toString(exitCode));
-
-    return true;
+    if (process->getEnd() == ProcessEnd::Crash) LOG(KERNEL, INFO, "Killing Process " + klib::toString(pid) + " (CRASHED)");
+    else if (process->getEnd() == ProcessEnd::Kill) LOG(KERNEL, INFO, "Killing Process " + klib::toString(pid) + " (KILLED)");
+    else LOG(KERNEL, INFO, "Process " + klib::toString(pid) + " (Group Exit) terminated with code " + klib::toString(exitCode));
 }
 
-void ProcessManager::terminateThread(Thread* thread)
+bool ProcessManager::hasLiveThread(Process* process)
 {
-    thread->setState(ThreadState::TERMINATED);
-    if (thread->getQueue() != nullptr) thread->getQueue()->remove(thread);
-
-    for (size_t h = 0; h < MAX_HARTS; ++h)
+    for (Thread* thread : process->getThreads())
     {
-        if (this->current[h] == thread) return;
+        if (thread->getState() != ThreadState::TERMINATED) return true;
     }
-    thread->freeKernelStack();
+    return false;
 }
 
 bool ProcessManager::hasLiveThread()
 {
     for (Process* process : this->processList)
     {
-        for (Thread* thread : process->getThreads())
-        {
-            if (thread->getState() != ThreadState::TERMINATED) return true;
-        }
+        if (ProcessManager::hasLiveThread(process)) return true;
     }
     return false;
-}
-
-void ProcessManager::finishPendingTeardowns(bool force)
-{
-    for (Process* process : this->processList)
-    {
-        if (!process->isTeardownPending()) continue;
-
-        bool running = false;
-        for (Thread* thread : process->getThreads())
-        {
-            for (size_t h = 0; h < MAX_HARTS; ++h)
-                running |= this->current[h] == thread;
-        }
-        if (running && !force) continue;
-
-        process->wipeMemory();
-        STATS.recordProcessStats(process->getPID(), process->getName(), process->getTotalInstructions());
-        process->setActive(false);
-        process->setTeardownPending(false);
-    }
 }
 
 bool ProcessManager::createProcess(const klib::String& filename)

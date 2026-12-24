@@ -129,6 +129,7 @@ sequenceDiagram
 | timer (5000 ticks of `mtime`) | `Scheduler::yield` to the next READY thread | next thread |
 | UART interrupt | wakes threads waiting for input | readers continue their `read` |
 | `read`, `join`, `join_process`, `mutex_lock` that must wait | the thread sleeps in a `WaitQueue`; hart idles in `wfi` if nothing can run | same place in the kernel later |
+| exit_group, crash, `kill` | the process is marked killed, its sleeping threads wake up, each thread ends on its way back to U-mode | — |
 | last thread exits | stats to the debug port, SysCon power off | — |
 
 ### Multi-core
@@ -136,7 +137,7 @@ sequenceDiagram
 * Kernel threads: every thread has a 16 KB kernel stack from the kernel heap (canary at the bottom), and `switchContext` moves a hart between it and the scheduler loop.
 * Big kernel lock (`Spinlock`, `amoswap`) around every trap, so the kernel stays non-preemptive (`MIE` = 0) and single-threaded in effect.
 * Idle: a hart with no work disarms its timer and sleeps in `wfi`; a thread becoming READY kicks idle harts by setting their `mtimecmp` to 0.
-* Teardown of a killed process is deferred until its last thread leaves the other hart.
+* A thread only ends itself: one on another hart notices that its process was killed at its next trap (the timer at the latest), and the last one closes the fds and frees the memory and the pid.
 * `sfence.vma` is broadcast to every hart's TLB; the UART interrupt goes to hart 0 only.
 * Stepping is deterministic: harts retire one instruction each, round-robin, on a shared bus.
 
@@ -181,14 +182,15 @@ bash clean.sh
 * Stdin is the console; end of input makes `read` return 0.
 * New program: add `user/programs/<name>.c` (only `user/lib/` available) and rebuild. Use Release unless debugging the machine.
 
-### Syscalls 18-20
+### Syscalls 18-21
 | ID | Call | Does |
 |---|---|---|
 | 18 | `SYS_FB_INFO` | writes `{width, height}` of the framebuffer |
 | 19 | `SYS_FB_PRESENT` | copies the pixel buffer to the framebuffer and shows the frame |
 | 20 | `SYS_KEY_POLL` | next key event from the keyboard FIFO |
+| 21 | `SYS_KILL` | ends the process with that pid, `join_process` then reports 137; -1 for a bad or finished pid |
 
-Wrappers: `fb_info`, `fb_present`, `key_poll` in `user/lib/syscall.h`.
+Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill` in `user/lib/syscall.h`.
 
 ### Doom
 Doom runs through [doomgeneric](https://github.com/ozkl/doomgeneric) (`user/doom/doomgeneric_rv32os.c`). The sources (pinned commit, into `third_party/`) and the shareware `doom1.wad` (into `build/`) are fetched, not committed.

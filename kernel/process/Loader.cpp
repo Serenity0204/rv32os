@@ -158,7 +158,9 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
     }
     if (!Loader::setupArgs(mainThread, argv))
     {
-        K_PROC_MANAGER->terminateThread(mainThread);
+        // it never became READY, so it cannot end itself
+        mainThread->setState(ThreadState::TERMINATED);
+        mainThread->freeKernelStack();
         process->setActive(false);
         LOG(LOADER, ERROR, "Argument setup failed " + filename);
         return -1;

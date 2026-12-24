@@ -28,6 +28,7 @@
 #define SYS_FB_INFO 18
 #define SYS_FB_PRESENT 19
 #define SYS_KEY_POLL 20
+#define SYS_KILL 21
 
 #define SEEK_SET 0
 #define SEEK_CUR 1
@@ -100,4 +101,6 @@ void free(void*);
 
 int create_process(const char* filename);
 int join_process(int pid, int* status);
+// ends the process, join_process then reports 137; -1 when there is no such process
+int kill(int pid);
 #endif
