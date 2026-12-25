@@ -40,7 +40,7 @@ struct Board
     SysCon sysCon;
     Cluster cluster;
     CLINT clint;
-    // no PLIC: external interrupts go to hart 0 only
+    // no PLIC: external interrupts (UART, disk) go to hart 0 only
     UART uart;
     DebugPort debugPort;
     RTC rtc;
@@ -68,7 +68,7 @@ static void buildBoard(std::vector<Byte> diskImage)
     board = new Board(numCores, ramSize);
     board->cluster.setRamSize(ramSize);
     board->cluster.setShuffle(shuffleSeed);
-    board->disk.reset(new BlockDevice(&board->cluster.getBus(), std::move(diskImage)));
+    board->disk.reset(new BlockDevice(&board->cluster.getBus(), &board->cluster.hart(0), &board->clint, std::move(diskImage)));
     for (std::size_t i = 0; i < numCores; ++i) board->clint.attachHart(i, &board->cluster.hart(i));
     board->cluster.attachCLINT(&board->clint);
     board->cluster.attachUART(&board->uart);

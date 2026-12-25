@@ -1,6 +1,7 @@
 #include "Scheduler.hpp"
 #include "CSRAccess.hpp"
 #include "Format.hpp"
+#include "HAL.hpp"
 #include "Kernel.hpp"
 #include "KernelAlias.hpp"
 #include "KernelPanic.hpp"
@@ -34,7 +35,7 @@ void Scheduler::run()
             continue;
         }
 
-        if (!Kernel::hasConsoleWaiters() && !K_PROC_MANAGER->hasRunningOnOtherHart())
+        if (!Kernel::hasConsoleWaiters() && !DISK_HAL->isBusy() && !K_PROC_MANAGER->hasRunningOnOtherHart())
         {
             if (!K_PROC_MANAGER->hasLiveThread())
             {
@@ -74,8 +75,10 @@ void Scheduler::switchInto(Thread* thread)
 void Scheduler::makeReady(Thread* thread)
 {
     thread->setState(ThreadState::READY);
+    // a hart without a thread (an interrupt in idle) takes the first one itself
+    bool own = this->ready.empty() && K_PROC_MANAGER->getCurrentThreadOrNull() == nullptr;
     this->ready.push(thread);
-    Kernel::wakeIdleHarts();
+    if (!own) Kernel::wakeIdleHarts();
 }
 
 void Scheduler::yield()

@@ -154,7 +154,7 @@ void Kernel::idle()
     if (console) LOG(KERNEL, INFO, "Idle: waiting for console input.");
     Kernel::idleMask |= 1u << self;
     CLINT_HAL->disarmTimer();
-    // hart 0 takes the console interrupt, armed by waitForConsole only: end of input keeps it pending for ever
+    // hart 0 takes the external interrupts (disk, console); the console one is armed by waitForConsole only: end of input keeps it pending for ever
     Word wakeMask = self == 0 ? (MIP_MEIP | MIP_MTIP) : MIP_MTIP;
     Kernel::unlock();
     // MIE stays 0: wfi wakes on mip & mie anyway, taking the interrupt as a trap would panic (mscratch is 0)
@@ -214,9 +214,14 @@ bool Kernel::waitForConsole()
 
 void Kernel::handleExternalInterrupt()
 {
-    // level-triggered: mask it; woken readers sleep again (re-enabling it) if another reader took the input
-    UART_HAL->setRxInterrupt(false);
-    Kernel::consoleWaiters.wakeAll(0);
+    // one line for both devices: each is asked for its own status
+    if (UART_HAL->rxInterruptPending())
+    {
+        // level-triggered: mask it; woken readers sleep again (re-enabling it) if another reader took the input
+        UART_HAL->setRxInterrupt(false);
+        Kernel::consoleWaiters.wakeAll(0);
+    }
+    DISK_HAL->handleInterrupt();
 }
 
 PTE* Kernel::resolvePage(Thread* current, Addr addr, AccessType access)

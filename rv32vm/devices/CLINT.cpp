@@ -19,6 +19,18 @@ void CLINT::updateTimers()
         }
         if (!pending && this->mtimecmp[i] < this->nextDeadline) this->nextDeadline = this->mtimecmp[i];
     }
+    if (this->mtime >= this->alarm)
+    {
+        this->alarm = UINT64_MAX;
+        if (this->alarmHandler) this->alarmHandler();
+    }
+    if (this->alarm < this->nextDeadline) this->nextDeadline = this->alarm;
+}
+
+void CLINT::setAlarm(uint64_t time)
+{
+    this->alarm = time;
+    this->updateTimers();
 }
 
 Word CLINT::load(Addr offset, std::size_t)

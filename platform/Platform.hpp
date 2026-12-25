@@ -33,7 +33,7 @@ const Addr CLINT_MTIMECMPH = 0x4004;
 const Addr CLINT_MTIME = 0xBFF8;
 const Addr CLINT_MTIMEH = 0xBFFC;
 
-// UART (16550 subset): THR on write / RBR on read at 0, IER at 1, LSR at 5. no PLIC: the UART drives mip.MEIP directly
+// UART (16550 subset): THR on write / RBR on read at 0, IER at 1, LSR at 5. no PLIC: mip.MEIP of hart 0 is the OR of the UART and block device lines
 const Addr UART_BASE = 0x10000000;
 const Addr UART_SIZE = 0x100;
 const Addr UART_THR = 0x0;
@@ -46,7 +46,10 @@ const Word UART_LSR_EOF = 1u << 7; // custom: host stdin ended and the RX FIFO i
 const Word UART_LSR_THRE = 1u << 5;
 const Word UART_LSR_TEMT = 1u << 6;
 
-// block device: one 4KB block per command, DMA to or from physical RAM, completes synchronously
+// block device: one 4KB block per command, DMA to or from physical RAM
+// writing CMD starts a transfer and returns: STATUS reads BUSY for BLOCKDEV_LATENCY ticks of mtime, then the DMA
+// happens and STATUS reads OK or ERROR (bad parameters too); a CMD while BUSY is ignored
+// completion sets ISR.DONE, writing 1 clears it (so does the next CMD); with IER.DONE it raises MEIP until then
 const Addr BLOCKDEV_BASE = 0x10001000;
 const Addr BLOCKDEV_SIZE = 0x1000;
 const Addr BLOCKDEV_BLOCK = 0x00;
@@ -54,10 +57,15 @@ const Addr BLOCKDEV_PADDR = 0x04;
 const Addr BLOCKDEV_CMD = 0x08;
 const Addr BLOCKDEV_STATUS = 0x0C;
 const Addr BLOCKDEV_NUM_BLOCKS = 0x10;
+const Addr BLOCKDEV_IER = 0x14;
+const Addr BLOCKDEV_ISR = 0x18;
+const Word BLOCKDEV_INT_DONE = 1u << 0;
+const Word BLOCKDEV_LATENCY = 2000; // at least 1
 const Word BLOCKDEV_CMD_READ = 1;
 const Word BLOCKDEV_CMD_WRITE = 2;
 const Word BLOCKDEV_STATUS_OK = 0;
 const Word BLOCKDEV_STATUS_ERROR = 1;
+const Word BLOCKDEV_STATUS_BUSY = 2;
 
 // debug port: select a channel, then write bytes to it; the simulator prints them at exit
 const Addr DEBUGPORT_BASE = 0x10002000;

@@ -44,6 +44,10 @@ public:
     inline Word getSatp() const { return this->satp; }
 
     void setInterruptPending(Word bit, bool pending);
+    // MEIP is the OR of the device lines (EXTERNAL_*): each device only moves its own
+    static const Word EXTERNAL_UART = 1u << 0;
+    static const Word EXTERNAL_DISK = 1u << 1;
+    void setExternalLine(Word source, bool raised);
 
     // wfi parks the hart until an enabled interrupt is pending, the cluster decides when to resume it
     inline bool isWaiting() const { return this->waiting; }
@@ -94,6 +98,7 @@ private:
     Word mscratch;
     Word mie;
     Word mip;
+    Word externalLines;
     Word satp;
     uint64_t cycle;
     uint64_t instret;

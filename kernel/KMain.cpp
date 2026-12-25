@@ -17,8 +17,6 @@ static_assert(BOOTINFO_MAX_PROGRAMS <= static_cast<uint32_t>(MAX_PROCESS), "Boot
 static BootInfo bootInfo = {};
 static HAL* hal = nullptr;
 
-alignas(BLOCK_SIZE) static Byte dmaBuffer[BLOCK_SIZE];
-
 static void consoleSink(const char* text, size_t length)
 {
     UART_HAL->write(reinterpret_cast<const Byte*>(text), length);
@@ -27,7 +25,7 @@ static void consoleSink(const char* text, size_t length)
 static void initMachine()
 {
     hal = new HAL();
-    hal->registerDevice(new BlockDriver(BLOCKDEV_BASE, reinterpret_cast<Addr>(dmaBuffer)));
+    hal->registerDevice(new BlockDriver(BLOCKDEV_BASE));
     hal->registerDevice(new SysConDriver(SYSCON_BASE));
     hal->registerDevice(new UARTDriver(UART_BASE));
     hal->registerDevice(new CLINTDriver(CLINT_BASE));

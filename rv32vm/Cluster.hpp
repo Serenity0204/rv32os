@@ -25,7 +25,7 @@ public:
     inline Machine& hart(std::size_t index) { return *this->harts[index]; }
 
     inline void attachCLINT(CLINT* timer) { this->clint = timer; }
-    // the UART is the only external interrupt source; an idle cluster may wait on host stdin for it
+    // of the external interrupt sources only the UART waits for the host: an idle cluster may block on stdin
     inline void attachUART(UART* serial) { this->uart = serial; }
 
     // one round: every hart that is not waiting in wfi steps, then mtime advances by 1
@@ -63,6 +63,6 @@ private:
     uint32_t nextRandom();
     void shuffledStep();
     void dropReservations(Addr word);
-    // every hart waits: jump to the nearest timer deadline, else block on host input, else wfi is a nop
+    // every hart waits: jump to the nearest timer or disk deadline, else block on host input, else wfi is a nop
     void idle();
 };

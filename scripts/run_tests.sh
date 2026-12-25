@@ -300,6 +300,11 @@ run_test test31 30 "" "programs/test31.elf" \
     "-FAILURE" \
     "+Process 0 (Group Exit) terminated with code 0"
 
+run_test test32 30 "" "programs/test32.elf" \
+    "+[Main] SUCCESS: the disk works while others run." \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
 # test26 deadlocks on purpose, so it exits 1 and check_test does not apply; without -logs to check the console
 # not a plain run_test line: the web parity tests skip it
 run_deadlock_test() {
@@ -379,7 +384,7 @@ RUN_CORES_ARG="-cores 4" run_test smp 60 "" "programs/test20.elf programs/test10
     "~Hart 2 Instructions +: +[0-9]{6,}" \
     "~Hart 3 Instructions +: +[0-9]{6,}"
 
-# stdin must not stall the machine: test4 waits on an empty FIFO while test10 finishes, then "exit" ends both
+# stdin must not stall the machine: test4 waits on an empty FIFO while test10 and test32 (disk I/O) finish, then "exit" ends it
 run_stdin_test() {
     local name="stdin_idle"
     local limit=20
@@ -392,17 +397,18 @@ run_stdin_test() {
 
     local start end status elapsed
     start=$(date +%s.%N)
-    timeout "$limit" $BIN programs/test4.elf programs/test10.elf -logs $CORES_ARG $RUN_ARGS < "$fifo" > "$out" 2>&1 &
+    timeout "$limit" $BIN programs/test4.elf programs/test10.elf programs/test32.elf -logs $CORES_ARG $RUN_ARGS < "$fifo" > "$out" 2>&1 &
     local pid=$!
     # the write end stays open: no input and no end of input until "exit" is sent
     exec 3> "$fifo"
 
     local tries=0
-    while ! grep -qF "[Main] SUCCESS." "$out" && [ $tries -lt 150 ]; do
+    while ! { grep -qF "[Main] SUCCESS." "$out" && grep -qF "[Main] SUCCESS: the disk" "$out"; } && [ $tries -lt 150 ]; do
         sleep 0.1
         tries=$((tries + 1))
     done
     grep -qF "[Main] SUCCESS." "$out" || reasons="$reasons\n    test10 did not finish while test4 waited for input"
+    grep -qF "[Main] SUCCESS: the disk" "$out" || reasons="$reasons\n    test32 did not finish while test4 waited for input"
     grep -qF "Bye!" "$out" && reasons="$reasons\n    test4 ended before any input was sent"
 
     # a simulator that already exited must not kill the script with SIGPIPE
@@ -414,7 +420,7 @@ run_stdin_test() {
     elapsed=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", e - s }')
     check_test "$name" "$limit" "$out" "$status" "$elapsed" "$reasons" \
         "+Mini Shell> " "+Bye!" "-Echo:" "+terminated with code 2026" \
-        "+[Main] Final Counter: 300" "+[Main] SUCCESS."
+        "+[Main] Final Counter: 300" "+[Main] SUCCESS." "+[Main] SUCCESS: the disk" "-FAILURE"
 }
 
 run_stdin_test

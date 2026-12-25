@@ -99,16 +99,17 @@ __attribute__((noinline)) void Cluster::shuffledStep()
 void Cluster::idle()
 {
     bool pending = false;
-    bool timerWake = false;
     bool inputWake = false;
-    uint64_t deadline = UINT64_MAX;
+    // a running disk transfer is a deadline like an armed timer
+    uint64_t deadline = (this->clint != nullptr) ? this->clint->getAlarm() : UINT64_MAX;
+    bool timeWake = deadline != UINT64_MAX;
     for (std::size_t i = 0; i < this->harts.size(); ++i)
     {
         Machine& hart = *this->harts[i];
         if (hart.pendingInterrupts() != 0) pending = true;
         if (this->clint != nullptr && (hart.getInterruptEnable() & MIP_MTIP) && this->clint->isArmed(i))
         {
-            timerWake = true;
+            timeWake = true;
             deadline = std::min(deadline, this->clint->getDeadline(i));
         }
         if (this->uart != nullptr && (hart.getInterruptEnable() & MIP_MEIP) && this->uart->canInterrupt()) inputWake = true;
@@ -123,8 +124,8 @@ void Cluster::idle()
             if (hart->pendingInterrupts() != 0) return;
         }
     }
-    // the timer is nearer: the idle harts jump ahead to the earliest mtimecmp
-    if (timerWake) this->clint->advanceTo(deadline);
+    // the idle harts jump ahead to the earliest mtimecmp or disk completion, never blocking on the host before it
+    if (timeWake) this->clint->advanceTo(deadline);
     // only the UART can wake a hart: block on host stdin (MEIP pending on return)
     else if (inputWake) this->uart->readHostInput(-1);
     // nothing enabled can ever fire: wfi is a nop

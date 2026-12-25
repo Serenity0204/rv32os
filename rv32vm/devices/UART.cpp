@@ -80,7 +80,7 @@ bool UART::canInterrupt() const
 
 void UART::updateInterrupt()
 {
-    this->cpu->setInterruptPending(MIP_MEIP, (this->ier & UART_IER_ERBFI) && (!this->rxFIFO.empty() || this->rxEOF));
+    this->cpu->setExternalLine(Machine::EXTERNAL_UART, (this->ier & UART_IER_ERBFI) && (!this->rxFIFO.empty() || this->rxEOF));
 }
 
 Word UART::load(Addr offset, std::size_t)

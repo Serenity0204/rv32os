@@ -26,6 +26,11 @@ void UARTDriver::setRxInterrupt(bool enabled)
     MMIO::write8(this->base + UART_IER, enabled ? UART_IER_ERBFI : 0);
 }
 
+bool UARTDriver::rxInterruptPending()
+{
+    return (MMIO::read8(this->base + UART_IER) & UART_IER_ERBFI) && this->readReady();
+}
+
 size_t UARTDriver::read(Byte* buffer, size_t size)
 {
     size_t count = 0;

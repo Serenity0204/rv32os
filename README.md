@@ -42,7 +42,7 @@ flowchart TB
     APP -- "ecall / page fault / interrupt" --> TRAP
     TRAP -- "mret" --> APP
     HAL -- "MMIO + CSRs" --> BUS
-    DEV -- "timer / UART interrupt" --> CPU
+    DEV -- "timer / UART / disk interrupt" --> CPU
 ```
 
 The kernel and the machine meet only through hardware: the machine loads `kernel.elf` at `0x8000_0000` with `a1 = &BootInfo`, the kernel drives devices through MMIO and CSRs, and user programs reach the kernel through traps.
@@ -52,8 +52,8 @@ The kernel and the machine meet only through hardware: the machine loads `kernel
 |---|---|
 | `0x0010_0000` | SysCon: write = power off with that exit code |
 | `0x0200_0000` | CLINT: per-hart `mtimecmp` at +0x4000 + 8·hart, shared `mtime` +0xBFF8 (machine time, not retired instructions) |
-| `0x1000_0000` | UART (16550 subset, drives hart 0's `mip.MEIP` directly, no PLIC) |
-| `0x1000_1000` | Block device (4 KB block per command, DMA) |
+| `0x1000_0000` | UART (16550 subset, shares hart 0's `mip.MEIP` with the block device, no PLIC) |
+| `0x1000_1000` | Block device (4 KB block per command, DMA after 2000 ticks of `mtime`, completion interrupt) |
 | `0x1000_2000` | Debug port (log / stats / panic channels) |
 | `0x1000_3000` | RTC (ms) |
 | `0x1000_4000` | Framebuffer: 320x200 XRGB8888 |
@@ -128,6 +128,7 @@ sequenceDiagram
 | page fault 12/13/15 | VMM: lazy ELF load, stack/heap growth or swap-in, then installs the Sv32 leaf; otherwise kills the process | same instruction |
 | timer (5000 ticks of `mtime`) | `Scheduler::yield` to the next READY thread | next thread |
 | UART interrupt | wakes threads waiting for input | readers continue their `read` |
+| disk interrupt | wakes the thread whose transfer finished, starts the next queued one | same place in the kernel later |
 | `read`, `join`, `join_process`, `futex_wait` that must wait | the thread sleeps in a `WaitQueue`; hart idles in `wfi` if nothing can run | same place in the kernel later |
 | exit_group, crash, `kill` | the process is marked killed, its sleeping threads wake up, each thread ends on its way back to U-mode | — |
 | last thread exits | stats to the debug port, SysCon power off | — |
@@ -139,7 +140,7 @@ sequenceDiagram
 * What may wait for the disk has a `SleepLock`, kept while the thread sleeps: each process's address space, each file handle, the file system directory.
 * Idle: a hart with no work disarms its timer and sleeps in `wfi`; a thread becoming READY kicks idle harts by setting their `mtimecmp` to 0.
 * A thread only ends itself: one on another hart notices that its process was killed at its next trap (the timer at the latest), and the last one closes the fds and frees the memory and the pid.
-* `sfence.vma` is broadcast to every hart's TLB; the UART interrupt goes to hart 0 only.
+* `sfence.vma` is broadcast to every hart's TLB; the UART and disk interrupts go to hart 0 only.
 * Stepping is deterministic: harts retire one instruction each, round-robin, on a shared bus.
 
 ### A U-mode memory access
