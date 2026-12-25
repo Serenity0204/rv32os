@@ -341,6 +341,11 @@ run_test test40 60 "" "programs/test40.elf" \
     "-FAILURE" \
     "+Process 0 (Group Exit) terminated with code 0"
 
+run_test test42 60 "" "programs/test42.elf" \
+    "+[Main] SUCCESS: mmap and munmap." \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
 # with a larger RAM nothing is swapped, which is fine here
 run_test test39 60 "" "programs/test39.elf" \
     "+[Main] SUCCESS: copy-on-write under pressure." \

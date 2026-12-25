@@ -11,7 +11,7 @@ This part gives every process its own address space on top of a small amount of 
 | Page table entries (software and hardware) | [PTE.hpp](../kernel/memory/PTE.hpp), [Sv32PageTable.cpp](../kernel/memory/Sv32PageTable.cpp) |
 | Replacement policies | [PageReplacementPolicy.cpp](../kernel/memory/PageReplacementPolicy.cpp) |
 | Swap | [SwapManager.cpp](../kernel/memory/SwapManager.cpp) |
-| `sbrk` | [Process.cpp](../kernel/process/Process.cpp) |
+| `sbrk`, `mmap` and `munmap` | [Process.cpp](../kernel/process/Process.cpp), [MappedArea.hpp](../kernel/memory/MappedArea.hpp) |
 | Shared memory | [SharedMemory.cpp](../kernel/memory/SharedMemory.cpp) |
 | Kernel heap | [KernelHeap.cpp](../kernel/arch/KernelHeap.cpp) |
 | TLB and page walk (machine side) | [TLB.cpp](../rv32vm/TLB.cpp), [Machine.cpp](../rv32vm/Machine.cpp) |
@@ -49,6 +49,7 @@ Every process sees the same layout. Page 0 is never mapped, so a NULL access fau
 | `0x02FF_F000` to `0x0300_0000` | 4 KB | guard |
 | `0x0300_0000` to `0x0400_0000` | 16 MB | stack of thread 0 (main) |
 | `0x0400_0000` to `0x0500_0000` | 16 x 1 MB | shared memory, one fixed 1 MB window per object |
+| `0x0500_0000` to `0x0700_0000` | 32 MB | [mappings](#mmap-and-munmap) made by `mmap` |
 
 Stacks grow downward. A stack page is only given to the range of a thread that exists. An access to a guard page, or to the range of a thread that was never created, kills the process. There is no guard between the stack of thread 4 and the top of the heap range: if the heap has grown all the way to `0x0200_0000`, an overflow of that stack runs into heap pages.
 
@@ -85,13 +86,17 @@ Loading a program maps nothing. Every page arrives on its first use.
 
 ```mermaid
 flowchart TD
-    F["page fault at address A"] --> R{"A at or above 0x0400_0000?"}
+    F["page fault at address A"] --> R{"A in shared memory, or at or above 0x0700_0000?"}
     R -- "yes, and not mapped" --> K["kill the process"]
     R -- no --> V{"page resident?"}
     V -- "yes, access not allowed" --> K
     V -- no --> S{"marked swapped?"}
     S -- yes --> SI["take a frame, read the slot, give the slot back"]
-    S -- no --> ST{"A in the stack of an existing thread?"}
+    S -- no --> MR{"A at or above 0x0500_0000?"}
+    MR -- yes --> MA{"A in a mapping with some access?"}
+    MA -- yes --> ML["take a zeroed frame, for a file mapping read the file"]
+    MA -- no --> K
+    MR -- no --> ST{"A in the stack of an existing thread?"}
     ST -- yes --> Z["take a zeroed frame"]
     ST -- no --> E{"A in an ELF segment?"}
     E -- yes --> L["take a zeroed frame, read the file bytes of every segment on this page"]
@@ -101,6 +106,7 @@ flowchart TD
     SI --> M["write the Sv32 leaf, sfence.vma"]
     Z --> M
     L --> M
+    ML --> M
     M --> C{"access allowed by the permissions?"}
     C -- yes --> RT["retry the instruction"]
     C -- no --> K
@@ -108,7 +114,7 @@ flowchart TD
 
 * Segments need not be page aligned. A page shared by two segments gets the bytes of both and the union of their permissions.
 * The part of a segment past its file size (`.bss`) stays zero.
-* A page of the stack or heap is readable and writable, not executable.
+* A page of the stack or heap is readable and writable, not executable. A page of a mapping has the permissions of its area.
 * A fault on a resident page whose access is allowed only rewrites the leaf and retries: another thread brought the page in first, or a `fork` took the leaf away.
 * A write to a writable page with a shared frame first gets the process its own copy.
 * A fault that finds no frame may have to give up the address space lock. It then starts again from the lookup ([waiting for memory](#waiting-for-memory)).
@@ -176,7 +182,7 @@ flowchart LR
     F --> G
 ```
 
-A dropped page is rebuilt by the next fault: from the ELF file, or as zeros. A page that has been in swap once is always written out again, because it gave its slot back when it came back.
+A dropped page is rebuilt by the next fault: from the ELF file or a mapped file, or as zeros. A dropped page of a mapping also loses its page table entry: the area holds all that is needed, and the tables of large mappings would otherwise outgrow kernel memory. A page that has been in swap once is always written out again, because it gave its slot back when it came back.
 
 The policy only takes a victim when it can lock the address space of every owner without waiting. An owner is added only under the address space lock of a process that owns the frame already (or to a new frame), and removed only under its own, so the holder of all these locks sees a stable set. When nothing can be taken, the thread [waits for memory](#waiting-for-memory).
 
@@ -208,6 +214,21 @@ and `join_process` reports 137. While a killed process is still releasing its me
 ## `sbrk`
 
 `sbrk(n)` moves the program break and returns the old one. The break starts at `0x0100_0000` and must stay between there and `0x0200_0000`, otherwise the call returns -1. Growing only moves the break: frames arrive by page faults. Shrinking frees the frames and swap slots of every whole page above the new break. A partly used page stays.
+
+## `mmap` and `munmap`
+
+`mmap` reserves whole pages in the 32 MB mapping region, either zeroed memory or a disk file from a page aligned offset. Only private mappings exist. The arguments and errors are in [syscalls.md](syscalls.md#37-mmap).
+
+Each process keeps a list of areas: start, end, permissions, the file (or none) and the file position of the start. `mmap` takes the lowest free range that fits and adds one area. No page is made then: the [fault path](#page-faults) does it on first touch.
+
+* A file page is read at `area offset + (page address - area start)`. What lies past the end of the file is zero.
+* Writes stay in the process. A written page goes to swap when it is evicted and never reaches the file. A page that was not written is dropped and read again, so it may show what was written to the file since.
+* `PROT_WRITE` implies readable, as the hardware needs. A page of `PROT_NONE` is never made, so any access ends the process.
+* The area holds its own reference to the file, so the fd may be closed right after `mmap`.
+* `munmap` removes the pages of a range as `sbrk` does when it shrinks. It may cut an area at either end, or split it in two, which moves the file position of the part above.
+* `fork` copies the list, and the pages are [copy-on-write](#copy-on-write) like the rest. `exec` and the end of the process drop it.
+
+There are at most 64 areas per process. Neighbouring areas are not merged.
 
 ## Shared memory
 
@@ -264,12 +285,14 @@ slab (class 512, one page)
 
 `free` is only given a pointer. One byte per page of the largest possible RAM (16 KB of `.bss`) says what the page is: part of a slab of some class, the first page of a large block, or neither. Freeing into a page that is not in use, or an address that is not the start of an object or block, is a kernel panic. A double free is only caught in some cases. Every payload is aligned to 16 bytes. One spinlock protects the heap.
 
-Hardware page tables are not on the heap: each table is one page straight from the buddy allocator. All processes together need at most 8 x (1 + 20) = 168 of them, a root per process slot and a second-level table for each 4 MB of user space. No memory for one is a kernel panic.
+Hardware page tables are not on the heap: each table is one page straight from the buddy allocator. All processes together need at most 8 x (1 + 28) = 232 of them, a root per process slot and a second-level table for each 4 MB of user space. No memory for one is a kernel panic.
 
 Running out inside `new` is a kernel panic. Thread creation and pipe creation allocate directly and fail with an error instead.
 
 ## Limits
 
 * 64 MB of private address space per process, 16 MB of it heap.
-* No `mmap`, and no sharing of code pages between processes running the same program, except after `fork`.
+* 32 MB of mappings and 64 areas per process.
+* `mmap` has no `MAP_SHARED`, no `MAP_FIXED` and no write back to the file, and there is no `mprotect`. The address argument is ignored.
+* No sharing of code pages between processes running the same program, or of pages of the same mapped file, except after `fork`.
 * Stack pages are not freed when a thread ends. A new thread in the same slot finds the old contents.

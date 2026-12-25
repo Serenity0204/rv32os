@@ -32,7 +32,7 @@ flowchart TD
 
 `VFSInterface` is the file system as the kernel sees it: `mount`, `open`, `createFile` and `removeFile`. One sleep lock serialises the last three. The implementation is chosen by `VFSImpl` in [SystemConfig.hpp](../kernel/common/SystemConfig.hpp). There is one, `StubFileSystem`.
 
-A file handle is anything with `read`, `write` and optionally `seekTo`, `tell` and `readAt`. Handles are reference counted: one reference per fd that points to it, and one for each system call that is using it. The last release closes and deletes the handle.
+A file handle is anything with `read`, `write` and optionally `seekTo`, `tell` and `readAt`. Handles are reference counted: one reference per fd that points to it, one for each system call that is using it, and one for each [mapping](memory.md#mmap-and-munmap) of the file. The last release closes and deletes the handle.
 
 So one thread may close an fd while another is inside `read` on it. The fd is gone at once, but the handle lives until the `read` returns. The close does not interrupt that `read`.
 

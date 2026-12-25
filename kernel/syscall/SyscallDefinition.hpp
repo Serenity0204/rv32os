@@ -38,6 +38,8 @@ enum class SyscallID : int
     SYS_DUP2 = 34,
     SYS_SIGNAL = 35,
     SYS_SIGRETURN = 36,
+    SYS_MMAP = 37,
+    SYS_MUNMAP = 38,
     SYS_UNKNOWN = -1,
 };
 

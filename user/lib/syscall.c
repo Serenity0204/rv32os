@@ -176,6 +176,16 @@ int shm_unmap(void* addr)
     return syscall(SYS_SHM_UNMAP, (int)addr);
 }
 
+void* mmap(void* addr, unsigned int length, int prot, int flags, int fd, int offset)
+{
+    return (void*)syscall(SYS_MMAP, (int)addr, (int)length, prot, flags, fd, offset);
+}
+
+int munmap(void* addr, unsigned int length)
+{
+    return syscall(SYS_MUNMAP, (int)addr, (int)length);
+}
+
 int futex_wait(int* addr, int expected)
 {
     return syscall(SYS_FUTEX_WAIT, (int)addr, expected);

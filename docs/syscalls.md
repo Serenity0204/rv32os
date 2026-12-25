@@ -1,13 +1,13 @@
 # System calls
 
-A system call is how a user program asks the kernel for something it cannot do itself: end, create threads and processes, sleep, do I/O, get memory. This page describes all 34 of them. The numbers are in [SyscallDefinition.hpp](../kernel/syscall/SyscallDefinition.hpp), the handlers in [SyscallHandler.cpp](../kernel/syscall/SyscallHandler.cpp), and the C wrappers in [syscall.h](../user/lib/syscall.h) and [syscall.c](../user/lib/syscall.c). The library built on top of them is in [user-programs.md](user-programs.md).
+A system call is how a user program asks the kernel for something it cannot do itself: end, create threads and processes, sleep, do I/O, get memory. This page describes all 36 of them. The numbers are in [SyscallDefinition.hpp](../kernel/syscall/SyscallDefinition.hpp), the handlers in [SyscallHandler.cpp](../kernel/syscall/SyscallHandler.cpp), and the C wrappers in [syscall.h](../user/lib/syscall.h) and [syscall.c](../user/lib/syscall.c). The library built on top of them is in [user-programs.md](user-programs.md).
 
 ## Calling convention
 
 | Register | Meaning |
 |---|---|
 | `a7` | syscall number |
-| `a0`..`a5` | arguments (no current call uses more than three) |
+| `a0`..`a5` | arguments (only `mmap` uses all six) |
 | `a0` | result |
 
 The program runs `ecall`. The macros in [sysdef.h](../user/lib/sysdef.h) load the registers for `syscall(id, ...)` with up to six arguments.
@@ -67,6 +67,8 @@ flowchart LR
 | 34 | `SYS_DUP2` | `dup2` | puts an open file on a chosen fd |
 | 35 | `SYS_SIGNAL` | `signal` | sets what a signal does |
 | 36 | `SYS_SIGRETURN` | none | returns from a signal handler |
+| 37 | `SYS_MMAP` | `mmap` | maps zeroed memory or a file, privately |
+| 38 | `SYS_MUNMAP` | `munmap` | removes mappings |
 
 Numbers 6, 7 and 8 are unused. They were the kernel mutex. Mutexes now live in the user library on top of futexes (see [synchronization.md](synchronization.md)); `mutex_create`, `mutex_lock` and `mutex_unlock` are ordinary functions, not system calls.
 
@@ -127,7 +129,7 @@ Returns -1 when `pid` is out of range or the slot is free, or `signum` is not 1.
 ### 31 `fork`
 `int fork(void)`
 
-Makes a copy of the calling process. Returns 0 in the child and the child's pid in the parent. The child has one thread, which continues after the call with the registers of the caller. Its memory is a copy of the parent's, made page by page as either side writes (see [memory.md](memory.md#copy-on-write)). It also gets the program break, the nice value, the name, the signal settings (inside a handler, the child is inside it too; nothing is pending) and the fds: the handles are shared, so a file has one position for both, and each side closes its own fds. [Shared memory](#shared-memory) that the parent maps stays shared. Not copied: the other threads, join state and statistics. The child is never pid 0.
+Makes a copy of the calling process. Returns 0 in the child and the child's pid in the parent. The child has one thread, which continues after the call with the registers of the caller. Its memory is a copy of the parent's, made page by page as either side writes (see [memory.md](memory.md#copy-on-write)). It also gets the program break, the nice value, the name, the signal settings (inside a handler, the child is inside it too; nothing is pending) and the fds: the handles are shared, so a file has one position for both, and each side closes its own fds. [Shared memory](#shared-memory) that the parent maps stays shared, and [`mmap`](#37-mmap) mappings are copied like the rest of memory. Not copied: the other threads, join state and statistics. The child is never pid 0.
 
 In the child only the calling thread exists. A lock that another thread held at the call, the one inside `malloc` included, stays locked there, and counters of waiters and readers keep counting the missing threads.
 
@@ -150,7 +152,7 @@ Replaces the program of the calling process. The command line has the form and t
 
 | Kept | Gone |
 |---|---|
-| pid, and who waits in `join_process` | all memory: code, data, heap, stacks |
+| pid, and who waits in `join_process` | all memory: code, data, heap, stacks, [mappings](#37-mmap) |
 | fds and their positions | [shared memory](#shared-memory) mappings (an object goes with its last user) |
 | nice value, statistics | finished threads: join state and exit codes |
 | signals set to `SIG_IGN`, pending signals | signal handlers: back to `SIG_DFL` |
@@ -173,7 +175,7 @@ The numbers are 1..31; [syscall.h](../user/lib/syscall.h) names `SIGINT` 2, `SIG
 
 `sighandler_t` is `void (*)(int)`. Sets what `signum` does to the whole process: `SIG_DFL` (0), `SIG_IGN` (1) or a function, which gets the signal number. Returns the previous setting. The system call takes a third argument, the address a handler returns to; the wrapper passes a stub in [start.S](../user/lib/start.S) that calls `sigreturn`.
 
-Returns `SIG_ERR` (-1) and changes nothing when `signum` is not 1..31 or is `SIGKILL`, or when the handler or the stub is not in an executable segment. Sleeps: no.
+Returns `SIG_ERR` (-1) and changes nothing when `signum` is not 1..31 or is `SIGKILL`, or when the handler or the stub is not in an executable segment or `PROT_EXEC` mapping. Sleeps: yes (address space lock).
 
 ### 36 `sigreturn`
 No C function: the stub runs it when a handler returns. It restores all registers and `pc` as they were before the handler, so it does not return to its caller. Outside a handler it returns -1. Sleeps: no.
@@ -361,6 +363,34 @@ Moves the program break (the end of the heap) by `increment` bytes, which may be
 Returns `(void*)-1` when the new break would leave the range. Sleeps: yes (address space lock).
 
 `malloc` and `free` are library functions on top of `sbrk`, not system calls.
+
+### 37 `mmap`
+`void* mmap(void* addr, unsigned int length, int prot, int flags, int fd, int offset)`
+
+Maps `length` bytes, rounded up to whole pages, at an address the kernel picks in the 32 MB [mapping region](memory.md#mmap-and-munmap) and returns it. `addr` is a hint and is ignored. The mapping is private: writes stay in the process.
+
+| Argument | Values |
+|---|---|
+| `prot` | `PROT_NONE` (0), or any of `PROT_READ` 1, `PROT_WRITE` 2 (implies read), `PROT_EXEC` 4 |
+| `flags` | `MAP_PRIVATE` (2), with `MAP_ANONYMOUS` (0x20) for zeroed memory without a file |
+| `fd`, `offset` | the open disk file and the page aligned position in it; ignored for anonymous memory |
+
+The fd may be closed after the call, the mapping keeps the file. A file mapping shows zeros past the end of the file. An access that `prot` does not allow ends the process. A new page gets a frame at its first access, so memory can run out later, as with `sbrk`.
+
+Returns `MAP_FAILED` (-1) when:
+* `length` is 0 or over 32 MB
+* `flags` lacks `MAP_PRIVATE`, or holds `MAP_SHARED` (1), `MAP_FIXED` (0x10) or an unknown bit, or `prot` holds an unknown bit
+* for a file mapping, `fd` is not an open disk file, or `offset` is negative or not a multiple of 4096
+* no free range is large enough, or the process has 64 areas
+
+Sleeps: yes (address space lock).
+
+### 38 `munmap`
+`int munmap(void* addr, unsigned int length)`
+
+Removes what is mapped from `addr` for `length` bytes, rounded up to whole pages. Parts of the range without a mapping are fine. Returns 0. A later access ends the process.
+
+Returns -1 and changes nothing when `addr` is not page aligned, `length` is 0, the range leaves the mapping region, or cutting a hole into an area would make more than 64. Sleeps: yes (address space lock).
 
 ## Time and scheduling
 

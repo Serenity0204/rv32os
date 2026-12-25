@@ -76,7 +76,7 @@ If the process was already killed, only external interrupts are handled; a sysca
 
 **Quantum.** After the switch, if the cause was the timer or `mip.MTIP` became pending meanwhile (a long syscall), the timer is disarmed and `Scheduler::preempt` asks the policy whether a ready thread should take over. The next quantum of 5000 ticks of `mtime` is armed in `enterUser`, as late as possible.
 
-**Page fault.** `handlePageFault` locks the address space and looks up the kernel's page table. A page that is not resident is brought in by the VMM (swap in, stack growth, ELF segment or heap). A write to a page whose frame is shared gets a copy first ([copy-on-write](memory.md#copy-on-write)). The page is then mapped, also when it was resident already (another thread was first, or a `fork`). A bad address or a forbidden access kills the process.
+**Page fault.** `handlePageFault` locks the address space and looks up the kernel's page table. A page that is not resident is brought in by the VMM (swap in, mapped area, stack growth, ELF segment or heap). A write to a page whose frame is shared gets a copy first ([copy-on-write](memory.md#copy-on-write)). The page is then mapped, also when it was resident already (another thread was first, or a `fork`). A bad address or a forbidden access kills the process.
 
 **External interrupt.** The PLIC gives each device source to one hart, chosen at boot: disk to hart 0, UART to hart 1, RTC to hart 2, modulo the number of harts. The hart claims a source, calls its handler, completes it, and repeats until the claim returns 0. The handler comes first because it lowers the device's line; a source completed while its line is high pends again.
 

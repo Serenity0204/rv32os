@@ -81,6 +81,10 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleShmMap(ctx);
     case SyscallID::SYS_SHM_UNMAP:
         return this->handleShmUnmap(ctx);
+    case SyscallID::SYS_MMAP:
+        return this->handleMmap(ctx);
+    case SyscallID::SYS_MUNMAP:
+        return this->handleMunmap(ctx);
     case SyscallID::SYS_FORK:
         return this->handleFork(ctx);
     case SyscallID::SYS_GETPID:
@@ -750,6 +754,25 @@ SyscallResult SyscallHandler::handleShmUnmap(const SyscallContext& ctx)
     return result;
 }
 
+SyscallResult SyscallHandler::handleMmap(const SyscallContext& ctx)
+{
+    SyscallResult result;
+
+    Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    // arg0, the address, is only a hint and is not used
+    result.returnValue = current->mmap(ctx.arg1, ctx.arg2, ctx.arg3, static_cast<int>(ctx.arg4), static_cast<int>(ctx.arg5));
+    return result;
+}
+
+SyscallResult SyscallHandler::handleMunmap(const SyscallContext& ctx)
+{
+    SyscallResult result;
+
+    bool ok = K_PROC_MANAGER->getCurrentThread()->getProcess()->munmap(ctx.arg0, ctx.arg1);
+    result.returnValue = static_cast<Word>(ok ? 0 : -1);
+    return result;
+}
+
 SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
 {
     SyscallResult result;
@@ -846,8 +869,8 @@ SyscallResult SyscallHandler::handleSignal(const SyscallContext& ctx)
     Addr trampoline = ctx.arg2;
     Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
     if (signum <= 0 || signum >= NUM_SIGNALS || signum == SIGNAL_KILL) return result;
-    if (handler != SIGNAL_DEFAULT && handler != SIGNAL_IGNORE && !isInExecutableSegment(current->getSegments(), handler)) return result;
-    if (!isInExecutableSegment(current->getSegments(), trampoline)) return result;
+    if (handler != SIGNAL_DEFAULT && handler != SIGNAL_IGNORE && !current->isExecutable(handler)) return result;
+    if (!current->isExecutable(trampoline)) return result;
 
     SpinGuard guard(ProcessManager::lock);
     result.returnValue = current->getSignalHandler(signum);

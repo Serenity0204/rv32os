@@ -21,7 +21,7 @@ public:
     static void detachAll(int pid);
     // the child of a fork maps what its parent maps; the parent's address space lock is held
     static void fork(int parentPid, int childPid);
-    static inline bool contains(Addr addr) { return addr >= SHM_BASE && addr < VIRTUAL_MEMORY_SIZE; }
+    static inline bool contains(Addr addr) { return addr >= SHM_BASE && addr < MMAP_BASE; }
 
 private:
     struct Object

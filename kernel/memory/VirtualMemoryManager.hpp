@@ -45,6 +45,7 @@ private:
     Fault handleStackGrowth(Process* proc, Addr faultAddr, Addr vpn);
     Fault handleHeapGrowth(Process* proc, Addr faultAddr, Addr vpn);
     Fault handleLazyLoading(Process* proc, Addr faultAddr, Addr vpn);
+    Fault handleMapping(Process* proc, Addr faultAddr, Addr vpn);
 
     // 0: the process is dying and there is no memory, or else look again (isDying tells which)
     Addr allocateFrame(int pid, Addr vpn, bool zero = true);

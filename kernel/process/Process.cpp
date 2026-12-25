@@ -24,7 +24,7 @@ Process::~Process()
 
 Thread* Process::createThread(Addr entryPC, Word arg0, Word arg1)
 {
-    if (!isInExecutableSegment(this->pcb->segments, entryPC)) return nullptr;
+    if (!this->isExecutable(entryPC)) return nullptr;
 
     SpinGuard guard(ProcessManager::lock);
     int slot = this->findFreeThreadSlot();
@@ -196,8 +196,14 @@ Addr Process::sbrk(int increment)
     this->pcb->programBreak = newBreak;
 
     // give back the whole pages between the new and the old break (none when growing)
-    Addr endVPN = (oldBreak + KERNEL_PAGE_SIZE - 1) / KERNEL_PAGE_SIZE;
-    for (Addr vpn = (newBreak + KERNEL_PAGE_SIZE - 1) / KERNEL_PAGE_SIZE; vpn < endVPN; ++vpn)
+    this->freePages((newBreak + KERNEL_PAGE_SIZE - 1) / KERNEL_PAGE_SIZE, (oldBreak + KERNEL_PAGE_SIZE - 1) / KERNEL_PAGE_SIZE);
+    this->unlockSpace();
+    return oldBreak;
+}
+
+void Process::freePages(Addr first, Addr end)
+{
+    for (Addr vpn = first; vpn < end; ++vpn)
     {
         auto it = this->pcb->pageTable->find(vpn);
         if (it == this->pcb->pageTable->end()) continue;
@@ -206,8 +212,131 @@ Addr Process::sbrk(int increment)
         this->freePage(it->second);
         this->pcb->pageTable->erase(it);
     }
+}
+
+Addr Process::mmap(Word length, Word prot, Word flags, int fd, int offset)
+{
+    const Word knownFlags = MAP_SHARED | MAP_PRIVATE | MAP_FIXED | MAP_ANONYMOUS;
+    if (length == 0 || length > MMAP_SIZE || (prot & ~(PROT_READ | PROT_WRITE | PROT_EXEC))) return MAP_FAILED;
+    if ((flags & ~knownFlags) || !(flags & MAP_PRIVATE) || (flags & (MAP_SHARED | MAP_FIXED))) return MAP_FAILED;
+
+    FileHandleInterface* file = nullptr;
+    if (!(flags & MAP_ANONYMOUS))
+    {
+        if (offset < 0 || offset % KERNEL_PAGE_SIZE != 0) return MAP_FAILED;
+        // the reference becomes the area's
+        file = this->getFileHandle(fd);
+        if (file == nullptr) return MAP_FAILED;
+        if (file->type() != FileHandleInterface::Type::DiskFile)
+        {
+            file->release();
+            return MAP_FAILED;
+        }
+    }
+    Addr size = (length + KERNEL_PAGE_SIZE - 1) & ~(KERNEL_PAGE_SIZE - 1);
+
+    this->lockSpace();
+    // the lowest free range: move past whatever is in the way until nothing is
+    Addr start = MMAP_BASE;
+    bool moved = true;
+    while (moved)
+    {
+        moved = false;
+        for (const MappedArea& area : this->pcb->areas)
+        {
+            if (area.start >= start + size || area.end <= start) continue;
+            start = area.end;
+            moved = true;
+        }
+    }
+    bool room = this->pcb->areas.size() < MMAP_MAX_AREAS && start + size <= VIRTUAL_MEMORY_SIZE;
+    if (room) this->pcb->areas.push_back({start, start + size, prot, file, file == nullptr ? 0 : static_cast<size_t>(offset)});
     this->unlockSpace();
-    return oldBreak;
+
+    if (room) return start;
+    if (file != nullptr) file->release();
+    return MAP_FAILED;
+}
+
+bool Process::munmap(Addr addr, Word length)
+{
+    if (addr % KERNEL_PAGE_SIZE != 0 || addr < MMAP_BASE || addr >= VIRTUAL_MEMORY_SIZE) return false;
+    if (length == 0 || length > VIRTUAL_MEMORY_SIZE - addr) return false;
+    Addr end = addr + ((length + KERNEL_PAGE_SIZE - 1) & ~(KERNEL_PAGE_SIZE - 1));
+    klib::Vector<FileHandleInterface*> dropped;
+    klib::Vector<MappedArea>& areas = this->pcb->areas;
+
+    this->lockSpace();
+    // cutting a hole into an area takes one more
+    for (const MappedArea& area : areas)
+    {
+        if (area.start < addr && area.end > end && areas.size() >= MMAP_MAX_AREAS)
+        {
+            this->unlockSpace();
+            return false;
+        }
+    }
+    for (size_t i = 0; i < areas.size();)
+    {
+        MappedArea& area = areas[i];
+        if (area.end <= addr || area.start >= end)
+        {
+            ++i;
+        }
+        else if (area.start >= addr && area.end <= end)
+        {
+            if (area.file != nullptr) dropped.push_back(area.file);
+            areas.erase(&area);
+        }
+        else if (area.start >= addr)
+        {
+            area.offset += end - area.start;
+            area.start = end;
+            ++i;
+        }
+        else if (area.end <= end)
+        {
+            area.end = addr;
+            ++i;
+        }
+        else
+        {
+            MappedArea rest = area;
+            rest.start = end;
+            rest.offset += end - area.start;
+            area.end = addr;
+            if (rest.file != nullptr) rest.file->retain();
+            // last: it moves the areas
+            areas.push_back(rest);
+            ++i;
+        }
+    }
+    this->freePages(addr / KERNEL_PAGE_SIZE, end / KERNEL_PAGE_SIZE);
+    this->unlockSpace();
+
+    // closing may sleep
+    for (FileHandleInterface* file : dropped) file->release();
+    return true;
+}
+
+const MappedArea* Process::findArea(Addr addr) const
+{
+    for (const MappedArea& area : this->pcb->areas)
+    {
+        if (addr >= area.start && addr < area.end) return &area;
+    }
+    return nullptr;
+}
+
+bool Process::isExecutable(Addr addr)
+{
+    // segments need no lock: they only change while the process has one thread
+    if (isInExecutableSegment(this->pcb->segments, addr)) return true;
+    this->lockSpace();
+    const MappedArea* area = this->findArea(addr);
+    bool executable = area != nullptr && (area->prot & PROT_EXEC);
+    this->unlockSpace();
+    return executable;
 }
 
 void Process::freePage(const PTE& pte)
@@ -241,13 +370,19 @@ void Process::wipeMemory()
     // clear the page table so every frame and slot is freed only once
     this->pcb->pageTable->clear();
     this->pcb->pages = 0;
+    klib::Vector<MappedArea> areas = klib::move(this->pcb->areas);
     this->unlockSpace();
+    for (const MappedArea& area : areas)
+        if (area.file != nullptr) area.file->release();
     SharedMemory::detachAll(this->pcb->pid);
 }
 
 void Process::copyMemory(Process* parent)
 {
     this->pcb->segments = parent->pcb->segments;
+    this->pcb->areas = parent->pcb->areas;
+    for (const MappedArea& area : this->pcb->areas)
+        if (area.file != nullptr) area.file->retain();
     this->pcb->programBreak = parent->pcb->programBreak;
     this->pcb->pages = parent->pcb->pages;
 

@@ -79,6 +79,21 @@ join_process(a, 0);
 join_process(b, 0);
 ```
 
+### mmap
+`mmap` and `munmap` are in `syscall.h` ([system calls](syscalls.md#37-mmap)). A file can be read through memory, without `read` and a buffer:
+
+```c
+int fd = open("data.txt");
+int size = seek(fd, 0, SEEK_END);
+char* text = mmap(0, size, PROT_READ, MAP_PRIVATE, fd, 0);
+close(fd); // the mapping stays
+if (text != MAP_FAILED)
+{
+    write(1, text, size);
+    munmap(text, size);
+}
+```
+
 ### stdio
 | Group | Functions |
 |---|---|
@@ -243,5 +258,6 @@ bash build.sh                     # builds programs/doom.elf and puts the WAD on
 | [test39](../user/programs/test39.c) | copy-on-write under memory pressure, with pages in swap at the `fork`; with `oom`, out of memory among processes that share pages |
 | [test40](../user/programs/test40.c) | `exec` and `dup2`: what is kept and what is gone, refusals, many `exec`s in a row, `kill` during `exec`, redirected stdin and stdout |
 | [test41](../user/programs/test41.c) | signals: handlers and registers, default actions, blocked calls that start again, handlers and `fork`/`exec`, many signals under locks; with `console`, an interrupted console read |
+| [test42](../user/programs/test42.c) | `mmap` and `munmap`: anonymous and file mappings, refusals, partial unmapping, permissions, code in mappings, `fork`, `exec`, swapping, the area limit |
 
 The runner also has `test39_oom` (test39 with `oom`), `test4_eof` (test4 with no input), `smp` (test20 and test10 on four harts), `stdin_idle` (others finish while test4 waits for input), `test41_console` (test41 with `console`) and, when `programs/doom.elf` exists, `doom` (50 timedemo frames).

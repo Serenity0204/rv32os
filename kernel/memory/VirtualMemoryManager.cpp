@@ -6,6 +6,7 @@
 #include "KernelPanic.hpp"
 #include "Logger.hpp"
 #include "PhysMem.hpp"
+#include "SharedMemory.hpp"
 #include "Stats.hpp"
 #include "Utility.hpp"
 #include "Vector.hpp"
@@ -96,7 +97,7 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     Addr vpn = faultAddr >> 12;
 
     // beyond what is paged in on demand: shared memory is always resident, so a fault there is never served
-    if (faultAddr >= SHM_BASE)
+    if (SharedMemory::contains(faultAddr) || faultAddr >= VIRTUAL_MEMORY_SIZE)
     {
         LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTID()) + " (PID " + klib::toString(process->getPID()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
         return false;
@@ -114,6 +115,9 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
 
     // if in swap
     Fault fault = this->handleSwapIn(process, vpn);
+
+    // above shared memory only mmap areas count
+    if (fault == Fault::NotMine && faultAddr >= MMAP_BASE) fault = this->handleMapping(process, faultAddr, vpn);
 
     // if it's under stack limit, allocate one physical page and set the page table entry
     if (fault == Fault::NotMine) fault = this->handleStackGrowth(process, faultAddr, vpn);
@@ -144,21 +148,21 @@ VirtualMemoryManager::Fault VirtualMemoryManager::handleSwapIn(Process* proc, Ad
 {
     auto it = proc->getPageTable()->find(vpn);
     if (it == proc->getPageTable()->end()) return Fault::NotMine;
-    PTE& pte = it->second;
-
-    if (pte.swapped && !pte.valid)
+    if (it->second.swapped && !it->second.valid)
     {
         LOG(MMU, INFO, "Swap-In VPN " + klib::toHex(vpn));
         Addr newPAddr = this->allocateFrame(proc->getPID(), vpn, false);
         if (newPAddr == 0) return Fault::NoFrame;
-        int slot = static_cast<int>(pte.ppn);
+        // the eviction for the frame may have moved the entry
+        PTE& entry = proc->getPageTable()->find(vpn)->second;
+        int slot = static_cast<int>(entry.ppn);
         K_SWAP->swapIn(newPAddr, slot);
 
         STATS.incSwapIns();
 
-        pte.ppn = newPAddr >> 12;
-        pte.valid = true;
-        pte.dirty = false;
+        entry.ppn = newPAddr >> 12;
+        entry.valid = true;
+        entry.dirty = false;
         return Fault::Done;
     }
     return Fault::NotMine;
@@ -218,6 +222,9 @@ VirtualMemoryManager::Fault VirtualMemoryManager::handleHeapGrowth(Process* proc
 
 VirtualMemoryManager::Fault VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr vpn)
 {
+    // not where mappings are, whatever the file says
+    if (faultAddr >= SHM_BASE) return Fault::NotMine;
+
     bool inSegment = false;
     for (const Segment& seg : proc->getSegments())
     {
@@ -270,6 +277,32 @@ VirtualMemoryManager::Fault VirtualMemoryManager::handleLazyLoading(Process* pro
     pte.valid = true;
 
     LOG(MMU, DEBUG, "Segment Page Loaded: " + klib::toHex(pageStartVAddr));
+    return Fault::Done;
+}
+
+VirtualMemoryManager::Fault VirtualMemoryManager::handleMapping(Process* proc, Addr faultAddr, Addr vpn)
+{
+    const MappedArea* area = proc->findArea(faultAddr);
+    // without any permission there is never a page: its leaf would read as a page table pointer
+    if (area == nullptr || area->prot == PROT_NONE) return Fault::NotMine;
+
+    Addr paddr = this->allocateFrame(proc->getPID(), vpn);
+    if (paddr == 0) return Fault::NoFrame;
+    PTE& pte = (*proc->getPageTable())[vpn];
+    if (area->file != nullptr)
+    {
+        // past the end of the file the frame stays zero
+        klib::Vector<Byte> buffer(KERNEL_PAGE_SIZE);
+        int count = area->file->readAt(area->offset + (vpn * KERNEL_PAGE_SIZE - area->start), buffer.data(), buffer.size());
+        if (count > 0) PhysMem::copyIn(paddr, buffer.data(), count);
+    }
+    pte.ppn = paddr >> 12;
+    pte.valid = true;
+    // the hardware has no write-only pages
+    pte.canRead = (area->prot & (PROT_READ | PROT_WRITE)) != 0;
+    pte.canWrite = (area->prot & PROT_WRITE) != 0;
+    pte.canExecute = (area->prot & PROT_EXEC) != 0;
+    LOG(MMU, DEBUG, "Mapped Page Loaded: " + klib::toHex(faultAddr));
     return Fault::Done;
 }
 
@@ -345,12 +378,13 @@ bool VirtualMemoryManager::breakSharing(Process* process, Addr vpn)
     if (copy == 0) return !isDying(process);
 
     // the eviction for the copy may have taken this very page
-    PTE& pte = pageTable->find(vpn)->second;
-    if (!pte.valid || pte.ppn * KERNEL_PAGE_SIZE != shared)
+    auto it = pageTable->find(vpn);
+    if (it == pageTable->end() || !it->second.valid || it->second.ppn * KERNEL_PAGE_SIZE != shared)
     {
         K_PMM->freeFrame(copy);
         return true;
     }
+    PTE& pte = it->second;
     PhysMem::copy(copy, shared, KERNEL_PAGE_SIZE);
     size_t index = K_PMM->getFrameIndex(copy);
     K_PMM->addFrameOwner(index, vpn, pid);
@@ -464,8 +498,14 @@ void VirtualMemoryManager::evictFrame(size_t victimIndex, int slot)
         pte.valid = false;
         pte.swapped = !drop;
         pte.ppn = drop ? 0 : slot;
-        if (drop) K_PROC_MANAGER->processList[pid]->removePage();
-        else pte.dirty = false;
+        if (!drop)
+        {
+            pte.dirty = false;
+            continue;
+        }
+        K_PROC_MANAGER->processList[pid]->removePage();
+        // the area says all about such a page: keeping entries would let the tables outgrow kernel memory
+        if (vpn >= MMAP_BASE / KERNEL_PAGE_SIZE) K_PROC_MANAGER->processList[pid]->getPageTable()->erase(vpn);
     }
     K_PRP->onFree(victimIndex);
     K_PMM->freeFrame(paddr);

@@ -8,6 +8,7 @@ Features:
 * Demand paging, copy-on-write, page replacement (Clock or FIFO) and swap; with swap full the process that uses the most memory is killed
 * Preemptive scheduling on a timer interrupt: fair (CFS-like, with `nice`) or round-robin
 * Processes (`fork`, `exec` or load from disk), threads, join/exit, futexes (mutex, condition variable, semaphore, rwlock and barrier in the user library)
+* Private memory mappings (`mmap`, `munmap`) of zeroed memory or files, paged in on demand
 * Signals: `signal` and `kill`, handlers in user mode, interrupted calls start again
 * Pipes and `dup2` redirection, and shared memory between processes
 * On-disk filesystem behind a VFS layer, interrupt-driven disk: other threads run while one waits for it
@@ -59,7 +60,7 @@ What each part does, how it works and where its code is:
 | [Machine](docs/machine.md) | the emulator: CPU, MMU and TLB, harts, devices and their registers, options |
 | [Boot](docs/boot.md) | from loading `kernel.elf` to the first user instruction |
 | [Traps](docs/traps.md) | system calls, page faults and interrupts on their way through the kernel |
-| [Memory](docs/memory.md) | memory maps, demand paging, page replacement, swap, shared memory, kernel heap |
+| [Memory](docs/memory.md) | memory maps, demand paging, page replacement, swap, `mmap`, shared memory, kernel heap |
 | [Processes and threads](docs/processes.md) | ELF loading, scheduling, exit, kill and join |
 | [Synchronization](docs/synchronization.md) | kernel locks and their order, futexes, the user library on top of them |
 | [Files, pipes and disk](docs/filesystem.md) | VFS, disk format, file descriptors, console, pipes, disk driver |

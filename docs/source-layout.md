@@ -126,7 +126,7 @@ Freestanding C++17, no standard library. A `.hpp` without a `.cpp` below is head
 
 | File | Content |
 |---|---|
-| [Process](../kernel/process/Process.cpp) ([hpp](../kernel/process/Process.hpp)) | address space, threads, file descriptors, heap break |
+| [Process](../kernel/process/Process.cpp) ([hpp](../kernel/process/Process.hpp)) | address space, threads, file descriptors, heap break, mappings |
 | [ProcessManager](../kernel/process/ProcessManager.cpp) ([hpp](../kernel/process/ProcessManager.hpp)) | process slots, ending processes and threads |
 | [Loader](../kernel/process/Loader.cpp) ([hpp](../kernel/process/Loader.hpp)), [ELFDefs.hpp](../kernel/process/ELFDefs.hpp) | ELF loading and program arguments |
 | [Thread](../kernel/thread/Thread.cpp) ([hpp](../kernel/thread/Thread.hpp)) | thread control block and kernel stack |
@@ -147,6 +147,7 @@ Freestanding C++17, no standard library. A `.hpp` without a `.cpp` below is head
 | [PageReplacementPolicy](../kernel/memory/PageReplacementPolicy.cpp) ([hpp](../kernel/memory/PageReplacementPolicy.hpp)) | Clock and FIFO |
 | [SwapManager](../kernel/memory/SwapManager.cpp) ([hpp](../kernel/memory/SwapManager.hpp)) | swap slots on disk |
 | [SharedMemory](../kernel/memory/SharedMemory.cpp) ([hpp](../kernel/memory/SharedMemory.hpp)) | named shared objects |
+| [MappedArea.hpp](../kernel/memory/MappedArea.hpp) | one `mmap` area of a process |
 
 ### kernel/sync/, syscall/, filesystem/
 

@@ -40,6 +40,8 @@
 #define SYS_DUP2 34
 #define SYS_SIGNAL 35
 #define SYS_SIGRETURN 36
+#define SYS_MMAP 37
+#define SYS_MUNMAP 38
 
 #define SEEK_SET 0
 #define SEEK_CUR 1
@@ -151,6 +153,22 @@ int kill(int pid, int signum);
 // size in pages, or there are too many or too much. it goes away with the last process that maps it
 void* shm_map(const char* name, unsigned int size);
 int shm_unmap(void* addr);
+
+#define PROT_NONE 0
+#define PROT_READ 1
+#define PROT_WRITE 2
+#define PROT_EXEC 4
+#define MAP_SHARED 1
+#define MAP_PRIVATE 2
+#define MAP_FIXED 0x10
+#define MAP_ANONYMOUS 0x20
+#define MAP_FAILED ((void*)-1)
+
+// private memory, zeroed or read from a disk file from the page aligned offset on; writes never reach the file.
+// MAP_PRIVATE is required, addr is ignored. MAP_FAILED on a bad argument or without room
+void* mmap(void* addr, unsigned int length, int prot, int flags, int fd, int offset);
+// unmaps the pages of the range, whatever is mapped there; -1 on a bad range
+int munmap(void* addr, unsigned int length);
 
 // sleeps while *addr is expected: 0 when woken, -1 when the value differs or addr is not aligned
 int futex_wait(int* addr, int expected);

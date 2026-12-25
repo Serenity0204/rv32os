@@ -2,6 +2,7 @@
 #include "Common.hpp"
 #include "ConsoleHandle.hpp"
 #include "FileHandleInterface.hpp"
+#include "MappedArea.hpp"
 #include "PTE.hpp"
 #include "Segment.hpp"
 #include "SleepLock.hpp"
@@ -34,13 +35,15 @@ private:
         int exitCode;
         ProcessEnd end;
 
-        // the address space lock: page table, hardware page table, segments and program break
+        // the address space lock: page table, hardware page table, segments, mmap areas and program break
         SleepLock spaceLock;
 
         // shared info
         PageTable* pageTable;
         Sv32PageTable* hwPageTable;
         klib::Vector<Segment> segments;
+        // in no order, they do not overlap
+        klib::Vector<MappedArea> areas;
         klib::Vector<Thread*> threads;
         klib::Vector<FileHandleInterface*> fdTable;
         FileHandleInterface* executable;
@@ -154,6 +157,15 @@ public:
     static void wakeSpaceWaiters();
 
 public:
+    // the address, or MAP_FAILED
+    Addr mmap(Word length, Word prot, Word flags, int fd, int offset);
+    bool munmap(Addr addr, Word length);
+    // the area that holds the address, nullptr when none does; with the space lock held
+    const MappedArea* findArea(Addr addr) const;
+    // in an executable ELF segment or mapping: where a thread or a handler may start; takes the space lock for a mapping
+    bool isExecutable(Addr addr);
+
+public:
     // getters and setters
     inline int getPID() const { return this->pcb->pid; }
     inline int getNice() const { return this->pcb->nice; }
@@ -223,6 +235,8 @@ private:
     FileHandleInterface* replaceFileHandle(int fd, FileHandleInterface* handle);
     // gives up the frame or the swap slot behind a page table entry: the last user frees it
     void freePage(const PTE& pte);
+    // drops the pages from vpn first up to end, with the space lock held
+    void freePages(Addr first, Addr end);
 
 private:
     PCB* pcb;

@@ -47,7 +47,7 @@ A spinlock must not be held while waiting for the disk. [SleepLock](../kernel/sy
 | Lock | Protects |
 |---|---|
 | make room (one) | which thread waits for memory |
-| address space, one per process | page table, hardware page table, segments, program break |
+| address space, one per process | page table, hardware page table, segments, mmap areas, program break |
 | one per open file | the position, and the transfer that moves it |
 | directory ([VFSInterface.hpp](../kernel/filesystem/VFSInterface.hpp)) | file table and block allocation |
 | block write (one, shared) | read, change, write back of a disk block |

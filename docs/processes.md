@@ -19,7 +19,7 @@ A process is what its threads share.
 
 | Shared by the threads | Note |
 |---|---|
-| address space | software and Sv32 page tables, ELF segments, program break, see [memory.md](memory.md) |
+| address space | software and Sv32 page tables, ELF segments, program break, [`mmap` areas](memory.md#mmap-and-munmap), see [memory.md](memory.md) |
 | fd table | 1024 entries, 0 to 2 start as the console |
 | executable | kept open, because pages are loaded from it on demand |
 | nice value | the scheduling weight of each of its threads |
@@ -55,7 +55,7 @@ A failed load returns -1. If a program named on the command line fails to load, 
 
 1. A free slot other than 0 is claimed, the same way the loader does it.
 2. The child takes another reference to the executable and to every open file.
-3. With the parent's and then the child's address space lock held, the page table, segments, program break and page count are copied. Frames and swap slots get a second user ([copy-on-write](memory.md#copy-on-write)), and shared memory objects learn about the child. Before this, the kernel checks that it has the memory for the child's page table: running out in the middle would be a panic.
+3. With the parent's and then the child's address space lock held, the page table, segments, mapped areas (each with its reference to a file), program break and page count are copied. Frames and swap slots get a second user ([copy-on-write](memory.md#copy-on-write)), and shared memory objects learn about the child. Before this, the kernel checks that it has the memory for the child's page table: running out in the middle would be a panic.
 4. The child's main thread gets the registers of the caller, `a0` = 0 and the `pc` after the `ecall`, and a kernel stack of its own. It gets the [signal](#signals) settings and, when the caller is in a handler, is in it too. No signal is pending.
 5. The thread becomes READY.
 
@@ -66,7 +66,7 @@ A child that is killed before it first runs ends like any other thread. A parent
 `exec` runs another program in the calling process ([Loader.cpp](../kernel/process/Loader.cpp)). It is allowed for the main thread only, once all other threads have ended; only that thread could make a new one.
 
 1. Steps 1 to 3 of [loading](#loading-a-program). They change nothing, so a failure returns -1 to the old program.
-2. No way back from here. The memory is freed as at the end of a process, shared memory included, and the executable, segments, program break and name are replaced. Finished threads give up their slots.
+2. No way back from here. The memory is freed as at the end of a process, shared memory and mappings included, and the executable, segments, program break and name are replaced. Finished threads give up their slots.
 3. The registers are zeroed, `pc` is the entry point and `sp` the top of the main stack. The arguments are written as for a new program. If there is no memory for them, the process ends.
 
 The pid, the fds, the nice value and the statistics stay, and so does whoever waits in `join_process`. Signals with a handler go back to the default, ignored ones stay ignored, pending ones stay pending. The page tables are emptied and the TLB entries of the pid flushed, so the same `satp` leads to the new program. A kill during the call takes effect on the way out, as usual.

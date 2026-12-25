@@ -25,13 +25,27 @@ const size_t FRAME_POOL_KB = 4096;
 const Addr FRAME_POOL_SIZE = FRAME_POOL_KB * 1024;
 const Addr FRAME_POOL_BASE = MEMORY_BASE + MEMORY_SIZE - FRAME_POOL_SIZE;
 
-// the user address space: 64 MB for the ELF, heap and stacks, then a fixed range of each shared memory object
+// the user address space: 64 MB for the ELF, heap and stacks, a fixed range of each shared memory object, then mmap
 const size_t PRIVATE_RAM_MB = 64;
 const Addr PRIVATE_MEMORY_SIZE = PRIVATE_RAM_MB * 1024 * 1024;
 const Addr SHM_BASE = PRIVATE_MEMORY_SIZE;
 const size_t SHM_MAX_OBJECTS = 16;
 const Addr SHM_OBJECT_SIZE = 1024 * 1024;
-const Addr VIRTUAL_MEMORY_SIZE = SHM_BASE + SHM_MAX_OBJECTS * SHM_OBJECT_SIZE;
+const Addr MMAP_BASE = SHM_BASE + SHM_MAX_OBJECTS * SHM_OBJECT_SIZE;
+const Addr MMAP_SIZE = 32 * 1024 * 1024;
+const size_t MMAP_MAX_AREAS = 64; // per process
+const Addr VIRTUAL_MEMORY_SIZE = MMAP_BASE + MMAP_SIZE;
+
+// mmap arguments, as in user/lib/syscall.h
+const Word PROT_NONE = 0;
+const Word PROT_READ = 1;
+const Word PROT_WRITE = 2;
+const Word PROT_EXEC = 4;
+const Word MAP_SHARED = 1;
+const Word MAP_PRIVATE = 2;
+const Word MAP_FIXED = 0x10;
+const Word MAP_ANONYMOUS = 0x20;
+const Addr MAP_FAILED = static_cast<Addr>(-1);
 
 // ============================================================================
 // STACK LAYOUT

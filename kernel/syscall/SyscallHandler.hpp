@@ -49,6 +49,10 @@ private:
     SyscallResult handleShmMap(const SyscallContext& ctx);
     SyscallResult handleShmUnmap(const SyscallContext& ctx);
 
+    // private mappings
+    SyscallResult handleMmap(const SyscallContext& ctx);
+    SyscallResult handleMunmap(const SyscallContext& ctx);
+
     // giving up the hart
     SyscallResult handleSleep(const SyscallContext& ctx);
     SyscallResult handleYield(const SyscallContext& ctx);
