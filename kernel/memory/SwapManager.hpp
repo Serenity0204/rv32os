@@ -1,5 +1,6 @@
 #pragma once
 #include "BlockDriver.hpp"
+#include "Spinlock.hpp"
 #include "Vector.hpp"
 
 class SwapManager
@@ -17,4 +18,8 @@ private:
     size_t swapSize;
     klib::Vector<bool> allocationMap;
     size_t nextFree = 0;
+    Spinlock lock{LOCK_RANK_LEAF};
+
+    // marks a free slot as used, -1 when there is none
+    int takeSlot();
 };

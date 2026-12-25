@@ -1,6 +1,7 @@
 #pragma once
 #include "Common.hpp"
 #include "PageReplacementPolicy.hpp"
+#include "Spinlock.hpp"
 #include "Vector.hpp"
 
 struct FrameAllocInfo
@@ -29,4 +30,5 @@ public:
 private:
     klib::Vector<Addr> freeFrames;
     klib::Vector<FrameInfo> frameTable;
+    Spinlock lock{LOCK_RANK_LEAF};
 };

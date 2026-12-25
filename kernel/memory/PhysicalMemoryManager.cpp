@@ -15,6 +15,7 @@ FrameAllocInfo PhysicalMemoryManager::allocateFrame()
 {
     // status = false to trigger swap
     FrameAllocInfo info;
+    SpinGuard guard(this->lock);
     if (this->freeFrames.empty())
     {
         info.paddr = 0;
@@ -33,6 +34,7 @@ void PhysicalMemoryManager::freeFrame(Addr frame)
 {
     size_t index = this->getFrameIndex(frame);
     if (frame < FRAME_POOL_BASE || index >= this->frameTable.size()) PANIC("PPN Out of Bound!");
+    SpinGuard guard(this->lock);
     this->freeFrames.push_back(frame);
     this->frameTable[index].clear();
 }
@@ -40,6 +42,7 @@ void PhysicalMemoryManager::freeFrame(Addr frame)
 void PhysicalMemoryManager::registerFrameOwner(size_t index, Addr vpn, int ownerPID)
 {
     if (index >= this->frameTable.size()) PANIC("PPN Out of Bound!");
+    SpinGuard guard(this->lock);
     this->frameTable[index].allocated = true;
     this->frameTable[index].ownerPID = ownerPID;
     this->frameTable[index].vpn = vpn;

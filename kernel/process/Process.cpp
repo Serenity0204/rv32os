@@ -162,8 +162,8 @@ void Process::freePage(const PTE& pte)
     if (pte.valid)
     {
         Addr paddr = pte.ppn * KERNEL_PAGE_SIZE;
-        K_PMM->freeFrame(paddr);
         K_PRP->onFree(K_PMM->getFrameIndex(paddr));
+        K_PMM->freeFrame(paddr);
     }
     else if (pte.swapped)
     {

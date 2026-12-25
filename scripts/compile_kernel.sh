@@ -29,6 +29,10 @@ fi
 KERNEL_DIRS="kernel kernel/arch kernel/common kernel/filesystem kernel/hal kernel/klib kernel/memory kernel/process kernel/scheduler kernel/sync kernel/syscall kernel/thread"
 ARCH_FLAGS="-march=rv32ima -mabi=ilp32 -mno-relax"
 CXXFLAGS="-std=c++17 $ARCH_FLAGS -ffreestanding -nostdlib -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -fno-asynchronous-unwind-tables -Wall -Wextra -O2"
+# LOCK_CHECK=1 compiles the lock order checker in (sync/Spinlock)
+if [ "${LOCK_CHECK:-0}" == "1" ]; then
+    CXXFLAGS="$CXXFLAGS -DLOCK_CHECK"
+fi
 # gcc 10 still has the CSR instructions in rv32ima (no separate zicsr)
 ASFLAGS="$ARCH_FLAGS -Wall"
 LDFLAGS="-m elf32lriscv -T kernel/arch/kernel.ld -nostdlib"

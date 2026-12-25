@@ -33,6 +33,7 @@ bool UARTDriver::rxInterruptPending()
 
 size_t UARTDriver::read(Byte* buffer, size_t size)
 {
+    SpinGuard guard(this->lock);
     size_t count = 0;
     while (count < size)
     {
@@ -46,6 +47,8 @@ size_t UARTDriver::read(Byte* buffer, size_t size)
 
 size_t UARTDriver::write(const Byte* buffer, size_t size)
 {
+    // held for the whole buffer: a line comes out whole
+    SpinGuard guard(this->lock);
     for (size_t i = 0; i < size; ++i) this->putChar(static_cast<char>(buffer[i]));
     return size;
 }

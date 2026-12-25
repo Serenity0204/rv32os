@@ -1,6 +1,7 @@
 #include "Sv32PageTable.hpp"
 #include "KernelPanic.hpp"
 #include "Mem.hpp"
+#include "Spinlock.hpp"
 
 extern "C" char _kpt_start[];
 extern "C" char _kpt_end[];
@@ -8,6 +9,7 @@ extern "C" char _kpt_end[];
 static Word* freeStack[PAGE_TABLE_POOL_PAGES];
 static size_t freeCount = 0;
 static size_t poolUsed = 0;
+static Spinlock poolLock(LOCK_RANK_LEAF);
 
 static Word tablePTE(Word* table)
 {
@@ -25,6 +27,7 @@ Word* Sv32PageTable::allocTablePage()
     if (static_cast<size_t>(_kpt_end - _kpt_start) / SV32_PAGE_SIZE != PAGE_TABLE_POOL_PAGES) PANIC("page table pool size differs between kernel.ld and Common.hpp");
 
     Word* page = nullptr;
+    poolLock.acquire();
     if (freeCount > 0)
     {
         page = freeStack[--freeCount];
@@ -38,6 +41,7 @@ Word* Sv32PageTable::allocTablePage()
     {
         PANIC("Sv32 page table pool exhausted");
     }
+    poolLock.release();
 
     klib::memSet(page, 0, SV32_PAGE_SIZE);
     return page;
@@ -45,6 +49,7 @@ Word* Sv32PageTable::allocTablePage()
 
 void Sv32PageTable::freeTablePage(Word* page)
 {
+    SpinGuard guard(poolLock);
     freeStack[freeCount++] = page;
 }
 

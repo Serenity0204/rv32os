@@ -138,6 +138,7 @@ sequenceDiagram
 * Kernel threads: every thread has a 16 KB kernel stack from the kernel heap (canary at the bottom), and `switchContext` moves a hart between it and the scheduler loop.
 * Big kernel lock (`Spinlock`, a ticket lock) around every trap, so the kernel stays non-preemptive (`MIE` = 0) and single-threaded in effect.
 * What may wait for the disk has a `SleepLock`, kept while the thread sleeps: each process's address space, each file handle, the file system directory.
+* Each shared structure below them (frames, swap map, page table pages, disk queue, devices, log, heap) has its own leaf spinlock; `LOCK_CHECK=1 bash build.sh` panics on a wrong lock order.
 * Idle: a hart with no work disarms its timer and sleeps in `wfi`; a thread becoming READY kicks idle harts by setting their `mtimecmp` to 0.
 * A thread only ends itself: one on another hart notices that its process was killed at its next trap (the timer at the latest), and the last one closes the fds and frees the memory and the pid.
 * `sfence.vma` is broadcast to every hart's TLB; the UART and disk interrupts go to hart 0 only.

@@ -1,6 +1,7 @@
 #pragma once
 #include "Common.hpp"
 #include "Device.hpp"
+#include "Spinlock.hpp"
 #include "String.hpp"
 
 class DebugPortDriver : public Device
@@ -16,4 +17,5 @@ public:
 
 private:
     Addr base;
+    Spinlock lock{LOCK_RANK_LOG};
 };

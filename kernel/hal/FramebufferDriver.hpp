@@ -1,6 +1,7 @@
 #pragma once
 #include "Common.hpp"
 #include "Device.hpp"
+#include "Spinlock.hpp"
 
 // frames reach VRAM by DMA from physical RAM, one chunk inside a page per command
 class FramebufferDriver : public Device
@@ -18,4 +19,5 @@ public:
 
 private:
     Addr base;
+    Spinlock lock{LOCK_RANK_LEAF};
 };

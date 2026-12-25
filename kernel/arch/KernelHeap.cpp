@@ -1,6 +1,7 @@
 #include "KernelHeap.hpp"
 #include "Format.hpp"
 #include "KernelPanic.hpp"
+#include "Spinlock.hpp"
 #include <new>
 
 extern "C" char _kheap_start[];
@@ -9,6 +10,7 @@ extern "C" char _kheap_end[];
 KernelHeap::Block* KernelHeap::freeList = nullptr;
 size_t KernelHeap::freeBytes = 0;
 bool KernelHeap::initialized = false;
+static Spinlock heapLock(LOCK_RANK_HEAP);
 
 void KernelHeap::init()
 {
@@ -22,6 +24,7 @@ void KernelHeap::init()
 
 void* KernelHeap::allocate(size_t size)
 {
+    SpinGuard guard(heapLock);
     if (!KernelHeap::initialized) KernelHeap::init();
 
     if (size > KernelHeap::freeBytes) return nullptr;
@@ -53,6 +56,7 @@ void* KernelHeap::allocate(size_t size)
 void KernelHeap::free(void* ptr)
 {
     if (ptr == nullptr) return;
+    SpinGuard guard(heapLock);
     Block* block = reinterpret_cast<Block*>(static_cast<char*>(ptr) - KernelHeap::ALIGNMENT);
     KernelHeap::freeBytes += block->size;
 

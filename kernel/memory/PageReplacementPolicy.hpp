@@ -2,6 +2,7 @@
 #include "Common.hpp"
 #include "Process.hpp"
 #include "Queue.hpp"
+#include "Spinlock.hpp"
 #include "Utility.hpp"
 #include "Vector.hpp"
 #include <cstddef>
@@ -46,4 +47,5 @@ private:
     // queue entry is {ppn, generation}, only the latest generation of a frame is valid
     klib::Queue<klib::Pair<size_t, size_t>> queue;
     klib::Vector<size_t> generation;
+    Spinlock lock{LOCK_RANK_LEAF};
 };

@@ -1,9 +1,11 @@
 #include "SleepLock.hpp"
 #include "KernelAlias.hpp"
+#include "Spinlock.hpp"
 #include "Thread.hpp"
 
 void SleepLock::acquire()
 {
+    checkNoSpinlockHeld("SleepLock acquired with a spinlock held");
     if (this->tryAcquire()) return;
     // release() hands the lock over, so it is ours when we wake
     this->waiters.sleepUninterruptible();

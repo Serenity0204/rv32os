@@ -1,6 +1,7 @@
 #pragma once
 #include "Common.hpp"
 #include "Device.hpp"
+#include "Spinlock.hpp"
 #include "Vector.hpp"
 #include "WaitQueue.hpp"
 #include <cstddef>
@@ -43,6 +44,7 @@ private:
     // FIFO, the head is on the device
     Request* head = nullptr;
     Request* tail = nullptr;
+    Spinlock lock{LOCK_RANK_LEAF};
 
     void transfer(Word cmd, size_t blockIndex, Addr paddr);
     void issue(Word cmd, size_t blockIndex, Addr paddr);

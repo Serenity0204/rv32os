@@ -19,12 +19,15 @@ Word FramebufferDriver::height() const
 
 void FramebufferDriver::copyFromPhys(Word offset, Addr paddr, Word len)
 {
+    this->lock.acquire();
     MMIO::write32(this->base + FB_SRC_PADDR, paddr);
     MMIO::write32(this->base + FB_OFFSET, offset);
     MMIO::write32(this->base + FB_LEN, len);
     // synchronous: the command is done when the store returns
     MMIO::write32(this->base + FB_CMD, FB_CMD_COPY);
-    if (MMIO::read32(this->base + FB_STATUS) != FB_STATUS_OK) PANIC("Framebuffer error at offset " + klib::toString(offset));
+    Word status = MMIO::read32(this->base + FB_STATUS);
+    this->lock.release();
+    if (status != FB_STATUS_OK) PANIC("Framebuffer error at offset " + klib::toString(offset));
 }
 
 void FramebufferDriver::present()

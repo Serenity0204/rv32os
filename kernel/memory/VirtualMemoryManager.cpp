@@ -13,11 +13,12 @@
 // locks the address space that owns the frame, unless this thread holds it already
 static bool lockVictim(const FrameInfo& info)
 {
-    Process* owner = K_PROC_MANAGER->processList[info.ownerPID];
-    if (owner->holdsSpace()) return true;
-
     int pid = info.ownerPID;
     Addr vpn = info.vpn;
+    if (pid < 0) return false;
+    Process* owner = K_PROC_MANAGER->processList[pid];
+    if (owner->holdsSpace()) return true;
+
     // never wait for it: its holder may be waiting for one of our frames
     if (!owner->tryLockSpace()) return false;
     // the frame may have changed hands before the lock was taken
@@ -253,8 +254,8 @@ void VirtualMemoryManager::evictFrame(size_t victimIndex)
         pte.valid = false;
         pte.swapped = false;
         pte.ppn = 0;
-        K_PMM->freeFrame(paddr);
         K_PRP->onFree(victimIndex);
+        K_PMM->freeFrame(paddr);
         return;
     }
 
@@ -269,8 +270,8 @@ void VirtualMemoryManager::evictFrame(size_t victimIndex)
     pte.swapped = true;
     pte.ppn = slot;
     pte.dirty = false;
-    K_PMM->freeFrame(paddr);
     K_PRP->onFree(victimIndex);
+    K_PMM->freeFrame(paddr);
 }
 
 void VirtualMemoryManager::mapPage(Process* process, Addr vpn, PTE& pte)

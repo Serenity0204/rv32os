@@ -1,6 +1,7 @@
 #pragma once
 #include "Common.hpp"
 #include "Device.hpp"
+#include "Spinlock.hpp"
 
 class UARTDriver : public Device
 {
@@ -24,4 +25,5 @@ public:
 
 private:
     Addr base;
+    Spinlock lock{LOCK_RANK_LEAF};
 };

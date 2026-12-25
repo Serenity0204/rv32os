@@ -21,7 +21,7 @@ SwapManager* Kernel::swap = nullptr;
 PageReplacementPolicy* Kernel::pageReplacementPolicy = nullptr;
 VFSInterface* Kernel::vfs = nullptr;
 HAL* Kernel::hal = nullptr;
-Spinlock Kernel::bigLock;
+Spinlock Kernel::bigLock(LOCK_RANK_KERNEL);
 Word Kernel::numHarts = 1;
 Word Kernel::idleMask = 0;
 Word Kernel::quantumEndedMask = 0;

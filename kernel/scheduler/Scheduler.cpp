@@ -6,6 +6,7 @@
 #include "KernelAlias.hpp"
 #include "KernelPanic.hpp"
 #include "Logger.hpp"
+#include "Spinlock.hpp"
 #include "Stats.hpp"
 #include "Thread.hpp"
 #include "Trap.hpp"
@@ -90,6 +91,7 @@ void Scheduler::yield()
 
 void Scheduler::switchOut()
 {
+    checkNoSpinlockHeld("Thread switched out with a spinlock held");
     Thread* self = K_PROC_MANAGER->getCurrentThread();
     switchContext(&self->getContext(), &this->hartContexts[CSRAccess::read<CSR_MHARTID>()]);
 }

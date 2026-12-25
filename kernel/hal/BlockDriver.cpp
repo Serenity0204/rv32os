@@ -26,6 +26,7 @@ Word BlockDriver::finish()
 
 void BlockDriver::enqueue(Request& request)
 {
+    SpinGuard guard(this->lock);
     request.next = nullptr;
     if (this->tail != nullptr) this->tail->next = &request;
     else this->head = &request;
@@ -43,13 +44,23 @@ BlockDriver::Request* BlockDriver::dequeue()
 
 void BlockDriver::handleInterrupt()
 {
-    if (!(MMIO::read32(this->base + BLOCKDEV_ISR) & BLOCKDEV_INT_DONE)) return;
+    this->lock.acquire();
+    if (!(MMIO::read32(this->base + BLOCKDEV_ISR) & BLOCKDEV_INT_DONE))
+    {
+        this->lock.release();
+        return;
+    }
 
     Word status = this->finish();
-    if (this->head == nullptr) return;
+    if (this->head == nullptr)
+    {
+        this->lock.release();
+        return;
+    }
     Request* request = this->dequeue();
     request->status = status;
     if (this->head != nullptr) this->issue(this->head->cmd, this->head->block, this->head->paddr);
+    this->lock.release();
     // last: the request is gone once its thread runs
     request->waiter.wakeOne(0);
 }
