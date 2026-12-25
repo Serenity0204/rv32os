@@ -17,30 +17,76 @@ static bool isDying(const Process* process)
     return process->isKilled() || (current != nullptr && current->getProcess()->isKilled());
 }
 
-// reads and clears the A bit
-static bool wasAccessed(Process* owner, Addr vpn)
+static bool isOwner(Word owners, int pid)
 {
-    if (!owner->getHwPageTable()->clearAccessed(vpn)) return false;
-    // a cached translation would not set it again
-    CSRAccess::sfenceVMA(vpn << 12, static_cast<Word>(owner->getPID()));
-    return true;
+    return (owners & (1u << pid)) != 0;
 }
 
-// locks the address space that owns the frame, unless this thread holds it already
+// reads and clears the A bit of every owner
+static bool wasAccessed(Word owners, Addr vpn)
+{
+    bool accessed = false;
+    for (int pid = 0; pid < MAX_PROCESS; ++pid)
+    {
+        if (!isOwner(owners, pid) || !K_PROC_MANAGER->processList[pid]->getHwPageTable()->clearAccessed(vpn)) continue;
+        // a cached translation would not set it again
+        CSRAccess::sfenceVMA(vpn << 12, static_cast<Word>(pid));
+        accessed = true;
+    }
+    return accessed;
+}
+
+// the processes whose address space this thread holds
+static Word heldSpaces()
+{
+    Word held = 0;
+    for (int pid = 0; pid < MAX_PROCESS; ++pid)
+        if (K_PROC_MANAGER->processList[pid]->holdsSpace()) held |= 1u << pid;
+    return held;
+}
+
+// freed: a frame was, so those who wait for memory are woken
+static void unlockSpaces(Word spaces, bool freed)
+{
+    for (int pid = 0; pid < MAX_PROCESS; ++pid)
+    {
+        if (!isOwner(spaces, pid)) continue;
+        Process* process = K_PROC_MANAGER->processList[pid];
+        if (freed) process->unlockSpace();
+        else process->unlockSpaceQuietly();
+    }
+}
+
+// locks the address spaces of all owners of the frame, except those this thread holds already
 static bool lockVictim(const FrameInfo& info, bool secondChance)
 {
-    int pid = info.ownerPID;
+    Word owners = info.owners;
     Addr vpn = info.vpn;
-    if (pid < 0) return false;
-    Process* owner = K_PROC_MANAGER->processList[pid];
-    if (owner->holdsSpace()) return !secondChance || !wasAccessed(owner, vpn);
+    if (owners == 0) return false;
 
-    // never wait for it: its holder may be waiting for one of our frames
-    if (!owner->tryLockSpace()) return false;
-    // the frame may have changed hands before the lock was taken
-    if (info.allocated && info.ownerPID == pid && info.vpn == vpn && (!secondChance || !wasAccessed(owner, vpn))) return true;
-    owner->unlockSpaceQuietly();
+    Word taken = 0;
+    bool locked = true;
+    for (int pid = 0; pid < MAX_PROCESS && locked; ++pid)
+    {
+        if (!isOwner(owners, pid)) continue;
+        Process* owner = K_PROC_MANAGER->processList[pid];
+        if (owner->holdsSpace()) continue;
+        // never wait for it: its holder may be waiting for one of our frames
+        locked = owner->tryLockSpace();
+        if (locked) taken |= 1u << pid;
+    }
+    // the frame may have changed hands before the locks were taken
+    if (locked && info.allocated && info.owners == owners && info.vpn == vpn && (!secondChance || !wasAccessed(owners, vpn))) return true;
+    unlockSpaces(taken, false);
     return false;
+}
+
+static PTE& victimPTE(int pid, Addr vpn)
+{
+    PageTable* pageTable = K_PROC_MANAGER->processList[pid]->getPageTable();
+    auto it = pageTable->find(vpn);
+    if (it == pageTable->end()) PANIC("Victim frame has no page table entry!");
+    return it->second;
 }
 
 bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr)
@@ -211,8 +257,9 @@ bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr
 
         size_t count = static_cast<size_t>(to - from);
         FileHandleInterface* file = proc->getExecutable();
-        int filePos = static_cast<int>(seg.fileOffset + (from - segStart));
-        if (file == nullptr || file->seekTo(filePos, 0) != filePos || file->read(buffer, count) != static_cast<int>(count))
+        size_t filePos = static_cast<size_t>(seg.fileOffset + (from - segStart));
+        buffer.resize(count);
+        if (file == nullptr || file->readAt(filePos, buffer.data(), count) != static_cast<int>(count))
         {
             LOG(MMU, ERROR, "Lazy load failed to read " + proc->getName() + " at offset " + klib::toString(filePos));
             continue;
@@ -233,7 +280,7 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
     Addr paddr = this->takeFrame(pid, zero);
     if (paddr == 0) return 0;
     size_t index = K_PMM->getFrameIndex(paddr);
-    K_PMM->registerFrameOwner(index, vpn, pid);
+    K_PMM->addFrameOwner(index, vpn, pid);
     K_PRP->onAllocate(index);
     // a zeroed frame is a new page, a swapped in one was counted already
     if (zero) K_PROC_MANAGER->processList[pid]->addPage();
@@ -250,7 +297,7 @@ Addr VirtualMemoryManager::takeFrame(int pid, bool zero)
         LOG(MMU, WARNING, "RAM Full. Evicting...");
         // before the scan: a release during it is not slept over
         Word releases = Process::spaceReleases();
-        if (!this->evictPage(pid))
+        if (!this->evictPage())
         {
             Process* process = K_PROC_MANAGER->processList[pid];
             // with swap full, waiting alone frees nothing
@@ -268,29 +315,26 @@ Addr VirtualMemoryManager::takeFrame(int pid, bool zero)
     return info.paddr;
 }
 
-bool VirtualMemoryManager::evictPage(int pid)
+bool VirtualMemoryManager::evictPage()
 {
     // out of memory: dropping only clean pages could drop, for ever, the one the faulting instruction needs next
     if (K_SWAP->isFull()) return false;
 
+    // what the search locks on top of these is given back here
+    Word held = heldSpaces();
     int found = K_PRP->findVictim(K_PMM->getFrameTable(), K_PROC_MANAGER->processList, lockVictim);
     if (found == -1) return false;
 
     size_t victimIndex = static_cast<size_t>(found);
     // the frame table entry is cleared by the eviction
-    int owner = K_PMM->getFrameTable()[victimIndex].ownerPID;
+    Word locked = K_PMM->getFrameTable()[victimIndex].owners & ~held;
     // taken before the page is touched: another hart may have used the last one while the victim was picked
     int slot = K_SWAP->takeSlot();
     if (slot != -1) this->evictFrame(victimIndex, slot);
     // it stays a candidate
     else K_PRP->onAllocate(victimIndex);
 
-    if (owner != pid)
-    {
-        Process* process = K_PROC_MANAGER->processList[owner];
-        if (slot != -1) process->unlockSpace();
-        else process->unlockSpaceQuietly();
-    }
+    unlockSpaces(locked, slot != -1);
     return slot != -1;
 }
 
@@ -323,39 +367,48 @@ void VirtualMemoryManager::killLargestProcess()
 void VirtualMemoryManager::evictFrame(size_t victimIndex, int slot)
 {
     const FrameInfo& info = K_PMM->getFrameTable()[victimIndex];
-    Process* process = K_PROC_MANAGER->processList[info.ownerPID];
-    auto it = process->getPageTable()->find(info.vpn);
-    if (it == process->getPageTable()->end()) PANIC("Victim frame has no page table entry!");
-    PTE& pte = it->second;
+    Word owners = info.owners;
+    Addr vpn = info.vpn;
     Addr paddr = K_PMM->getFrameAddr(victimIndex);
 
-    // the owner must not reach the frame through a cached translation; its hardware D joins pte.dirty
-    this->unmapPage(process, info.vpn, pte);
-
-    // read only section or clean page, load from file
-    if (!pte.canWrite || (!pte.dirty && !pte.swapped))
+    // no owner may reach the frame through a cached translation; its hardware D joins pte.dirty
+    // dropped, to be loaded from the file again, unless an owner has it as a read-write page that was written
+    bool drop = true;
+    int users = 0;
+    for (int pid = 0; pid < MAX_PROCESS; ++pid)
     {
-        LOG(MMU, INFO, "Evicting CLEAN(CODE) page (Dropping) VPN " + klib::toHex(info.vpn));
-        pte.valid = false;
-        pte.swapped = false;
-        pte.ppn = 0;
-        process->removePage();
-        K_SWAP->freeSlot(slot);
-        K_PRP->onFree(victimIndex);
-        K_PMM->freeFrame(paddr);
-        return;
+        if (!isOwner(owners, pid)) continue;
+        PTE& pte = victimPTE(pid, vpn);
+        this->unmapPage(K_PROC_MANAGER->processList[pid], vpn, pte);
+        if (pte.canWrite && (pte.dirty || pte.swapped)) drop = false;
+        users++;
     }
 
-    // data, stack
-    LOG(MMU, INFO, "Evicting DATA page (Swapping) VPN " + klib::toHex(info.vpn));
+    if (drop)
+    {
+        // read only section or clean page
+        LOG(MMU, INFO, "Evicting CLEAN(CODE) page (Dropping) VPN " + klib::toHex(vpn));
+        K_SWAP->freeSlot(slot);
+    }
+    else
+    {
+        // data, stack
+        LOG(MMU, INFO, "Evicting DATA page (Swapping) VPN " + klib::toHex(vpn));
+        K_SWAP->shareSlot(slot, users - 1);
+        K_SWAP->writeSlot(slot, paddr);
+        STATS.incSwapOuts();
+    }
 
-    K_SWAP->writeSlot(slot, paddr);
-    STATS.incSwapOuts();
-
-    pte.valid = false;
-    pte.swapped = true;
-    pte.ppn = slot;
-    pte.dirty = false;
+    for (int pid = 0; pid < MAX_PROCESS; ++pid)
+    {
+        if (!isOwner(owners, pid)) continue;
+        PTE& pte = victimPTE(pid, vpn);
+        pte.valid = false;
+        pte.swapped = !drop;
+        pte.ppn = drop ? 0 : slot;
+        if (drop) K_PROC_MANAGER->processList[pid]->removePage();
+        else pte.dirty = false;
+    }
     K_PRP->onFree(victimIndex);
     K_PMM->freeFrame(paddr);
 }

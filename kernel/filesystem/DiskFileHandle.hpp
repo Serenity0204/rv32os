@@ -18,6 +18,8 @@ public:
     int seek(int offset);
     int seekTo(int offset, int whence) override; // 0=SET, 1=CUR, 2=END; clamps to [0, size]
     int tell() override;
+    // start and size of the file never change: no lock
+    int readAt(size_t offset, void* out, size_t size) override;
     int reset();
     bool eof();
 

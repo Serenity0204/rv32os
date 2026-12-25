@@ -29,11 +29,19 @@ void PhysicalMemoryManager::freeFrame(Addr frame)
     BuddyAllocator::free(frame, 0);
 }
 
-void PhysicalMemoryManager::registerFrameOwner(size_t index, Addr vpn, int ownerPID)
+void PhysicalMemoryManager::addFrameOwner(size_t index, Addr vpn, int pid)
 {
     if (index >= this->frameTable.size()) PANIC("PPN Out of Bound!");
     SpinGuard guard(this->lock);
     this->frameTable[index].allocated = true;
-    this->frameTable[index].ownerPID = ownerPID;
+    this->frameTable[index].owners |= 1u << pid;
     this->frameTable[index].vpn = vpn;
+}
+
+bool PhysicalMemoryManager::removeFrameOwner(size_t index, int pid)
+{
+    if (index >= this->frameTable.size()) PANIC("PPN Out of Bound!");
+    SpinGuard guard(this->lock);
+    this->frameTable[index].owners &= ~(1u << pid);
+    return this->frameTable[index].owners == 0;
 }

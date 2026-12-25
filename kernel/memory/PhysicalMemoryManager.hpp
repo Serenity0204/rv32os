@@ -19,7 +19,9 @@ public:
     void init(Addr ramSize);
     FrameAllocInfo allocateFrame();
     void freeFrame(Addr frame);
-    void registerFrameOwner(size_t index, Addr vpn, int ownerPID);
+    void addFrameOwner(size_t index, Addr vpn, int pid);
+    // true when no owner is left
+    bool removeFrameOwner(size_t index, int pid);
 
     inline size_t getTotalFrames() const { return this->frameTable.size(); }
 

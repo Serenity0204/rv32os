@@ -195,8 +195,8 @@ public:
 private:
     int findFreeThreadSlot();
     static Addr getSlotStackTop(int slot);
-    // frees the frame or the swap slot behind a page table entry
-    static void freePage(const PTE& pte);
+    // gives up the frame or the swap slot behind a page table entry: the last user frees it
+    void freePage(const PTE& pte);
 
 private:
     PCB* pcb;

@@ -32,7 +32,7 @@ flowchart TD
 
 `VFSInterface` is the file system as the kernel sees it: `mount`, `open`, `createFile` and `removeFile`. One sleep lock serialises the last three. The implementation is chosen by `VFSImpl` in [SystemConfig.hpp](../kernel/common/SystemConfig.hpp). There is one, `StubFileSystem`.
 
-A file handle is anything with `read`, `write` and optionally `seekTo` and `tell`. Handles are reference counted: one reference per fd that points to it, and one for each system call that is using it. The last release closes and deletes the handle.
+A file handle is anything with `read`, `write` and optionally `seekTo`, `tell` and `readAt`. Handles are reference counted: one reference per fd that points to it, and one for each system call that is using it. The last release closes and deletes the handle.
 
 So one thread may close an fd while another is inside `read` on it. The fd is gone at once, but the handle lives until the `read` returns. The close does not interrupt that `read`.
 
@@ -81,6 +81,7 @@ A file's size is fixed when it is created.
 * There is no block cache. Each block is read from the disk when it is needed.
 * A write reads the block, changes the bytes and writes it back. One global lock does this for one writer at a time, so two writes into the same block cannot lose each other's bytes.
 * Each handle has a lock over its position, so threads sharing an fd do not read the same bytes twice.
+* `readAt` reads at a given offset and neither uses nor moves the position. It takes no lock, because the start and size of a file never change. The kernel loads programs with it.
 
 `seek(fd, offset, whence)` takes 0 (from the start), 1 (from the position) or 2 (from the end). The result is clamped to the file, and returned. `tell(fd)` returns the position.
 

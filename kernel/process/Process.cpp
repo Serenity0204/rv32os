@@ -193,7 +193,7 @@ Addr Process::sbrk(int increment)
         if (it == this->pcb->pageTable->end()) continue;
         K_VMM->unmapPage(this, vpn, it->second);
         if (it->second.valid || it->second.swapped) this->removePage();
-        Process::freePage(it->second);
+        this->freePage(it->second);
         this->pcb->pageTable->erase(it);
     }
     this->unlockSpace();
@@ -205,7 +205,9 @@ void Process::freePage(const PTE& pte)
     if (pte.valid)
     {
         Addr paddr = pte.ppn * KERNEL_PAGE_SIZE;
-        K_PRP->onFree(K_PMM->getFrameIndex(paddr));
+        size_t index = K_PMM->getFrameIndex(paddr);
+        if (!K_PMM->removeFrameOwner(index, this->pcb->pid)) return;
+        K_PRP->onFree(index);
         K_PMM->freeFrame(paddr);
     }
     else if (pte.swapped)
@@ -224,7 +226,7 @@ void Process::wipeMemory()
 
     // the frames of shared memory belong to its objects
     for (auto const& [vpn, pte] : *this->pcb->pageTable)
-        if (!SharedMemory::contains(vpn * KERNEL_PAGE_SIZE)) Process::freePage(pte);
+        if (!SharedMemory::contains(vpn * KERNEL_PAGE_SIZE)) this->freePage(pte);
 
     // clear the page table so every frame and slot is freed only once
     this->pcb->pageTable->clear();

@@ -13,29 +13,31 @@ int DiskFileHandle::read(klib::Vector<Byte>& buffer, size_t size)
 {
     SleepGuard guard(this->lock);
     if (this->eof()) return 0;
-    size_t toRead = size;
 
     // truncate
-    if (this->cursor + toRead > this->fileSize) toRead = this->fileSize - this->cursor;
-    buffer.resize(toRead);
+    buffer.resize(klib::min(size, static_cast<size_t>(this->fileSize - this->cursor)));
+    int bytesRead = this->readAt(this->cursor, buffer.data(), buffer.size());
+    this->cursor += bytesRead;
+    return bytesRead;
+}
+
+int DiskFileHandle::readAt(size_t offset, void* out, size_t size)
+{
+    if (offset >= this->fileSize) return 0;
+    size_t toRead = klib::min(size, this->fileSize - offset);
 
     size_t bytesRead = 0;
     klib::Vector<Byte> temp(BLOCK_SIZE);
     while (bytesRead < toRead)
     {
-        Addr relativeBlock = this->cursor / BLOCK_SIZE;
-        Addr absoluteBlock = this->startBlockIndex + relativeBlock;
-        Addr offsetInBlock = this->cursor % BLOCK_SIZE;
+        size_t position = offset + bytesRead;
+        Addr absoluteBlock = this->startBlockIndex + position / BLOCK_SIZE;
+        size_t offsetInBlock = position % BLOCK_SIZE;
 
         this->disk->readBlock(absoluteBlock, temp);
 
-        size_t bytesLeftInBlock = BLOCK_SIZE - offsetInBlock;
-        size_t remainingNeeded = toRead - bytesRead;
-        size_t chunk = klib::min(bytesLeftInBlock, remainingNeeded);
-
-        klib::memCopy(buffer.data() + bytesRead, temp.data() + offsetInBlock, chunk);
-
-        this->cursor += chunk;
+        size_t chunk = klib::min(static_cast<size_t>(BLOCK_SIZE - offsetInBlock), toRead - bytesRead);
+        klib::memCopy(static_cast<Byte*>(out) + bytesRead, temp.data() + offsetInBlock, chunk);
         bytesRead += chunk;
     }
     return bytesRead;

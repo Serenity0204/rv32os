@@ -7,16 +7,19 @@
 #include "Vector.hpp"
 #include <cstddef>
 
+// owners: who maps the frame (bit p: process p), all at the same vpn
+// an owner is added only under the space lock of one that owns it already (or to a fresh frame),
+// and removed only under its own: who holds the locks of all owners sees a stable set
 struct FrameInfo
 {
 public:
-    int ownerPID;
+    Word owners;
     Addr vpn;
     bool allocated;
 
     void clear()
     {
-        this->ownerPID = -1;
+        this->owners = 0;
         this->vpn = 0;
         this->allocated = false;
     }

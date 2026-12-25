@@ -26,6 +26,8 @@ public:
     // Default: not seekable (e.g. console).
     virtual int seekTo(int, int) { return -1; }
     virtual int tell() { return -1; }
+    // reads at a position, without using or moving the cursor. Returns number of bytes read or -1.
+    virtual int readAt(size_t, void*, size_t) { return -1; }
 
     // one reference for the fd (or whoever made the handle), one for each syscall that uses it
     inline void retain() { __atomic_add_fetch(&this->refs, 1, __ATOMIC_RELAXED); }

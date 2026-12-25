@@ -4,18 +4,8 @@
 #include "KernelAlias.hpp"
 #include "Kernel.hpp"
 #include "Logger.hpp"
-#include "Mem.hpp"
 #include "Segment.hpp"
 #include "Vector.hpp"
-
-static bool readAt(FileHandleInterface* file, int offset, void* out, size_t size)
-{
-    klib::Vector<Byte> buffer;
-    if (file->seekTo(offset, 0) != offset) return false;
-    if (file->read(buffer, size) != static_cast<int>(size)) return false;
-    klib::memCopy(out, buffer.data(), size);
-    return true;
-}
 
 bool Loader::setupArgs(Thread* thread, const klib::Vector<klib::String>& argv)
 {
@@ -71,7 +61,7 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
 {
     // elf header
     ELF32Header ehdr;
-    if (!readAt(file, 0, &ehdr, sizeof(ehdr))) return -1;
+    if (file->readAt(0, &ehdr, sizeof(ehdr)) != static_cast<int>(sizeof(ehdr))) return -1;
 
     // Verify Magic: 0x7F 'E' 'L' 'F'
     if (ehdr.e_ident[ELF_EI_MAG0] != ELF_MAG0 || ehdr.e_ident[ELF_EI_MAG1] != ELF_MAG1 ||
@@ -92,8 +82,8 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
     for (int i = 0; i < ehdr.e_phnum; ++i)
     {
         ELF32ProgramHeader phdr;
-        int offset = static_cast<int>(ehdr.e_phoff + i * sizeof(ELF32ProgramHeader));
-        if (!readAt(file, offset, &phdr, sizeof(phdr)))
+        size_t offset = ehdr.e_phoff + i * sizeof(ELF32ProgramHeader);
+        if (file->readAt(offset, &phdr, sizeof(phdr)) != static_cast<int>(sizeof(phdr)))
         {
             LOG(LOADER, ERROR, "Failed to read program headers: " + filename);
             return -1;

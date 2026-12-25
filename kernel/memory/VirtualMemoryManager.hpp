@@ -29,8 +29,8 @@ private:
 
     // 0 when there is no memory and the process (or the running thread's) is killed, by this call or before
     Addr allocateFrame(int pid, Addr vpn, bool zero = true);
-    // false when no frame can be taken: locked address spaces, or swap is full; pid: the process the caller has locked
-    bool evictPage(int pid);
+    // false when no frame can be taken: locked address spaces, or swap is full
+    bool evictPage();
     // into the slot, which is given back when the page is clean
     void evictFrame(size_t victimIndex, int slot);
     void killLargestProcess();

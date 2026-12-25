@@ -90,7 +90,7 @@ flowchart TD
     R -- no --> V{"page resident?"}
     V -- "yes, access not allowed" --> K
     V -- no --> S{"marked swapped?"}
-    S -- yes --> SI["take a frame, read the slot, free the slot"]
+    S -- yes --> SI["take a frame, read the slot, give the slot back"]
     S -- no --> ST{"A in the stack of an existing thread?"}
     ST -- yes --> Z["take a zeroed frame"]
     ST -- no --> E{"A in an ELF segment?"}
@@ -131,24 +131,24 @@ The kernel zone is set up at the first allocation, because static constructors m
 
 ## Frame allocation
 
-The frame manager takes single pages from the user zone and keeps a table that records, for each frame, the owning pid and page number. Every new frame is zeroed, so no data leaks between processes. When the user zone is empty the caller evicts a page and tries again. A frame that the kernel borrowed has no owner in the table.
+The frame manager takes single pages from the user zone and keeps a table that records, for each frame, the processes that map it (one bit each) and the page number. This bookkeeping allows several owners, all at the same page number, with one user per frame and swap slot at present. Every new frame is zeroed, so no data leaks between processes. When the user zone is empty the caller evicts a page and tries again. A frame that the kernel borrowed has no owner in the table.
 
 ## Eviction
 
 ```mermaid
 flowchart LR
-    A["no free frame"] --> B["policy picks a victim and locks its address space"]
-    B --> C["unmap, collect the D bit"]
-    C --> D{"read-only, or writable but never written and never swapped?"}
+    A["no free frame"] --> B["policy picks a victim and locks the address spaces of its owners"]
+    B --> C["unmap in every owner, collect the D bits"]
+    C --> D{"for every owner: read-only, or writable but never written and never swapped?"}
     D -- yes --> E["drop it"]
-    D -- no --> F["write it to a swap slot"]
+    D -- no --> F["write it once to a swap slot, one user per owner"]
     E --> G["frame is free"]
     F --> G
 ```
 
-A dropped page is rebuilt by the next fault: from the ELF file, or as zeros. A page that has been in swap once is always written out again, because its slot was freed when it came back.
+A dropped page is rebuilt by the next fault: from the ELF file, or as zeros. A page that has been in swap once is always written out again, because it gave its slot back when it came back.
 
-The policy only takes a victim whose address space it can lock without waiting. When nothing can be taken, the thread sleeps until some address space is unlocked.
+The policy only takes a victim when it can lock the address space of every owner without waiting. An owner is added only under the address space lock of a process that owns the frame already (or to a new frame), and removed only under its own, so the holder of all these locks sees a stable set. When nothing can be taken, the thread sleeps until some address space is unlocked.
 
 ### Policies
 
@@ -156,14 +156,14 @@ The policy is chosen at compile time in [SystemConfig.hpp](../kernel/common/Syst
 
 | Policy | How it picks |
 |---|---|
-| `ClockPolicy` | A hand goes round the frames. In the first round a page with the `A` bit set is passed over and the bit is cleared. In the second round the bit is ignored |
+| `ClockPolicy` | A hand goes round the frames. In the first round a page with the `A` bit set in any owner is passed over and the bit is cleared in all of them. In the second round the bit is ignored |
 | `FIFOPolicy` | A queue in order of allocation. A frame that cannot be taken now goes to the back. Entries of freed frames are recognised by a generation number and discarded |
 
 Shared memory frames, and frames that the kernel borrowed, are unknown to both policies and are never evicted.
 
 ## Swap
 
-Swap is the last 2048 blocks of the disk (8 MB), one page per slot. A bitmap records the slots in use. The search for a free slot starts after the last one taken, and freeing a lower slot moves the start back to it.
+Swap is the last 2048 blocks of the disk (8 MB), one page per slot. A count per slot records its users: a slot is free again when the last one has read it back or given it up. The search for a free slot starts after the last one taken, and freeing a lower slot moves the start back to it.
 
 ### When swap is full
 

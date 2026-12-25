@@ -47,7 +47,7 @@ A spinlock must not be held while waiting for the disk. [SleepLock](../kernel/sy
 | Lock | Protects |
 |---|---|
 | address space, one per process | page table, hardware page table, segments, program break |
-| one per open file | the position and the transfer |
+| one per open file | the position, and the transfer that moves it |
 | directory ([VFSInterface.hpp](../kernel/filesystem/VFSInterface.hpp)) | file table and block allocation |
 | block write (one, shared) | read, change, write back of a disk block |
 
@@ -74,7 +74,7 @@ sequenceDiagram
 `sleep` returns false when the process was killed, and the caller returns early. `sleepUninterruptible` ignores a kill; the disk driver uses it because the device still writes into the buffer. Killing a process takes its interruptible sleepers out of their queues under the scheduler lock, in the same step that marks it killed.
 
 ### Eviction only tries the lock
-A hart that needs a frame may hold its own process's address space lock, and the victim's owner may be doing the same. So [VirtualMemoryManager.cpp](../kernel/memory/VirtualMemoryManager.cpp) takes the owner's lock with `tryLockSpace` and skips the frame when it fails. After locking it checks that the frame still belongs to the same page. When no frame can be taken, the thread sleeps until some address space lock is released (a counter, read before the search, catches releases that happen during it). When swap is full it also kills the process that uses the most pages.
+A hart that needs a frame may hold its own process's address space lock, and a victim's owner may be doing the same. So [VirtualMemoryManager.cpp](../kernel/memory/VirtualMemoryManager.cpp) takes the lock of every owner of the frame with `tryLockSpace`, and when one fails it releases those it took and skips the frame. After locking it checks that the frame still has the same owners and page. When no frame can be taken, the thread sleeps until some address space lock is released (a counter, read before the search, catches releases that happen during it). When swap is full it also kills the process that uses the most pages.
 
 ### Lock checking
 ```bash
