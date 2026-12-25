@@ -1,5 +1,6 @@
 #include "RTC.hpp"
 #include "PLIC.hpp"
+#include "MachineLog.hpp"
 #include <chrono>
 #include <poll.h>
 
@@ -31,6 +32,7 @@ void RTC::checkAlarm()
     if (this->remainingMs() > 0) return;
     this->armed = false;
     this->isr = RTC_INT_ALARM;
+    HWLOG("RTC", "alarm fired at %u ms", this->alarm);
     this->updateInterrupt();
 }
 
@@ -63,6 +65,7 @@ void RTC::store(Addr offset, std::size_t, Word value)
     case RTC_ALARM:
         this->alarm = value;
         this->armed = true;
+        HWLOG("RTC", "alarm set for %u ms, in %d ms", this->alarm, this->remainingMs());
         break;
     case RTC_IER:
         this->ier = value & RTC_INT_ALARM;

@@ -3,6 +3,7 @@
 #include "Decoder.hpp"
 #include "Machine.hpp"
 #include "Utils.hpp"
+#include "MachineLog.hpp"
 #include <limits>
 
 // Immediates
@@ -363,6 +364,8 @@ void Executor::execSFENCEVMA(Machine& cpu, Word instr)
     // x0 as rs1 / rs2 means every address / every ASID: the register number decides, not the value in it
     Word rs1 = Decoder::rs1(instr);
     Word rs2 = Decoder::rs2(instr);
+    HWLOG("CPU", "hart %zu: sfence.vma, %s, %s, TLB flush on every hart", cpu.hartId,
+          rs1 != 0 ? "one page" : "every page", rs2 != 0 ? "one asid" : "every asid");
     cpu.cluster.flushTLBs(rs1 != 0, cpu.regs[rs1], rs2 != 0, cpu.regs[rs2] & SATP_ASID_MASK);
 }
 

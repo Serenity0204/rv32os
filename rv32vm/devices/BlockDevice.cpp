@@ -1,6 +1,7 @@
 #include "BlockDevice.hpp"
 #include "CLINT.hpp"
 #include "PLIC.hpp"
+#include "MachineLog.hpp"
 
 BlockDevice::BlockDevice(Bus* bus, PLIC* plic, CLINT* clock, std::vector<Byte> image) : bus(bus), plic(plic), clock(clock), data(std::move(image))
 {
@@ -47,6 +48,8 @@ void BlockDevice::store(Addr offset, std::size_t, Word value)
         this->status = BLOCKDEV_STATUS_BUSY;
         this->isr = 0;
         this->updateInterrupt();
+        HWLOG("DISK", "%s block %u, %u bytes at 0x%08x", value == BLOCKDEV_CMD_READ ? "read" : value == BLOCKDEV_CMD_WRITE ? "write" : "unknown command on",
+              this->runningBlock, static_cast<unsigned>(BLOCK_SIZE), this->runningPaddr);
         this->clock->setAlarm(this->clock->getTime() + BLOCKDEV_LATENCY);
         break;
     case BLOCKDEV_IER:
@@ -66,6 +69,7 @@ void BlockDevice::complete()
 {
     this->status = this->runCommand() ? BLOCKDEV_STATUS_OK : BLOCKDEV_STATUS_ERROR;
     this->isr = BLOCKDEV_INT_DONE;
+    HWLOG("DISK", "block %u %s", this->runningBlock, this->status == BLOCKDEV_STATUS_OK ? "done" : "failed");
     this->updateInterrupt();
 }
 

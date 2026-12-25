@@ -84,10 +84,11 @@ What each part does, how it works and where its code is:
 bash build.sh [Release|Debug]   # ./rv32os, build/kernel.elf, build/disk.img, programs/*.elf
 bash clean.sh
 
-./rv32os programs/<a.elf> [programs/<b.elf> ...] [-logs] [-persist] [-cores N] [-ram MB] [-shuffle SEED] [-nogui] [-fbdump PATH] [-keys STR] [-dumpdtb PATH]
-./rv32os -raw test.elf        # bare-metal ELF in M-mode, no kernel
+./rv32os programs/<a.elf> [programs/<b.elf> ...] [-logs] [-hwlogs] [-persist] [-cores N] [-ram MB] [-shuffle SEED] [-nogui] [-fbdump PATH] [-keys STR] [-dumpdtb PATH]
+./rv32os -raw test.elf        # bare-metal ELF in M-mode, no kernel (also takes -hwlogs)
 ```
-* `-logs`: print the kernel log · `-persist`: write the disk back to `build/disk.img`
+* `-logs`: print the kernel log · `-hwlogs`: print the [machine log](docs/machine.md#machine-log), what the emulated hardware did, as a section of its own
+* `-persist`: write the disk back to `build/disk.img`
 * `-cores N`: number of harts, 1..4 (default 1)
 * `-ram MB`: guest RAM, 8..64 (default 32)
 * `-shuffle SEED`: with several harts, stall and reorder them pseudo-randomly to find races (0, the default, is off; a seed repeats its run)
@@ -124,7 +125,7 @@ cd web && npm ci && npm run assets && npm run dev
 ## Testing
 ```bash
 CORES=N bash scripts/run_tests.sh       # same with N harts (smp always uses 4)
-bash scripts/run_tests.sh [names]        # every test program + test39_oom, test4_eof, doom, smp, stdin_idle, test41_console
+bash scripts/run_tests.sh [names]        # every test program + test39_oom, test4_eof, doom, smp, stdin_idle, test41_console, hwlogs
 CORES=4 RUN_ARGS="-shuffle 1" bash scripts/run_tests.sh   # other interleavings of the harts, slower
 bash scripts/run_isa_tests.sh [names]    # bare-metal ISA tests in tests/isa (optional <name>.cores)
 bash scripts/compile_kernel.sh --check   # kernel compiles freestanding, no warnings

@@ -52,6 +52,7 @@ Not in git but created by builds: `build/` (`kernel.elf`, `disk.img`), `programs
 | [Bus](../rv32vm/Bus.cpp) ([hpp](../rv32vm/Bus.hpp)) | physical address routing |
 | [Memory](../rv32vm/Memory.cpp) ([hpp](../rv32vm/Memory.hpp)) | RAM |
 | [RegFile](../rv32vm/RegFile.cpp) ([hpp](../rv32vm/RegFile.hpp)) | integer registers |
+| [MachineLog.hpp](../rv32vm/MachineLog.hpp) | `HWLOG`: the log of what the hardware does, for `-hwlogs` |
 | [Utils.hpp](../rv32vm/Utils.hpp) | bit helpers |
 
 Each device in [rv32vm/devices/](../rv32vm/devices/) is a `.cpp` and `.hpp` pair: `SysCon`, `CLINT`, `PLIC`, `UART`, `BlockDevice`, `DebugPort`, `RTC`, `Framebuffer`, `Keyboard`.

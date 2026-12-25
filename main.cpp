@@ -8,6 +8,7 @@
 #include "Framebuffer.hpp"
 #include "Keyboard.hpp"
 #include "Machine.hpp"
+#include "MachineLog.hpp"
 #include "Memory.hpp"
 #include "PLIC.hpp"
 #include "RTC.hpp"
@@ -67,6 +68,7 @@ static uint32_t shuffleSeed = 0;
 
 static void buildBoard(std::vector<Byte> diskImage)
 {
+    HWLOG("MACHINE", "%zu hart(s), %u MB RAM at 0x%08x", numCores, ramSize / (1024 * 1024), MEMORY_BASE);
     board = new Board(numCores, ramSize);
     board->cluster.setRamSize(ramSize);
     board->cluster.setShuffle(shuffleSeed);
@@ -148,6 +150,11 @@ static void flushBoard()
         std::cout << "\nLogs:=======================================\n";
         std::cout << port.getChannel(DEBUG_CHANNEL_LOG);
     }
+    if (MachineLog::isEnabled())
+    {
+        std::cout << "\nMachine Logs:=======================================\n";
+        std::cout << MachineLog::getText();
+    }
     std::cout << port.getChannel(DEBUG_CHANNEL_SUMMARY);
     if (kernelBooted && !port.getChannel(DEBUG_CHANNEL_SUMMARY).empty()) printMachineSummary();
     std::cout.flush();
@@ -187,6 +194,16 @@ static bool parseEnableLogs(const std::vector<std::string>& args)
     for (const std::string& arg : args)
     {
         if (arg == "-logs")
+            return true;
+    }
+    return false;
+}
+
+static bool parseEnableMachineLogs(const std::vector<std::string>& args)
+{
+    for (const std::string& arg : args)
+    {
+        if (arg == "-hwlogs")
             return true;
     }
     return false;
@@ -360,6 +377,7 @@ static int runRaw(const std::string& filename)
         return 1;
     }
     for (std::size_t i = 0; i < numCores; ++i) board->cluster.hart(i).setPC(entry);
+    HWLOG("MACHINE", "loaded %s, entry 0x%08x", filename.c_str(), entry);
 
     runMachine(RAW_MAX_INSTRUCTIONS);
 
@@ -391,6 +409,7 @@ static int runKernel(const std::vector<Byte>& deviceTree)
         hart.writeReg(10, static_cast<Word>(i));
         hart.writeReg(11, treeAddr);
     }
+    HWLOG("MACHINE", "loaded %s, entry 0x%08x, device tree at 0x%08x", KERNEL_IMAGE_PATH, entry, treeAddr);
     kernelBooted = true;
 
     runMachine(UINT64_MAX);
@@ -401,8 +420,8 @@ int main(int argc, char* argv[])
 {
     if (argc < 2)
     {
-        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N> <-ram MB> <-shuffle SEED> <-keys STR> <-fbdump PATH> <-nogui> <-dumpdtb PATH>\n";
-        std::cout << "       ./rv32os -raw <bare-metal elf> <-cores N> <-ram MB> <-shuffle SEED>\n";
+        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-hwlogs> <-persist> <-cores N> <-ram MB> <-shuffle SEED> <-keys STR> <-fbdump PATH> <-nogui> <-dumpdtb PATH>\n";
+        std::cout << "       ./rv32os -raw <bare-metal elf> <-cores N> <-ram MB> <-shuffle SEED> <-hwlogs>\n";
         return 1;
     }
 
@@ -411,6 +430,8 @@ int main(int argc, char* argv[])
 
     std::vector<std::string> args = parseArgs(argc, argv);
     if (!parseCores(args) || !parseRam(args) || !parseShuffle(args)) return 1;
+
+    if (parseEnableMachineLogs(args)) MachineLog::enable();
 
     if (args[1] == "-raw")
     {

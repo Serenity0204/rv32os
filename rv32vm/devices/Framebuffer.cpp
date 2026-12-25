@@ -1,4 +1,5 @@
 #include "Framebuffer.hpp"
+#include "MachineLog.hpp"
 
 Framebuffer::Framebuffer(Bus* bus) : bus(bus), vram(static_cast<std::size_t>(FB_SCREEN_WIDTH) * FB_SCREEN_HEIGHT * 4)
 {
@@ -50,6 +51,7 @@ void Framebuffer::store(Addr reg, std::size_t, Word value)
         else if (value == FB_CMD_PRESENT)
         {
             ++this->frameCount;
+            HWLOG("FB", "frame %u presented", this->frameCount);
             if (this->onPresent) this->onPresent();
         }
         else

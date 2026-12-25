@@ -2,6 +2,7 @@
 #include "Cluster.hpp"
 #include "Decoder.hpp"
 #include "Executor.hpp"
+#include "MachineLog.hpp"
 #include <iostream>
 
 Machine::Machine(std::size_t hartId, Cluster& cluster) : hartId(hartId), cluster(cluster), bus(cluster.getBus())
@@ -401,6 +402,36 @@ void Machine::step()
     if (executingMode == PrivilegeMode::Machine) this->machineInstret++;
 }
 
+static const char* trapName(Word cause)
+{
+    switch (cause)
+    {
+    case CAUSE_INSTR_MISALIGNED: return "instruction address misaligned";
+    case CAUSE_INSTR_ACCESS_FAULT: return "instruction access fault";
+    case CAUSE_ILLEGAL_INSTR: return "illegal instruction";
+    case CAUSE_BREAKPOINT: return "breakpoint";
+    case CAUSE_LOAD_MISALIGNED: return "load address misaligned";
+    case CAUSE_LOAD_ACCESS_FAULT: return "load access fault";
+    case CAUSE_STORE_MISALIGNED: return "store address misaligned";
+    case CAUSE_STORE_ACCESS_FAULT: return "store access fault";
+    case CAUSE_ECALL_FROM_U:
+    case CAUSE_ECALL_FROM_M: return "ecall";
+    case CAUSE_INSTR_PAGE_FAULT: return "instruction page fault";
+    case CAUSE_LOAD_PAGE_FAULT: return "load page fault";
+    case CAUSE_STORE_PAGE_FAULT: return "store page fault";
+    case CAUSE_MACHINE_TIMER_INT: return "timer interrupt";
+    case CAUSE_MACHINE_EXTERNAL_INT: return "external interrupt";
+    default: return "unknown";
+    }
+}
+
+static const char* accessName(AccessType access)
+{
+    if (access == AccessType::Write) return "store";
+    if (access == AccessType::Execute) return "fetch";
+    return "load";
+}
+
 void Machine::raiseTrap(Word cause, Word value)
 {
     if (this->trap.pending) return;
@@ -411,6 +442,8 @@ void Machine::raiseTrap(Word cause, Word value)
 
 void Machine::enterTrap()
 {
+    HWLOG("CPU", "hart %zu: trap from %c: %s, pc 0x%08x, tval 0x%08x", this->hartId, this->mode == PrivilegeMode::Machine ? 'M' : 'U',
+          trapName(this->trap.cause), this->pc, this->trap.value);
     this->mepc = this->pc;
     this->mcause = this->trap.cause;
     this->mtval = this->trap.value;
@@ -531,7 +564,9 @@ __attribute__((noinline)) bool Machine::translateSlow(Addr vaddr, AccessType acc
 
     // the TLB may have dropped an entry, and the walk may insert one
     this->clearPageCache();
-    return this->walk(vaddr, access, paddr);
+    if (this->walk(vaddr, access, paddr)) return true;
+    HWLOG("MMU", "hart %zu: walk for %s of va 0x%08x: %s", this->hartId, accessName(access), vaddr, trapName(this->trap.cause));
+    return false;
 }
 
 bool Machine::walk(Addr vaddr, AccessType access, Addr& paddr)
@@ -614,6 +649,9 @@ bool Machine::walk(Addr vaddr, AccessType access, Addr& paddr)
 
     Addr offsetMask = (level == 1) ? SV32_MEGAPAGE_SIZE - 1 : SV32_PAGE_SIZE - 1;
     paddr = (ppn << 12) | (vaddr & offsetMask);
+    HWLOG("MMU", "hart %zu: walk for %s of va 0x%08x -> pa 0x%08x, %c%c%c%c, %s", this->hartId, accessName(access), vaddr, paddr,
+          (pte & PTE_R) ? 'r' : '-', (pte & PTE_W) ? 'w' : '-', (pte & PTE_X) ? 'x' : '-', (pte & PTE_U) ? 'u' : '-',
+          level == 1 ? "4 MB megapage" : "4 KB page");
     return true;
 }
 
@@ -796,6 +834,9 @@ bool Machine::csrWrite(Word csr, Word value)
     case CSR_SATP:
         // WARL: MODE Bare/Sv32, 9 bit ASID, 22 bit PPN; no TLB flush, entries carry the ASID
         this->clearPageCache();
+        if (value != this->satp)
+            HWLOG("CPU", "hart %zu: satp: %s, asid %u, root table 0x%08x", this->hartId, (value & SATP_MODE_SV32) ? "Sv32" : "Bare",
+                  (value >> SATP_ASID_SHIFT) & SATP_ASID_MASK, (value & SATP_PPN_MASK) << 12);
         this->satp = value;
         return true;
     default:

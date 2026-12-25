@@ -14,6 +14,7 @@ The machine is a host C++ program, `./rv32os`, that emulates a small RV32 comput
 | [rv32vm/TLB.cpp](../rv32vm/TLB.cpp) | the translation cache |
 | [rv32vm/Bus.cpp](../rv32vm/Bus.cpp), [Memory.cpp](../rv32vm/Memory.cpp), [RegFile.cpp](../rv32vm/RegFile.cpp) | physical address routing, RAM, the 32 registers |
 | [rv32vm/devices/](../rv32vm/devices/) | the devices |
+| [rv32vm/MachineLog.hpp](../rv32vm/MachineLog.hpp) | the [machine log](#machine-log) |
 | [platform/Platform.hpp](../platform/Platform.hpp), [CSR.hpp](../platform/CSR.hpp) | memory map, device registers, CSR numbers and bits |
 | [Display.cpp](../Display.cpp) | the optional SDL2 window |
 | [tools/](../tools/) | disk image tools |
@@ -305,13 +306,14 @@ At start the machine loads `build/disk.img` into memory, or starts with an empty
 
 ```
 ./rv32os <program.elf> [...] [options]
-./rv32os -raw <bare-metal.elf> [-cores N] [-ram MB] [-shuffle SEED]
+./rv32os -raw <bare-metal.elf> [-cores N] [-ram MB] [-shuffle SEED] [-hwlogs]
 ```
 
 | Option | Meaning |
 |---|---|
 | `"a.elf x y"` | an argument whose first word ends in `.elf` is a program with its arguments |
 | `-logs` | enable and print the kernel log |
+| `-hwlogs` | print the [machine log](#machine-log) at exit |
 | `-persist` | write the disk back to `build/disk.img` at exit |
 | `-cores N` | harts, 1 to 4 (default 1) |
 | `-ram MB` | RAM, 8 to 64 (default 32) |
@@ -322,6 +324,26 @@ At start the machine loads `build/disk.img` into memory, or starts with an empty
 | `-dumpdtb PATH` | write the device tree to PATH and exit without booting |
 
 The kernel starts at most 8 programs, and each entry (path plus arguments) is at most 127 bytes. Unknown options are ignored. The paths of the kernel and the disk image are fixed at build time (`build/kernel.elf`, `build/disk.img`). The machine boots the kernel as firmware would: M-mode at the ELF entry, `a0` = hart id, `a1` = address of the device tree (see [boot.md](boot.md)).
+
+## Machine log
+
+With `-hwlogs` the emulator records what the hardware does and prints it at exit under `Machine Logs:`. It is separate from the kernel log: the host collects it ([MachineLog.hpp](../rv32vm/MachineLog.hpp)), nothing goes through the guest or the debug port, and the guest sees the same machine and runs the same instructions. With `-logs` too, the kernel log comes first and the two are not interleaved.
+
+| Source | Lines |
+|---|---|
+| `MACHINE` | harts and RAM, the loaded image with its entry and the device tree address |
+| `CPU` | every trap (cause, hart, mode it came from, `pc`, `tval`), changes of `satp`, `sfence.vma` |
+| `MMU` | every page table walk after a TLB miss: the translation with its permissions and page size, or the fault. TLB hits are not logged |
+| `CLINT` | a timer interrupt becoming pending |
+| `PLIC` | a source becoming pending, claim and complete |
+| `DISK` | a command and its completion |
+| `RTC` | alarm set and fired (ms) |
+| `UART` | input received from the host and its end; bytes sent are not logged |
+| `FB` | a presented frame |
+| `KBD` | a key event |
+| `SYSCON` | power off with the exit code |
+
+The log is held in host memory until exit, so it grows with the length of the run (megabytes for a swapping program or a few dozen Doom frames) and is lost if the emulator is killed.
 
 ## Raw mode and ISA tests
 

@@ -1,5 +1,6 @@
 #include "UART.hpp"
 #include "PLIC.hpp"
+#include "MachineLog.hpp"
 #include <cerrno>
 #include <poll.h>
 #include <unistd.h>
@@ -55,7 +56,10 @@ void UART::readHostInput(int timeoutMs)
                 Byte buf[UART_RX_FIFO_SIZE];
                 ssize_t n = ::read(STDIN_FILENO, buf, UART_RX_FIFO_SIZE - this->rxFIFO.size());
                 if (n > 0)
+                {
                     this->rxFIFO.insert(this->rxFIFO.end(), buf, buf + n);
+                    HWLOG("UART", "%zd input bytes received", n);
+                }
                 else if (n == 0)
                     this->rxEOF = true;
                 else if (errno != EINTR && errno != EAGAIN)
@@ -63,6 +67,7 @@ void UART::readHostInput(int timeoutMs)
             }
         }
     } while (timeoutMs < 0 && this->rxFIFO.empty() && !this->rxEOF);
+    if (this->rxEOF) HWLOG("UART", "end of input");
     this->updateInterrupt();
 }
 

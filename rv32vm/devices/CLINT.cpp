@@ -1,5 +1,6 @@
 #include "CLINT.hpp"
 #include "Machine.hpp"
+#include "MachineLog.hpp"
 
 CLINT::CLINT()
 {
@@ -15,6 +16,7 @@ void CLINT::updateTimers()
         if (pending != this->timerPending[i])
         {
             this->timerPending[i] = pending;
+            if (pending) HWLOG("CLINT", "hart %zu: timer interrupt pending at mtime %llu", i, static_cast<unsigned long long>(this->mtime));
             if (this->harts[i] != nullptr) this->harts[i]->setInterruptPending(MIP_MTIP, pending);
         }
         if (!pending && this->mtimecmp[i] < this->nextDeadline) this->nextDeadline = this->mtimecmp[i];

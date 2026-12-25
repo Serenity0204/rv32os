@@ -529,6 +529,42 @@ run_signal_console_test() {
 
 run_signal_console_test
 
+# the machine log, alone and next to the kernel log: two sections that never mix
+run_hwlogs_test() {
+    local name="hwlogs"
+    local limit=10
+    if [ "$SELECTED" != "  " ] && [[ "$SELECTED" != *" $name "* ]]; then return; fi
+    local out="$OUT_DIR/$name.out"
+    local alone="$OUT_DIR/$name.alone"
+    local reasons=""
+    local kernel_line='^\[(KERNEL|SCHEDULER|SYSCALL|VMM|LOADER) *\]'
+    local machine_line='^\[(MACHINE|CPU|MMU|CLINT|PLIC|DISK|RTC|UART|FB|KBD|SYSCON) *\]'
+
+    local start end status elapsed
+    start=$(date +%s.%N)
+    timeout "$limit" $BIN programs/test3.elf -hwlogs $CORES_ARG $RUN_ARGS < /dev/null > "$alone" 2>&1
+    status=$?
+    [ $status -eq 0 ] || reasons="$reasons\n    exit status $status with -hwlogs alone"
+    local text
+    for text in "Hello From Meow!" "Machine Logs:" "[CPU      ] hart 0: trap from U: ecall" "[SYSCON   ] power off, exit code 0"; do
+        grep -qF -- "$text" "$alone" || reasons="$reasons\n    missing with -hwlogs alone: $text"
+    done
+    grep -qE "$kernel_line|^Logs:" "$alone" && reasons="$reasons\n    kernel log with -hwlogs alone"
+
+    timeout "$limit" $BIN programs/test3.elf -logs -hwlogs $CORES_ARG $RUN_ARGS < /dev/null > "$out" 2>&1
+    status=$?
+    end=$(date +%s.%N)
+    elapsed=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", e - s }')
+    # everything before the machine section, then the section itself
+    sed -n '/^Machine Logs:/q;p' "$out" | grep -qE "$machine_line" && reasons="$reasons\n    machine line in the kernel section"
+    sed -n '/^Machine Logs:/,$p' "$out" | grep -qE "$kernel_line" && reasons="$reasons\n    kernel line in the machine section"
+
+    check_test "$name" "$limit" "$out" "$status" "$elapsed" "$reasons" \
+        "+Logs:====" "+Machine Logs:====" "+[KERNEL   ] " "+[CPU      ] " "+Hello From Meow!" "+terminated with code 67"
+}
+
+run_hwlogs_test
+
 SUITE_END=$(date +%s.%N)
 TOTAL=$(awk -v s="$SUITE_START" -v e="$SUITE_END" 'BEGIN { printf "%.2f", e - s }')
 

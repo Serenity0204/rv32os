@@ -1,8 +1,17 @@
 #include "PLIC.hpp"
 #include "Machine.hpp"
+#include "MachineLog.hpp"
 
 // bits 1..PLIC_NUM_SOURCES
 static const Word SOURCE_MASK = static_cast<Word>((1ULL << (PLIC_NUM_SOURCES + 1)) - 2);
+
+static const char* sourceName(Word source)
+{
+    if (source == IRQ_UART) return "UART";
+    if (source == IRQ_RTC) return "RTC";
+    if (source == IRQ_DISK) return "disk";
+    return "unknown";
+}
 
 void PLIC::setLine(Word source, bool raised)
 {
@@ -12,6 +21,7 @@ void PLIC::setLine(Word source, bool raised)
     // pending latches: a line that drops takes nothing back
     Word latched = this->pending | (this->lines & ~this->inService);
     if (latched == this->pending) return;
+    HWLOG("PLIC", "source %u (%s) pending", source, sourceName(source));
     this->pending = latched;
     this->update();
 }
@@ -49,6 +59,7 @@ Word PLIC::claim(std::size_t hart)
     if (source == 0) return 0;
     this->pending &= ~(1u << source);
     this->inService |= 1u << source;
+    HWLOG("PLIC", "hart %zu: claim source %u (%s)", hart, source, sourceName(source));
     this->update();
     return source;
 }
@@ -58,6 +69,8 @@ void PLIC::complete(std::size_t hart, Word source)
     if (source > PLIC_NUM_SOURCES || !(this->enable[hart] & (1u << source))) return;
     this->inService &= ~(1u << source);
     this->pending |= this->lines & (1u << source);
+    HWLOG("PLIC", "hart %zu: complete source %u (%s)%s", hart, source, sourceName(source),
+          (this->lines & (1u << source)) ? ", still raised: pending again" : "");
     this->update();
 }
 
