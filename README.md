@@ -48,119 +48,22 @@ flowchart TB
 
 The kernel and the machine meet only through hardware: the machine loads `kernel.elf` at `0x8000_0000` with `a1 = &BootInfo`, the kernel drives devices through MMIO and CSRs, and user programs reach the kernel through traps.
 
-### Physical memory map
-| Address | Device |
+## Documentation
+What each part does, how it works and where its code is:
+
+| Page | About |
 |---|---|
-| `0x0010_0000` | SysCon: write = power off with that exit code |
-| `0x0200_0000` | CLINT: per-hart `mtimecmp` at +0x4000 + 8·hart, shared `mtime` +0xBFF8 (machine time, not retired instructions) |
-| `0x1000_0000` | UART (16550 subset, shares hart 0's `mip.MEIP` with the block device and the RTC, no PLIC) |
-| `0x1000_1000` | Block device (4 KB block per command, DMA after 2000 ticks of `mtime`, completion interrupt) |
-| `0x1000_2000` | Debug port (log / stats / panic channels) |
-| `0x1000_3000` | RTC (ms) and one alarm (interrupt on hart 0; with every hart idle the host sleeps until it) |
-| `0x1000_4000` | Framebuffer: 320x200 XRGB8888 |
-| `0x1000_5000` | Keyboard: FIFO of key press/release events |
-| `0x8000_0000` | RAM (8 MB by default, `-ram MB` 8..64): kernel image, page-table pool, heap, per-hart 64 KB stacks (4 reserved) · user frame pool from `0x8040_0000` · BootInfo at the top |
-
-CSRs: the usual M-mode set plus `satp` (0x180). Non-standard on purpose: there is no S-mode, yet `satp`, the Sv32 walk and `sfence.vma` follow the privileged spec and translate U-mode accesses; M-mode is always physical. `sfence.vma` also flushes every hart's TLB.
-
-## Source layout
-```
-rv32os/
-├── main.cpp            machine front end: CLI, disk image, BootInfo, run loop      (host)
-├── rv32vm/             CPU (Machine, Cluster, Decoder, Executor), Bus, RAM, TLB    (host)
-│   └── devices/        CLINT, UART, BlockDevice, DebugPort, RTC, SysCon            (host)
-├── tools/              mkdisk + DiskImage: pack programs/*.elf into disk.img       (host)
-├── platform/           hardware contract: memory map, MMIO registers, CSR numbers, BootInfo, disk layout (both)
-├── kernel/             guest kernel                                                (kernel)
-│   ├── KMain.cpp       boot path: init → load programs → start                     (kernel)
-│   ├── Kernel.cpp      Kernel::handleTrap, guest memory access, panic              (kernel)
-│   ├── arch/           boot.S, trap.S, kernel.ld, KernelHeap                       (kernel)
-│   ├── common/         kernel policy constants, Logger, Stats                      (kernel)
-│   ├── hal/            MMIO / CSRAccess / PhysMem + device drivers                 (kernel)
-│   ├── klib/           Vector, HashMap, String, Queue, format, mem*                (kernel)
-│   ├── process/        Process, ProcessManager, ELF Loader                         (kernel)
-│   ├── thread/         Thread, TrapFrame                                           (kernel)
-│   ├── scheduler/      Scheduler and its policies (fair, round-robin)              (kernel)
-│   ├── memory/         VMM, PMM, Swap, page replacement, Sv32PageTable              (kernel)
-│   ├── sync/           Futex, WaitQueue, locks, Alarm                              (kernel)
-│   ├── syscall/        syscall IDs and handlers                                    (kernel)
-│   └── filesystem/     VFS, on-disk filesystem, console / disk file / pipe handles (kernel)
-├── user/
-│   ├── lib/            start.S, syscall wrappers, minimal libc                     (user)
-│   └── programs/       test programs → programs/*.elf                              (user)
-├── tests/isa/          bare-metal assembly tests for the machine (-raw)            (tests)
-└── scripts/            cross-compile, kernel check, test runners, user linker.ld   (build)
-```
-
-## How it runs
-### Boot
-```mermaid
-sequenceDiagram
-    participant H as Host main.cpp
-    participant B as boot.S
-    participant K as Kernel
-    participant U as User program
-    H->>H: load kernel.elf + disk.img, write BootInfo
-    H->>B: pc = 0x8000_0000, a1 = BootInfo
-    B->>K: stack, clear .bss, mtvec = trapEntry, kmain
-    K->>K: drivers, mount filesystem, load ELF headers
-    K->>U: arm timer, write satp, mret
-```
-
-### Every trap
-```mermaid
-sequenceDiagram
-    participant U as User thread
-    participant M as Machine
-    participant T as trap.S
-    participant K as Kernel handleTrap
-    U->>M: ecall / page fault / timer / UART
-    M->>T: mepc, mcause, mtval, jump to mtvec
-    T->>T: save registers in the thread's TrapFrame, switch to its kernel stack
-    T->>K: handleTrap
-    K->>K: handle the cause, may sleep or yield to the scheduler and continue later
-    K-->>T: the thread's TrapFrame
-    T->>U: restore registers, mret
-```
-
-| Trap | Kernel | Resumes |
-|---|---|---|
-| `ecall` | `SyscallHandler`, result in `a0` | next instruction |
-| page fault 12/13/15 | VMM: lazy ELF load, stack/heap growth or swap-in, then installs the Sv32 leaf; otherwise kills the process | same instruction |
-| timer (5000 ticks of `mtime`) | `Scheduler::preempt`: the READY thread with the smallest vruntime takes over if it is smaller than the running one's | next or same thread |
-| UART interrupt | wakes threads waiting for input | readers continue their `read` |
-| RTC alarm interrupt | wakes the threads whose `sleep_ms` is over | after the syscall |
-| disk interrupt | wakes the thread whose transfer finished, starts the next queued one | same place in the kernel later |
-| `read`, `join`, `join_process`, `futex_wait` that must wait | the thread sleeps in a `WaitQueue`; hart idles in `wfi` if nothing can run | same place in the kernel later |
-| exit_group, crash, `kill` | the process is marked killed, its sleeping threads wake up, each thread ends on its way back to U-mode | — |
-| last thread exits | stats to the debug port, SysCon power off | — |
-
-The policies are chosen in `kernel/common/SystemConfig.hpp`: `FairPolicy` or `RoundRobinPolicy` for scheduling, `ClockPolicy` or `FIFOPolicy` for page replacement.
-
-### Multi-core
-* Boot: hart 0 boots the kernel; the others park in `boot.S` until released through their `mtimecmp`, then run user threads from their own scheduler loops on their 64 KB stacks.
-* Kernel threads: every thread has a 16 KB kernel stack from the kernel heap (canary at the bottom), and `switchContext` moves a hart between it and the scheduler loop.
-* No big lock. Spinlocks (ticket locks, `MIE` = 0) are taken in the order process table, futex, leaves (one per shared structure), scheduler, log/UART, kernel heap; `LOCK_CHECK=1 bash build.sh` panics on a violation.
-* What may wait for the disk has a `SleepLock`, taken with no spinlock held: each process's address space, then each file handle, the file system directory.
-* A sleeper holds the lock of its condition until the scheduler lock has it on its wait queue, so no wake-up is lost.
-* Idle: a hart with no work disarms its timer and sleeps in `wfi`; a thread becoming READY kicks idle harts by setting their `mtimecmp` to 0.
-* A thread only ends itself: one on another hart notices that its process was killed at its next trap (the timer at the latest), and the last one closes the fds and frees the memory and the pid.
-* `sfence.vma` is broadcast to every hart's TLB; the UART, disk and RTC interrupts go to hart 0 only.
-* Stepping is deterministic: harts retire one instruction each, round-robin, on a shared bus.
-
-### A U-mode memory access
-```mermaid
-flowchart LR
-    VA["virtual address"] --> TLB{"TLB hit?"}
-    TLB -- yes --> PA["physical address"]
-    TLB -- no --> WALK["walk satp root → leaf<br/>set A / D"]
-    WALK -- ok --> FILL["fill TLB"] --> PA
-    WALK -- fault --> PF["page fault → kernel"]
-    PF --> VMM["VMM brings page in<br/>writes leaf + sfence.vma"]
-    VMM --> RETRY["retry instruction"]
-```
-
-The kernel keeps its own `PageTable` (HashMap) for swap slots, permissions and lazy loading; resident pages are mirrored into the per-process Sv32 table. ASID = pid. Eviction unmaps the page, fences it and reads the hardware D bit to decide whether to swap.
+| [System calls](docs/syscalls.md) | every system call: arguments, return value, errors |
+| [User programs](docs/user-programs.md) | the user library, writing a program, what each test program tests |
+| [Machine](docs/machine.md) | the emulator: CPU, MMU and TLB, harts, devices and their registers, options |
+| [Boot](docs/boot.md) | from loading `kernel.elf` to the first user instruction |
+| [Traps](docs/traps.md) | system calls, page faults and interrupts on their way through the kernel |
+| [Memory](docs/memory.md) | memory maps, demand paging, page replacement, swap, shared memory, kernel heap |
+| [Processes and threads](docs/processes.md) | ELF loading, scheduling, exit, kill and join |
+| [Synchronization](docs/synchronization.md) | kernel locks and their order, futexes, the user library on top of them |
+| [Files, pipes and disk](docs/filesystem.md) | VFS, disk format, file descriptors, console, pipes, disk driver |
+| [Web demo](docs/web.md) | how the machine runs in a browser |
+| [Source layout](docs/source-layout.md) | every directory and the important files |
 
 ## Toolchain
 * Host: CMake ≥ 3.10, C++17 g++
@@ -187,42 +90,7 @@ bash clean.sh
 * `-nogui`: no SDL2 window · `-fbdump PATH`: write the last presented frame as a P6 PPM · `-keys STR`: type STR into the keyboard FIFO at start
 * A program can take arguments: quote it with its arguments, e.g. `./rv32os "programs/doom.elf -timedemo demo1"` (argc/argv on its main stack).
 * Stdin is the console; end of input makes `read` return 0.
-* New program: add `user/programs/<name>.c` (only `user/lib/` available) and rebuild. Use Release unless debugging the machine.
-
-### Syscalls 18-30
-| ID | Call | Does |
-|---|---|---|
-| 18 | `SYS_FB_INFO` | writes `{width, height}` of the framebuffer |
-| 19 | `SYS_FB_PRESENT` | copies the pixel buffer to the framebuffer and shows the frame |
-| 20 | `SYS_KEY_POLL` | next key event from the keyboard FIFO |
-| 21 | `SYS_KILL` | ends the process with that pid, `join_process` then reports 137; -1 for a bad or finished pid |
-| 22 | `SYS_FUTEX_WAIT` | sleeps while the word at the address is the expected one: 0 when woken, -1 when it differs or the address is not aligned |
-| 23 | `SYS_FUTEX_WAKE` | wakes at most that many threads sleeping on the address (of the process, or of any process in `shm_map` memory), returns how many |
-| 24 | `SYS_SLEEP` | the thread sleeps for at least that many ms of real time, 0 is `SYS_YIELD`; a kill cuts it short |
-| 25 | `SYS_YIELD` | lets the next ready thread run |
-| 26 | `SYS_PIPE` | a 4 KB pipe, stores the read and the write fd; `read` sleeps while it is empty (0 once no write end is open), `write` sleeps until all fits (-1 once no read end is open), up to 4 KB are never interleaved; -1 past 32 pipes |
-| 27 | `SYS_CREATE_PROCESS_IO` | `SYS_CREATE_PROCESS` with fds of the caller as the child's fd 0 and 1, -1 keeps the console |
-| 28 | `SYS_SHM_MAP` | maps the named object (up to 1 MB, zeroed when new) at an address that is the same in every process, 0 when its size in pages differs or a limit is hit (16 objects, a quarter of the frame pool). Never swapped, not inherited, gone with its last user |
-| 29 | `SYS_SHM_UNMAP` | takes the object out of the process, 0 or -1 |
-| 30 | `SYS_NICE` | adds to the nice value of the process (-20..19, a lower one gets more CPU) and returns it; `create_process` children start at 0 |
-
-IDs 6 to 8 are unused.
-
-Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill`, `futex_wait`, `futex_wake`, `sleep_ms`, `yield`, `pipe`, `create_process_io`, `shm_map`, `shm_unmap`, `nice` in `user/lib/syscall.h`.
-
-### Synchronisation library
-`user/lib/sync.h`, all on futexes: a thread enters the kernel only to sleep or to wake another one.
-Across processes they work in `shm_map` memory (a futex there is one for all of them); the lock to use is a `sem_t` with 1, as the owner of a `mtx_t` is only unique inside a process.
-
-| Type | Calls |
-|---|---|
-| `mtx_t` | `mtx_lock`, `mtx_trylock`, `mtx_unlock` (-1 when not the owner) |
-| `cond_t` | `cond_wait`, `cond_signal`, `cond_broadcast` |
-| `sem_t` | `sem_init`, `sem_wait`, `sem_trywait`, `sem_post` |
-| `rwlock_t` | `rwlock_read_lock`, `rwlock_write_lock`, `rwlock_unlock` (waiting writers keep new readers out) |
-| `barrier_t` | `barrier_init`, `barrier_wait` (1 in one thread per round) |
-
-`mutex_create`, `mutex_lock` and `mutex_unlock` (`syscall.h`) work on an `mtx_t` from `malloc`, at most 65536 of them. A thread that ends releases the mutexes it holds. `malloc` and `free` are safe to call from several threads.
+* New program: add `user/programs/<name>.c` (only `user/lib/` available) and rebuild, see [User programs](docs/user-programs.md). Use Release unless debugging the machine.
 
 ### Doom
 Doom runs through [doomgeneric](https://github.com/ozkl/doomgeneric) (`user/doom/doomgeneric_rv32os.c`). The sources (pinned commit, into `third_party/`) and the shareware `doom1.wad` (into `build/`) are fetched, not committed.

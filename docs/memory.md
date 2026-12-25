@@ -1,0 +1,198 @@
+# Memory
+
+This part gives every process its own address space on top of a small amount of RAM. It decides which physical frame holds which page, brings pages in when they are first used, moves them to disk when RAM is full, and supplies the kernel's own allocations.
+
+| Piece | Code |
+|---|---|
+| Limits and addresses | [Common.hpp](../kernel/common/Common.hpp), [Platform.hpp](../platform/Platform.hpp), [kernel.ld](../kernel/arch/kernel.ld) |
+| Page faults, eviction, out of memory | [VirtualMemoryManager.cpp](../kernel/memory/VirtualMemoryManager.cpp) |
+| Physical frames | [PhysicalMemoryManager.cpp](../kernel/memory/PhysicalMemoryManager.cpp) |
+| Page table entries (software and hardware) | [PTE.hpp](../kernel/memory/PTE.hpp), [Sv32PageTable.cpp](../kernel/memory/Sv32PageTable.cpp) |
+| Replacement policies | [PageReplacementPolicy.cpp](../kernel/memory/PageReplacementPolicy.cpp) |
+| Swap | [SwapManager.cpp](../kernel/memory/SwapManager.cpp) |
+| `sbrk` | [Process.cpp](../kernel/process/Process.cpp) |
+| Shared memory | [SharedMemory.cpp](../kernel/memory/SharedMemory.cpp) |
+| Kernel heap | [KernelHeap.cpp](../kernel/arch/KernelHeap.cpp) |
+| TLB and page walk (machine side) | [TLB.cpp](../rv32vm/TLB.cpp), [Machine.cpp](../rv32vm/Machine.cpp) |
+
+## Physical memory
+
+RAM starts at `0x8000_0000`. It is 8 MB by default and up to 64 MB with `-ram`. The kernel runs in M-mode, which is never translated, so it reads and writes physical addresses directly.
+
+| Range | Content |
+|---|---|
+| from `0x8000_0000` | kernel image: `.text`, `.rodata`, `.init_array`, `.data`, `.bss` |
+| next 4 KB boundary, 672 KB | page table pool: 168 pages |
+| after the pool, up to `0x803C_0000` | kernel heap |
+| `0x803C_0000` to `0x8040_0000` | boot stacks of the harts, 64 KB each. Hart 0 has the highest one, hart 3 the lowest |
+| `0x8040_0000` to the end of RAM | frame pool for user pages: 1024 frames with 8 MB, 15360 with 64 MB |
+| last bytes of RAM | `BootInfo`, written by the machine. The kernel copies it before it hands out any frame |
+
+The pool and the heap start right after the image, so their addresses change with the size of the build. The linker script fails the build when less than 1 MB is left for the heap.
+
+The page table pool holds one root table per process slot plus one second-level table for each 4 MB of user space: 8 x (1 + 20) = 168 pages. That is the most that can ever be needed, so running out is a panic.
+
+## User address space
+
+Every process sees the same layout. Page 0 is never mapped, so a NULL access faults.
+
+| Range | Size | Content |
+|---|---|---|
+| `0x0000_0000` to `0x0000_1000` | 4 KB | unmapped |
+| `0x0000_1000` to `0x0100_0000` | 16 MB - 4 KB | ELF segments ([linker.ld](../scripts/linker.ld) puts them here) |
+| `0x0100_0000` to `0x0200_0000` | 16 MB | heap, grows upward with `sbrk` |
+| `0x0200_0000` to `0x023F_F000` | 4 MB - 4 KB | stack of thread 4 |
+| `0x023F_F000` to `0x0240_0000` | 4 KB | guard |
+| `0x0240_0000` to `0x027F_F000` | 4 MB - 4 KB | stack of thread 3 |
+| `0x027F_F000` to `0x0280_0000` | 4 KB | guard |
+| `0x0280_0000` to `0x02BF_F000` | 4 MB - 4 KB | stack of thread 2 |
+| `0x02BF_F000` to `0x02C0_0000` | 4 KB | guard |
+| `0x02C0_0000` to `0x02FF_F000` | 4 MB - 4 KB | stack of thread 1 |
+| `0x02FF_F000` to `0x0300_0000` | 4 KB | guard |
+| `0x0300_0000` to `0x0400_0000` | 16 MB | stack of thread 0 (main) |
+| `0x0400_0000` to `0x0500_0000` | 16 x 1 MB | shared memory, one fixed 1 MB window per object |
+
+Stacks grow downward. A stack page is only given to the range of a thread that exists. An access to a guard page, or to the range of a thread that was never created, kills the process. There is no guard between the stack of thread 4 and the top of the heap range: if the heap has grown all the way to `0x0200_0000`, an overflow of that stack runs into heap pages.
+
+## Two page tables
+
+Each process has two tables for the same pages.
+
+| Table | What it is | Who reads it |
+|---|---|---|
+| `PageTable` | a hash map from page number to `PTE` | only the kernel |
+| `Sv32PageTable` | the two-level tree of the RISC-V Sv32 format | the machine's MMU, through `satp` |
+
+The software `PTE` holds what the hardware format has no room for: the permissions of a page that is not resident, a `swapped` flag, and the swap slot (stored in `ppn` while the page is out). The hardware table holds only resident pages.
+
+A hardware leaf is written with `V`, `U` and `A` set, and `D` clear. The machine sets `D` on the first store and sets `A` again after the kernel has cleared it. Whenever the kernel replaces or removes a leaf, it first keeps the old `D` bit in `PTE.dirty`, so no write is forgotten.
+
+System calls do not go through the MMU. The kernel looks up the software table, faults the page in if needed, checks the permission and copies through the physical address, holding the process's address space lock meanwhile.
+
+### ASIDs and TLB flushes
+
+The ASID in `satp` is the pid. Each hart has a TLB with 64 entries, tagged with the ASID, so a switch between processes needs no flush.
+
+| Event | Flush |
+|---|---|
+| a page is mapped or unmapped | `sfence.vma` for that address and ASID |
+| Clock clears an `A` bit | the same, so that the next access walks the table and sets the bit again |
+| a process's memory is wiped | `sfence.vma` for its whole ASID, because the pid will be reused |
+
+On this machine `sfence.vma` flushes the TLBs of all harts ([Executor.cpp](../rv32vm/Executor.cpp)). That is not standard RISC-V, and it is why the kernel needs no shootdown interrupts.
+
+## Page faults
+
+Loading a program maps nothing. Every page arrives on its first use.
+
+```mermaid
+flowchart TD
+    F["page fault at address A"] --> R{"A at or above 0x0400_0000?"}
+    R -- "yes, and not mapped" --> K["kill the process"]
+    R -- no --> V{"page resident?"}
+    V -- "yes, access not allowed" --> K
+    V -- no --> S{"marked swapped?"}
+    S -- yes --> SI["take a frame, read the slot, free the slot"]
+    S -- no --> ST{"A in the stack of an existing thread?"}
+    ST -- yes --> Z["take a zeroed frame"]
+    ST -- no --> E{"A in an ELF segment?"}
+    E -- yes --> L["take a zeroed frame, read the file bytes of every segment on this page"]
+    E -- no --> H{"A in the heap, below the break?"}
+    H -- yes --> Z
+    H -- no --> K
+    SI --> M["write the Sv32 leaf, sfence.vma"]
+    Z --> M
+    L --> M
+    M --> C{"access allowed by the permissions?"}
+    C -- yes --> RT["retry the instruction"]
+    C -- no --> K
+```
+
+* Segments need not be page aligned. A page shared by two segments gets the bytes of both and the union of their permissions.
+* The part of a segment past its file size (`.bss`) stays zero.
+* A page of the stack or heap is readable and writable, not executable.
+* If another thread brought the page in first, the fault only rewrites the leaf and retries.
+
+## Frame allocation
+
+The frame manager keeps a free list and a table that records, for each frame, the owning pid and page number. Every new frame is zeroed, so no data leaks between processes. When the free list is empty the caller evicts a page and tries again.
+
+## Eviction
+
+```mermaid
+flowchart LR
+    A["no free frame"] --> B["policy picks a victim and locks its address space"]
+    B --> C["unmap, collect the D bit"]
+    C --> D{"read-only, or writable but never written and never swapped?"}
+    D -- yes --> E["drop it"]
+    D -- no --> F["write it to a swap slot"]
+    E --> G["frame is free"]
+    F --> G
+```
+
+A dropped page is rebuilt by the next fault: from the ELF file, or as zeros. A page that has been in swap once is always written out again, because its slot was freed when it came back.
+
+The policy only takes a victim whose address space it can lock without waiting. When nothing can be taken, the thread sleeps until some address space is unlocked.
+
+### Policies
+
+The policy is chosen at compile time in [SystemConfig.hpp](../kernel/common/SystemConfig.hpp). The default is Clock.
+
+| Policy | How it picks |
+|---|---|
+| `ClockPolicy` | A hand goes round the frames. In the first round a page with the `A` bit set is passed over and the bit is cleared. In the second round the bit is ignored |
+| `FIFOPolicy` | A queue in order of allocation. A frame that cannot be taken now goes to the back. Entries of freed frames are recognised by a generation number and discarded |
+
+Shared memory frames are unknown to both policies and are never evicted.
+
+## Swap
+
+Swap is the last 2048 blocks of the disk (8 MB), one page per slot. A bitmap records the slots in use. The search for a free slot starts after the last one taken, and freeing a lower slot moves the start back to it.
+
+### When swap is full
+
+With swap full nothing is evicted, not even a clean page: dropping only clean pages could drop, again and again, the page the faulting instruction needs next. Instead the kernel kills the process with the most pages, counting resident pages and swap slots (shared memory is not counted). It prints
+
+```
+[KERNEL] Out of memory: killed PID 1 (programs/x.elf), 9000 KB.
+```
+
+and `join_process` reports 137. While a killed process is still releasing its memory, no second one is chosen. The faulting process waits, unless it is the one being killed. If there is no process left to kill, the kernel panics.
+
+## `sbrk`
+
+`sbrk(n)` moves the program break and returns the old one. The break starts at `0x0100_0000` and must stay between there and `0x0200_0000`, otherwise the call returns -1. Growing only moves the break: frames arrive by page faults. Shrinking frees the frames and swap slots of every whole page above the new break. A partly used page stays.
+
+## Shared memory
+
+`shm_map(name, size)` maps a named object. `shm_unmap(addr)` takes it out again.
+
+* Object number *s* is always at `0x0400_0000 + s x 1 MB`, so a pointer into it means the same in every process.
+* All its frames are allocated and mapped at once, readable and writable, zeroed when the object is new. They are never swapped.
+* While the creator is still allocating, others that ask for the same name wait.
+* It is not inherited by a new process. It is destroyed when the last process that maps it unmaps it or exits.
+* Mapping an object twice in one process gives the same address. One `shm_unmap` removes it.
+
+`shm_map` returns 0 when:
+
+| Condition | Limit |
+|---|---|
+| size | 0, or more than 1 MB |
+| existing object | its size in pages differs |
+| number of objects | 16 |
+| total pages of all objects | a quarter of the frame pool: 256 pages (1 MB) with 8 MB of RAM |
+| memory | no frame could be had |
+
+## Kernel heap
+
+The heap backs `new` and `delete` in the kernel, and with them the kernel's containers. It also holds the 16 KB kernel stack of every thread and the buffer of every pipe.
+
+It is a first-fit allocator over a free list sorted by address. A block is split when the rest is large enough to be useful, and a freed block is merged with free neighbours. One spinlock protects it.
+
+Running out inside `new` is a kernel panic. Thread creation and pipe creation allocate directly and fail with an error instead.
+
+## Limits
+
+* 64 MB of private address space per process, 16 MB of it heap.
+* No `mmap`, no copy-on-write, and no sharing of code pages between processes running the same program.
+* Stack pages are not freed when a thread ends. A new thread in the same slot finds the old contents.
