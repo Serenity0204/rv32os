@@ -19,7 +19,7 @@ void Alarm::sleep(Word ms)
     while (later != nullptr && !Alarm::isBefore(wakeTime, later->getWakeTime())) later = later->getQueueNext();
     // the alarm is set before the thread is in the queue: nothing runs in between
     if (later == Alarm::sleepers.front()) RTC_HAL->setAlarm(wakeTime);
-    // a killed thread left the queue without the alarm knowing
+    // a killed or signalled thread left the queue without the alarm knowing
     if (Alarm::sleepers.sleepScheduled(nullptr, later)) return;
     SpinGuard guard(Scheduler::lock);
     Alarm::arm();

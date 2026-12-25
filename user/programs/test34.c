@@ -87,7 +87,7 @@ static void killCase(const char* commandLine, const char* what)
     sleep_ms(30);
     unsigned int start = time_ms();
     int status = -1;
-    check(kill(pid) == 0 && join_process(pid, &status) == 1 && status == KILLED, what);
+    check(kill(pid, SIGKILL) == 0 && join_process(pid, &status) == 1 && status == KILLED, what);
     check(time_ms() - start < SLACK, what);
 }
 

@@ -38,6 +38,8 @@
 #define SYS_GETPID 32
 #define SYS_EXEC 33
 #define SYS_DUP2 34
+#define SYS_SIGNAL 35
+#define SYS_SIGRETURN 36
 
 #define SEEK_SET 0
 #define SEEK_CUR 1
@@ -128,8 +130,22 @@ int exec(const char* commandLine);
 int create_process_io(const char* commandLine, int in, int out);
 // fds[0] reads what is written to fds[1]; -1 when there are too many pipes
 int pipe(int fds[2]);
-// ends the process, join_process then reports 137; -1 when there is no such process
-int kill(int pid);
+// signals are 1..31
+#define SIGINT 2
+#define SIGKILL 9
+#define SIGUSR1 10
+#define SIGUSR2 12
+#define SIGTERM 15
+
+typedef void (*sighandler_t)(int);
+#define SIG_DFL ((sighandler_t)0)
+#define SIG_IGN ((sighandler_t)1)
+#define SIG_ERR ((sighandler_t)-1)
+
+// sets what a signal does to this process and returns the old setting; SIG_ERR for SIGKILL or a bad argument
+sighandler_t signal(int signum, sighandler_t handler);
+// SIG_DFL (and SIGKILL always) ends the process, join_process then reports 128 + signum; -1 for a bad pid or signal
+int kill(int pid, int signum);
 
 // maps the named shared object, zeroed when it is new: NULL when size is 0 or over 1 MB, the object has another
 // size in pages, or there are too many or too much. it goes away with the last process that maps it

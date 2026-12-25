@@ -399,6 +399,12 @@ run_sleep_test() {
         "+[Main] SUCCESS: sleep and yield." \
         "-FAILURE" \
         "+Process 0 (Group Exit) terminated with code 0"
+    run_test test41 60 "" "programs/test41.elf" \
+        "+[Handler] printf with signal 2" \
+        "+[Handler] write" \
+        "+[Main] SUCCESS: signals." \
+        "-FAILURE" \
+        "+Process 0 (Group Exit) terminated with code 0"
 }
 
 run_sleep_test
@@ -482,6 +488,39 @@ run_stdin_test() {
 }
 
 run_stdin_test
+
+# a signal interrupts a console read: the line is typed only after the handler has run
+run_signal_console_test() {
+    local name="test41_console"
+    local limit=20
+    if [ "$SELECTED" != "  " ] && [[ "$SELECTED" != *" $name "* ]]; then return; fi
+    local out="$OUT_DIR/$name.out"
+    local fifo="$OUT_DIR/$name.fifo"
+    rm -f "$fifo"
+    mkfifo "$fifo"
+
+    local start end status elapsed
+    start=$(date +%s.%N)
+    timeout "$limit" $BIN "programs/test41.elf console" -logs $CORES_ARG $RUN_ARGS < "$fifo" > "$out" 2>&1 &
+    local pid=$!
+    exec 3> "$fifo"
+
+    local tries=0
+    while ! grep -qF "[Console] handler" "$out" && [ $tries -lt 150 ]; do
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+    ( trap '' PIPE; printf 'hello\n' >&3 ) 2> /dev/null
+    exec 3>&-
+    wait $pid
+    status=$?
+    end=$(date +%s.%N)
+    elapsed=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", e - s }')
+    check_test "$name" "$limit" "$out" "$status" "$elapsed" "" \
+        "+[Console] handler" "+[Console] SUCCESS" "-FAILURE" "+terminated with code 0"
+}
+
+run_signal_console_test
 
 SUITE_END=$(date +%s.%N)
 TOTAL=$(awk -v s="$SUITE_START" -v e="$SUITE_END" 'BEGIN { printf "%.2f", e - s }')

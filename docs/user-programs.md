@@ -6,7 +6,7 @@ User programs are C programs that run in user mode on top of the kernel. There i
 
 | Files | Contents |
 |---|---|
-| [start.S](../user/lib/start.S) | `_start`: points `tp` at the main thread's data, calls `main`, then `exit` with its result |
+| [start.S](../user/lib/start.S) | `_start`: points `tp` at the main thread's data, calls `main`, then `exit` with its result; the stub a signal handler returns to |
 | [syscall.h](../user/lib/syscall.h), [syscall.c](../user/lib/syscall.c), [sysdef.h](../user/lib/sysdef.h) | one wrapper per system call, `mutex_t` prototypes, key codes, the `ecall` macros |
 | [sync.h](../user/lib/sync.h), [sync.c](../user/lib/sync.c) | mutex, condition variable, semaphore, rwlock, barrier |
 | [stdio.h](../user/lib/stdio.h), [stdio.c](../user/lib/stdio.c), [file.c](../user/lib/file.c) | console helpers, `FILE` functions, `printf` and `scanf` |
@@ -30,6 +30,24 @@ Their behaviour is described in [synchronization.md](synchronization.md).
 
 ### fork
 `fork` and `getpid` are in `syscall.h`. The child has the calling thread only, and the library does nothing to its state: a `malloc` lock or a mutex that another thread held stays locked, as in POSIX. Call `fork` when no other thread is in the middle of such a call, or use only what needs no lock until the child exits.
+
+### Signals
+`signal` and `kill` are in `syscall.h` ([system calls](syscalls.md#signals)).
+
+```c
+static volatile int stop = 0;
+
+static void onTerm(int signum)
+{
+    stop = 1;
+}
+
+// in main
+signal(SIGTERM, onTerm);
+while (!stop) work(); // another process: kill(pid, SIGTERM)
+```
+
+A handler may use `write` and `printf`, but no lock that the code it interrupts may hold, so no `malloc`.
 
 ### exec and pipelines
 `exec` and `dup2` are in `syscall.h`. With `fork` they connect programs, here two filters as in `a | b`:
@@ -210,7 +228,7 @@ bash build.sh                     # builds programs/doom.elf and puts the WAD on
 | [test24](../user/programs/test24.c) | a new process gets a fresh console even if the slot's last user closed or replaced fd 1 |
 | [test25](../user/programs/test25.c) | `sbrk` shrinking frees memory, and reading above the break crashes |
 | [test26](../user/programs/test26.c) | a deadlock: the kernel lists the blocked threads and powers off with code 1 |
-| [test27](../user/programs/test27.c) | `kill` in every kind of wait, exit code 137, slot and page table reuse |
+| [test27](../user/programs/test27.c) | `SIGKILL` in every kind of wait, exit code 137, slot and page table reuse |
 | [test28](../user/programs/test28.c) | `futex_wait` and `futex_wake`, `mtx_t` ownership and `trylock`, many mutexes |
 | [test29](../user/programs/test29.c) | condition variable, semaphore, rwlock, barrier |
 | [test30](../user/programs/test30.c) | `malloc`, `realloc`, `calloc` and `free` from four threads |
@@ -224,5 +242,6 @@ bash build.sh                     # builds programs/doom.elf and puts the WAD on
 | [test38](../user/programs/test38.c) | `fork` and `getpid`: private memory, shared files, pipes and shared memory, threads, `kill`, no free slot |
 | [test39](../user/programs/test39.c) | copy-on-write under memory pressure, with pages in swap at the `fork`; with `oom`, out of memory among processes that share pages |
 | [test40](../user/programs/test40.c) | `exec` and `dup2`: what is kept and what is gone, refusals, many `exec`s in a row, `kill` during `exec`, redirected stdin and stdout |
+| [test41](../user/programs/test41.c) | signals: handlers and registers, default actions, blocked calls that start again, handlers and `fork`/`exec`, many signals under locks; with `console`, an interrupted console read |
 
-The runner also has `test39_oom` (test39 with `oom`), `test4_eof` (test4 with no input), `smp` (test20 and test10 on four harts), `stdin_idle` (others finish while test4 waits for input) and, when `programs/doom.elf` exists, `doom` (50 timedemo frames).
+The runner also has `test39_oom` (test39 with `oom`), `test4_eof` (test4 with no input), `smp` (test20 and test10 on four harts), `stdin_idle` (others finish while test4 waits for input), `test41_console` (test41 with `console`) and, when `programs/doom.elf` exists, `doom` (50 timedemo frames).

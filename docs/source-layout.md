@@ -170,7 +170,7 @@ Freestanding C++17, no standard library. A `.hpp` without a `.cpp` below is head
 
 | File | Content |
 |---|---|
-| [start.S](../user/lib/start.S) | program entry: call `main`, then `exit` |
+| [start.S](../user/lib/start.S) | program entry: call `main`, then `exit`; the return stub of signal handlers |
 | [syscall.c](../user/lib/syscall.c), [syscall.h](../user/lib/syscall.h), [sysdef.h](../user/lib/sysdef.h) | syscall wrappers and the `ecall` macros |
 | [sync.c](../user/lib/sync.c), [sync.h](../user/lib/sync.h) | mutex, condition variable, semaphore, rwlock, barrier on futexes |
 | [stdio.c](../user/lib/stdio.c), [file.c](../user/lib/file.c), [stdio.h](../user/lib/stdio.h) | console helpers, `FILE*`, printf and scanf |

@@ -1,4 +1,4 @@
-// kill(pid): children in every kind of wait end with status 137 and give their pid slot back.
+// kill(pid, SIGKILL): children in every kind of wait end with status 137 and give their pid slot back.
 #include "stdio.h"
 #include "syscall.h"
 
@@ -80,7 +80,7 @@ static int child(char** argv)
         futex_wait(&word, 0);
     }
     if (mode == 'w') join_process(argv[2][0] - '0', 0); // wait for another process
-    if (mode == 'k') kill(argv[2][0] - '0'); // kill itself
+    if (mode == 'k') kill(argv[2][0] - '0', SIGKILL); // kill itself
     if (mode == 'f') // files: an open file and a second thread
     {
         if (open(FILE_NAME) < 0) return 1;
@@ -112,7 +112,7 @@ static int run(const char* commandLine, int expected)
 static void killAndJoin(int pid, const char* what)
 {
     int status = -1;
-    check(kill(pid) == 0 && join_process(pid, &status) == 1 && status == KILLED, what);
+    check(kill(pid, SIGKILL) == 0 && join_process(pid, &status) == 1 && status == KILLED, what);
 }
 
 // starts a child, lets it run for a while, kills it and expects its slot to be free again
@@ -133,7 +133,7 @@ int main(int argc, char** argv)
     int fd = open(FILE_NAME);
     check(fd >= 0 && write(fd, "parent", 6) == 6, "open the file");
 
-    check(kill(-1) == -1 && kill(99) == -1, "kill of a bad pid");
+    check(kill(-1, SIGKILL) == -1 && kill(99, SIGKILL) == -1, "kill of a bad pid");
 
     killCase(PROGRAM "spin", SETTLE, "kill a spinning child");
     killCase(PROGRAM "read", SETTLE, "kill a child that reads the console");
@@ -143,7 +143,7 @@ int main(int argc, char** argv)
     killCase(PROGRAM "files", SETTLE, "kill a child with an open file");
     killCase(PROGRAM "spin", 0, "kill a child that was just created");
     killCase(PROGRAM "mutex", 0, "kill a mutex child that was just created");
-    check(kill(1) == -1, "kill of a finished pid");
+    check(kill(1, SIGKILL) == -1, "kill of a finished pid");
 
     int target = create_process(PROGRAM "spin");
     int waiter = create_process(PROGRAM "wait 1");
@@ -164,8 +164,8 @@ int main(int argc, char** argv)
     {
         pid = create_process(PROGRAM "spin");
         delay(i * SETTLE / 100);
-        int first = kill(pid);
-        int second = kill(pid);
+        int first = kill(pid, SIGKILL);
+        int second = kill(pid, SIGKILL);
         if (second == 0) stillEnding++;
         status = -1;
         check(first == 0 && (second == 0 || second == -1) && join_process(pid, &status) == 1 && status == KILLED, "kill twice");
@@ -180,7 +180,7 @@ int main(int argc, char** argv)
     {
         pid = create_process(PROGRAM "group");
         delay(i * SETTLE / 20);
-        int result = kill(pid);
+        int result = kill(pid, SIGKILL);
         status = -1;
         int joined = join_process(pid, &status);
         check(joined == 1 && ((result == 0 && (status == KILLED || status == 5)) || (result == -1 && status == 5)), "kill against exit_group");
@@ -194,7 +194,7 @@ int main(int argc, char** argv)
     {
         pid = create_process(PROGRAM "join");
         status = -1;
-        if (pid != 1 || kill(pid) != 0 || join_process(pid, &status) != 1 || status != KILLED)
+        if (pid != 1 || kill(pid, SIGKILL) != 0 || join_process(pid, &status) != 1 || status != KILLED)
         {
             check(0, "create, kill, join loop");
             break;

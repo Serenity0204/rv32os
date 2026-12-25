@@ -7,3 +7,9 @@ _start:
     call main
     call exit
     j .
+
+# a signal handler returns here
+.global sigreturnTrampoline
+sigreturnTrampoline:
+    li a7, 36 # SYS_SIGRETURN
+    ecall

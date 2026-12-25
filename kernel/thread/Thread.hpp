@@ -47,6 +47,13 @@ private:
         // RTC time at which sleep_ms ends
         Word wakeTime;
         WaitQueue joinWaiters;
+        // bit n: signal n waits to be delivered; under the scheduler lock
+        Word pendingSignals;
+        // a handler runs: savedFrame is what sigreturn goes back to
+        bool inHandler;
+        TrapFrame savedFrame;
+        // a signal cut the current syscall's sleep short
+        bool interrupted;
         // weighted time it ran, for the fair scheduling policy
         uint64_t vruntime;
 
@@ -66,6 +73,10 @@ private:
                                                                futexKey(),
                                                                wakeTime(0),
                                                                joinWaiters(),
+                                                               pendingSignals(0),
+                                                               inHandler(false),
+                                                               savedFrame(),
+                                                               interrupted(false),
                                                                vruntime(0)
         {
             this->frame.pc = entryPC;
@@ -115,6 +126,26 @@ public:
     inline void setWakeTime(Word time) { this->tcb->wakeTime = time; }
     inline uint64_t getVruntime() const { return this->tcb->vruntime; }
     inline void setVruntime(uint64_t value) { this->tcb->vruntime = value; }
+
+public:
+    // signals
+    inline void addPendingSignals(Word signals) { this->tcb->pendingSignals |= signals; }
+    Word takePendingSignals();
+    // none is delivered while a handler runs
+    inline bool hasDeliverableSignal() const { return this->tcb->pendingSignals != 0 && !this->tcb->inHandler; }
+    // the lowest deliverable one, no longer pending; 0 when there is none
+    int takeSignal();
+    inline bool isInHandler() const { return this->tcb->inHandler; }
+    // saves the trap frame and makes it call handler(signum), which returns to trampoline
+    void enterHandler(int signum, Addr handler, Addr trampoline);
+    // sigreturn: back to the saved trap frame
+    void leaveHandler();
+    // exec: the program the handler interrupted is gone
+    inline void dropHandler() { this->tcb->inHandler = false; }
+    // fork inside a handler: the child is inside it too
+    void copyHandlerState(const Thread& parent);
+    inline bool isInterrupted() const { return this->tcb->interrupted; }
+    inline void setInterrupted(bool value) { this->tcb->interrupted = value; }
 
 private:
     TCB* tcb;

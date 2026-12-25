@@ -217,7 +217,7 @@ static void killBlocked(void)
     int pid = create_process(PROGRAM "block");
     delay(SETTLE);
     int status = -1;
-    check(pid > 0 && kill(pid) == 0 && join_process(pid, &status) == 1 && status == KILLED, "kill a blocked reader");
+    check(pid > 0 && kill(pid, SIGKILL) == 0 && join_process(pid, &status) == 1 && status == KILLED, "kill a blocked reader");
 }
 
 static void limit(void)

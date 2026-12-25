@@ -5,7 +5,7 @@ This part runs programs. It loads an ELF file into a process, gives the process 
 | Piece | Code |
 |---|---|
 | Process, its thread and fd tables | [Process.hpp](../kernel/process/Process.hpp), [Process.cpp](../kernel/process/Process.cpp) |
-| Process slots, exit and kill | [ProcessManager.cpp](../kernel/process/ProcessManager.cpp) |
+| Process slots, exit, kill and signals | [ProcessManager.cpp](../kernel/process/ProcessManager.cpp) |
 | ELF loader and arguments | [Loader.cpp](../kernel/process/Loader.cpp) |
 | Thread | [Thread.hpp](../kernel/thread/Thread.hpp), [TrapFrame.hpp](../kernel/thread/TrapFrame.hpp), [Context.hpp](../kernel/thread/Context.hpp) |
 | Trap entry and context switch | [trap.S](../kernel/arch/trap.S), [switch.S](../kernel/arch/switch.S) |
@@ -23,6 +23,7 @@ A process is what its threads share.
 | fd table | 1024 entries, 0 to 2 start as the console |
 | executable | kept open, because pages are loaded from it on demand |
 | nice value | the scheduling weight of each of its threads |
+| signal settings | default, ignore or a handler for each [signal](#signals) |
 | state for ending | killed flag, exit code, reason (exit, crash or kill) |
 
 ### Slots and pids
@@ -55,7 +56,7 @@ A failed load returns -1. If a program named on the command line fails to load, 
 1. A free slot other than 0 is claimed, the same way the loader does it.
 2. The child takes another reference to the executable and to every open file.
 3. With the parent's and then the child's address space lock held, the page table, segments, program break and page count are copied. Frames and swap slots get a second user ([copy-on-write](memory.md#copy-on-write)), and shared memory objects learn about the child. Before this, the kernel checks that it has the memory for the child's page table: running out in the middle would be a panic.
-4. The child's main thread gets the registers of the caller, `a0` = 0 and the `pc` after the `ecall`, and a kernel stack of its own.
+4. The child's main thread gets the registers of the caller, `a0` = 0 and the `pc` after the `ecall`, and a kernel stack of its own. It gets the [signal](#signals) settings and, when the caller is in a handler, is in it too. No signal is pending.
 5. The thread becomes READY.
 
 A child that is killed before it first runs ends like any other thread. A parent killed during the call does not affect the child. If a step fails, the child gives back what it took and `fork` returns -1.
@@ -68,7 +69,7 @@ A child that is killed before it first runs ends like any other thread. A parent
 2. No way back from here. The memory is freed as at the end of a process, shared memory included, and the executable, segments, program break and name are replaced. Finished threads give up their slots.
 3. The registers are zeroed, `pc` is the entry point and `sp` the top of the main stack. The arguments are written as for a new program. If there is no memory for them, the process ends.
 
-The pid, the fds, the nice value and the statistics stay, and so does whoever waits in `join_process`. The page tables are emptied and the TLB entries of the pid flushed, so the same `satp` leads to the new program. A kill during the call takes effect on the way out, as usual.
+The pid, the fds, the nice value and the statistics stay, and so does whoever waits in `join_process`. Signals with a handler go back to the default, ignored ones stay ignored, pending ones stay pending. The page tables are emptied and the TLB entries of the pid flushed, so the same `satp` leads to the new program. A kill during the call takes effect on the way out, as usual.
 
 With `fork` and [`dup2`](syscalls.md#34-dup2), `exec` starts a program with any fds: see [process I/O](filesystem.md#process-io).
 
@@ -104,7 +105,7 @@ stateDiagram-v2
     TERMINATED --> [*]
 ```
 
-A thread blocks in `read` (console or pipe), `write` (full pipe), `thread_join`, `join_process`, `futex_wait`, `sleep_ms`, on a disk transfer, and on a kernel sleep lock. A kill wakes a sleeping thread at once, except from a disk transfer or a sleep lock.
+A thread blocks in `read` (console or pipe), `write` (full pipe), `thread_join`, `join_process`, `futex_wait`, `sleep_ms`, on a disk transfer, and on a kernel sleep lock. A kill wakes a sleeping thread at once, except from a disk transfer or a sleep lock; a [signal](#signals) with a handler wakes it from the same sleeps.
 
 ## Traps and the context switch
 
@@ -175,7 +176,7 @@ Every way a process ends uses the same path.
 | `exit(code)`, or return from `main` | `code` |
 | the last thread calls `thread_exit(code)` | `code` |
 | crash (bad access, illegal instruction or other fatal trap) | -1 |
-| `kill(pid)` | 137 |
+| [signal](#signals) with the default action | 128 + the signal number, 137 for `SIGKILL` |
 | out of memory | 137 |
 
 ```mermaid
@@ -190,6 +191,44 @@ A thread only ever ends itself. One that runs on another hart notices at its nex
 
 `thread_exit` first releases the mutexes the thread holds (in the user library).
 
+## Signals
+
+A process sends a signal with `kill(pid, signum)`; `signal(signum, handler)` says what it does: the default (end the process), ignore, or run a handler ([syscalls.md](syscalls.md#signals)). The settings are the process's. A pending signal is one thread's.
+
+* **Default and ignore** are acted on at once, in `kill`: the process [ends](#ending), or nothing happens.
+* **With a handler** the signal becomes pending for the first live thread (lowest tid), normally the main thread. Pending signals are a set: one that is sent twice before it is delivered runs the handler once. A thread that ends passes its pending signals to the next one.
+* A thread that sleeps in an interruptible call and is not in a handler is woken.
+
+The handler starts where every thread returns to user mode, `enterUser`, so it runs on the thread itself and on its stack:
+
+```mermaid
+sequenceDiagram
+    participant S as sender
+    participant K as kernel
+    participant T as target thread
+    S->>K: kill(pid, signum)
+    K->>K: post the signal, wake the thread if it sleeps
+    T->>K: any trap, or the interrupted call returns
+    K->>K: enterUser: take the lowest pending signal, save the TrapFrame
+    K->>T: mret to the handler: a0 = signum, ra = stub, sp aligned to 16
+    T->>T: handler(signum) returns into the stub
+    T->>K: sigreturn
+    K->>K: restore the TrapFrame, deliver the next pending signal if any
+    K->>T: mret to where the thread was
+```
+
+The setting is looked up again at delivery, so a signal that was changed to ignored meanwhile is dropped, and one changed to the default ends the process. All registers are restored by `sigreturn`; `gp` and `tp` are not changed for the handler. A stack that cannot take the handler faults and the process ends as on any bad access. A trap drops the LR reservation, so an `sc` of the interrupted code fails after a handler.
+
+A handler does not nest: signals wait until it returns, and its sleeping calls are not interrupted. A handler may leave with `thread_exit`, `exit` or `exec`. An interrupted system call is [started again](syscalls.md#signals-and-sleeping-calls).
+
+A handler runs on top of whatever the thread was doing. If it takes a lock that the interrupted code holds, `malloc`'s included, it deadlocks.
+
+### Limits
+* No `SIGSEGV`, `SIGCHLD` or `SIGPIPE`, no masks, no Ctrl-C: the kernel sends no signals itself, and a crash ends the process directly.
+* A signal cannot be aimed at a thread.
+* A thread that is signalled again and again, faster than the handler runs, makes no progress outside it.
+* A handler that runs in a new thread before the library has set its `tp` (possible only when all lower threads have ended) must not use a `mtx_t`.
+
 ## Join
 
 | Call | Returns |
@@ -197,7 +236,7 @@ A thread only ever ends itself. One that runs on another hart notices at its nex
 | `thread_join(tid)` | the thread's exit code, after waiting if needed. -1 for an unknown tid, for itself, or for a thread already joined |
 | `join_process(pid, &status)` | 1, and writes the exit code to `status` if it is not NULL. -1 for itself or for a pid that is neither running nor finished |
 
-Any process may join any other, and several may wait for the same one. A thread can be joined only once.
+Any process may join any other, and several may wait for the same one. A thread can be joined only once, and only one thread may wait for it: one that a signal takes out of the wait no longer counts.
 
 A program's exit code is not passed on to the host: the machine powers off with 0 after the last thread, whatever the programs returned.
 
@@ -233,4 +272,4 @@ Each finished process also gets a line `pid name percent` (its share of all user
 | threads per process | 5 |
 | programs on the command line | 8 |
 
-There are no signals, and after `fork` no parent and child relationship: either side may end first and any process may join any other.
+Signals are [limited](#limits), and after `fork` there is no parent and child relationship: either side may end first and any process may join any other.

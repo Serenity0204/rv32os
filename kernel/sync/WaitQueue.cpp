@@ -31,13 +31,18 @@ bool WaitQueue::sleepScheduled(Word* value, Thread* before)
 {
     Thread* self = K_PROC_MANAGER->getCurrentThread();
     bool woken = !self->getProcess()->isKilled();
+    if (woken && self->hasDeliverableSignal())
+    {
+        self->setInterrupted(true);
+        woken = false;
+    }
     if (woken)
     {
         self->setState(ThreadState::BLOCKED);
         this->threads.push(self, before);
         K_SCHEDULER->switchOut();
-        // a wake-up by the kill passes no value
-        woken = !self->getProcess()->isKilled();
+        // a wake-up by a kill or a signal passes no value
+        woken = !self->getProcess()->isKilled() && !self->isInterrupted();
         if (woken && value != nullptr) *value = self->getWakeValue();
     }
     Scheduler::lock.release();

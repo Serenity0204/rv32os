@@ -27,7 +27,7 @@ flowchart TD
     X --> Q{"quantum over?"}
     Q -- yes --> PR["preempt: maybe switch to another thread"]
     Q -- no --> EU
-    PR --> EU["enterUser: end the thread if<br/>its process was killed, arm timer"]
+    PR --> EU["enterUser: start a signal handler,<br/>end the thread if its process was killed,<br/>arm timer"]
     EU --> R["trapReturn: mscratch = frame,<br/>restore registers, mret"]
     R --> U
 ```
@@ -66,7 +66,7 @@ First the instructions the thread ran in U-mode are added to its process and to 
 
 | Cause | What happens | Resumes at |
 |---|---|---|
-| `ecall` from U (8) | id from `a7`, arguments from `a0`-`a5`, `SyscallHandler::dispatch`, result in `a0`, `pc += 4`; not after a successful `exec`, which has set the registers itself | the next instruction, or the entry of the new program |
+| `ecall` from U (8) | id from `a7`, arguments from `a0`-`a5`, `SyscallHandler::dispatch`, result in `a0`, `pc += 4`; not after a successful `exec` or `sigreturn`, which have set the registers, nor when a signal interrupted the call | the next instruction, the entry of the new program, where the handler interrupted, or the same `ecall` after the handler |
 | page fault (12, 13, 15) | see below | the same instruction |
 | timer interrupt | nothing in the switch; handled by the quantum check after it | |
 | external interrupt | the hart claims its sources from the PLIC and serves them | where it was |
@@ -90,9 +90,13 @@ The handlers take their own locks, so they do not care which hart runs them. Dis
 
 ## Where a killed thread ends
 
-A process is killed by `kill`, `exit`, a crash or lack of memory. Killing marks it and wakes its sleeping threads, except those waiting for a disk transfer or an internal lock. No thread is ever stopped from outside.
+A process is killed by `exit`, a crash, lack of memory or a signal with the default action (`kill`). Killing marks it and wakes its sleeping threads, except those waiting for a disk transfer or an internal lock. No thread is ever stopped from outside.
 
 Each thread ends itself in `enterUser`, the single way back to U-mode: if its process is killed, it calls `exitThread`, which never returns. A thread running on another hart notices at its next trap, at the latest the next timer interrupt. The last thread closes the files, frees the memory and releases the process slot.
+
+## Signal handlers
+
+`enterUser` is also where a pending [signal](processes.md#signals) is delivered, for any kind of trap. The kernel keeps a copy of the TrapFrame in the thread and changes the frame so that `mret` enters the handler; `sigreturn` puts the copy back. The machine drops the LR reservation on a trap and on `mret` ([machine.md](machine.md)), so an `lr`/`sc` pair around a handler fails.
 
 ## Idle harts
 

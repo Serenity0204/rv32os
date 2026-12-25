@@ -11,9 +11,9 @@ public:
     // nullptr when there are MAX_PIPES already or no memory
     static Pipe* create();
 
-    // sleeps while the pipe is empty and can be written: what is there, 0 at the end or on a kill
+    // sleeps while the pipe is empty and can be written: what is there, 0 at the end, on a kill or a signal
     int read(Byte* data, size_t size);
-    // sleeps until all of size (at most PIPE_SIZE) fits, so it is never interleaved: size, -1 without a reader or on a kill
+    // sleeps until all of size (at most PIPE_SIZE) fits, so it is never interleaved: size, -1 without a reader, on a kill or a signal
     int write(const Byte* data, size_t size);
     void closeReader();
     void closeWriter();

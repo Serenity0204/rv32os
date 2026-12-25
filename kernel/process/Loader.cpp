@@ -187,6 +187,11 @@ bool Loader::exec(const klib::String& commandLine)
     // no way back: the old program goes
     process->replaceExecutable(file);
     process->renameAndDropThreads(argv[0]);
+    {
+        SpinGuard guard(ProcessManager::lock);
+        process->resetSignalHandlers(true);
+    }
+    self->dropHandler();
     Loader::installSegments(process, image);
 
     TrapFrame& frame = self->getTrapFrame();

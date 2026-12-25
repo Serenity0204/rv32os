@@ -9,7 +9,8 @@ class WaitQueue
 {
 public:
     // the current thread sleeps here, value gets what its waker passed; lock is released while it sleeps
-    // false when its process is killed (then it may not sleep at all): the caller returns early
+    // false when its process is killed or a signal is to be delivered (then it may not sleep at all): the caller
+    // returns early. after a signal the syscall runs again, so the caller leaves nothing behind that would break it
     bool sleep(Spinlock& lock, Word* value = nullptr);
     // a kill does not cut this one short
     void sleepUninterruptible(Spinlock& lock);

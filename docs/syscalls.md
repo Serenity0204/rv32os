@@ -1,6 +1,6 @@
 # System calls
 
-A system call is how a user program asks the kernel for something it cannot do itself: end, create threads and processes, sleep, do I/O, get memory. This page describes all 32 of them. The numbers are in [SyscallDefinition.hpp](../kernel/syscall/SyscallDefinition.hpp), the handlers in [SyscallHandler.cpp](../kernel/syscall/SyscallHandler.cpp), and the C wrappers in [syscall.h](../user/lib/syscall.h) and [syscall.c](../user/lib/syscall.c). The library built on top of them is in [user-programs.md](user-programs.md).
+A system call is how a user program asks the kernel for something it cannot do itself: end, create threads and processes, sleep, do I/O, get memory. This page describes all 34 of them. The numbers are in [SyscallDefinition.hpp](../kernel/syscall/SyscallDefinition.hpp), the handlers in [SyscallHandler.cpp](../kernel/syscall/SyscallHandler.cpp), and the C wrappers in [syscall.h](../user/lib/syscall.h) and [syscall.c](../user/lib/syscall.c). The library built on top of them is in [user-programs.md](user-programs.md).
 
 ## Calling convention
 
@@ -22,11 +22,11 @@ flowchart LR
 ```
 
 * A number that is not in the table returns -1.
-* A successful `exec` does not return: the registers are those of the new program, so the kernel writes no result and does not step over the `ecall`.
+* A successful `exec` does not return: the registers are those of the new program, so the kernel writes no result and does not step over the `ecall`. `sigreturn` puts back saved registers the same way, and a call that a signal [interrupts](#signals-and-sleeping-calls) leaves them alone.
 * **Pointers.** The kernel does not use a user pointer directly. It looks up each page it touches in the process's page table, brings the page in if needed, and checks the permission. A bad pointer (unmapped, or a write to a read-only page) ends the whole process with exit code -1, as a segmentation fault does.
 * A pointer that is not touched is not checked. For example `read(fd, bad, 0)` returns 0.
 * **Strings** (file names, command lines, object names) are read up to 128 characters before the terminating NUL. A longer one makes the call fail without ending the process.
-* **Sleeping.** A call "can sleep" when the thread may give up its hart inside the kernel. Every call that takes a pointer can sleep, because the page may have to come from disk. A `kill` or `exit` wakes a thread that sleeps in `thread_join`, `join_process`, `futex_wait`, `sleep_ms`, `read`, a pipe `write` or a waiting `shm_map`; the thread then ends without returning to the program. A disk transfer is never cut short.
+* **Sleeping.** A call "can sleep" when the thread may give up its hart inside the kernel. Every call that takes a pointer can sleep, because the page may have to come from disk. A `kill` or `exit` wakes a thread that sleeps in `thread_join`, `join_process`, `futex_wait`, `sleep_ms`, `read`, a pipe `write` or a waiting `shm_map`; the thread then ends without returning to the program. A disk transfer is never cut short. A signal with a handler [interrupts the same calls](#signals-and-sleeping-calls).
 * The kernel itself is not preempted. A timer tick that arrives during a call takes effect on the way back to user mode.
 
 ## Overview
@@ -51,7 +51,7 @@ flowchart LR
 | 18 | `SYS_FB_INFO` | `fb_info` | framebuffer size |
 | 19 | `SYS_FB_PRESENT` | `fb_present` | shows a frame |
 | 20 | `SYS_KEY_POLL` | `key_poll` | next keyboard event |
-| 21 | `SYS_KILL` | `kill` | ends another process |
+| 21 | `SYS_KILL` | `kill` | sends a signal to a process |
 | 22 | `SYS_FUTEX_WAIT` | `futex_wait` | sleeps on a word |
 | 23 | `SYS_FUTEX_WAKE` | `futex_wake` | wakes sleepers of a word |
 | 24 | `SYS_SLEEP` | `sleep_ms` | sleeps for a time |
@@ -65,6 +65,8 @@ flowchart LR
 | 32 | `SYS_GETPID` | `getpid` | the caller's pid |
 | 33 | `SYS_EXEC` | `exec` | replaces the program of the calling process |
 | 34 | `SYS_DUP2` | `dup2` | puts an open file on a chosen fd |
+| 35 | `SYS_SIGNAL` | `signal` | sets what a signal does |
+| 36 | `SYS_SIGRETURN` | none | returns from a signal handler |
 
 Numbers 6, 7 and 8 are unused. They were the kernel mutex. Mutexes now live in the user library on top of futexes (see [synchronization.md](synchronization.md)); `mutex_create`, `mutex_lock` and `mutex_unlock` are ordinary functions, not system calls.
 
@@ -102,19 +104,30 @@ Any process may join any other, parent or not. The exit code stays available, to
 | value passed to `exit` | normal end |
 | the last thread's status | the last thread called `thread_exit` |
 | -1 | crash (segmentation fault, illegal instruction and so on) |
-| 137 | `kill`, or killed because the machine ran out of memory |
+| 128 + signal number | the default action of a [signal](#signals); 137 for `SIGKILL` |
+| 137 | also: killed because the machine ran out of memory |
 
 Returns -1 when `pid` is the caller, or is not a running process and has no stored exit code. A bad `status` pointer ends the caller. Sleeps: yes.
 
 ### 21 `kill`
-`int kill(int pid)`
+`int kill(int pid, int signum)`
 
-Ends the process with exit code 137. Returns 0. It returns before the target has finished; use `join_process` to wait. There is no permission check, and a process may kill itself. Killing a process that is already ending returns 0 and keeps the first exit code. Returns -1 when `pid` is out of range or the slot is free. Sleeps: no.
+Sends the [signal](#signals) `signum` (1..31) to the process `pid`. Returns 0. There is no permission check, and a process may signal itself. What happens depends on what the target set for the signal:
+
+| Setting | Effect |
+|---|---|
+| `SIG_IGN` | nothing |
+| `SIG_DFL` (the start, and always for `SIGKILL`) | the process ends with exit code 128 + `signum` |
+| a handler | the signal becomes pending for one thread, see [processes.md](processes.md#signals) |
+
+`kill` returns before the target has reacted; use `join_process` to wait for an end. A process that is already ending keeps its first exit code, and `kill` returns 0. When a thread sends a signal that it will handle itself (the main thread to its own process, outside a handler), the handler has run when `kill` returns.
+
+Returns -1 when `pid` is out of range or the slot is free, or `signum` is not 1..31. Sleeps: no.
 
 ### 31 `fork`
 `int fork(void)`
 
-Makes a copy of the calling process. Returns 0 in the child and the child's pid in the parent. The child has one thread, which continues after the call with the registers of the caller. Its memory is a copy of the parent's, made page by page as either side writes (see [memory.md](memory.md#copy-on-write)). It also gets the program break, the nice value, the name and the fds: the handles are shared, so a file has one position for both, and each side closes its own fds. [Shared memory](#shared-memory) that the parent maps stays shared. Not copied: the other threads, join state and statistics. The child is never pid 0.
+Makes a copy of the calling process. Returns 0 in the child and the child's pid in the parent. The child has one thread, which continues after the call with the registers of the caller. Its memory is a copy of the parent's, made page by page as either side writes (see [memory.md](memory.md#copy-on-write)). It also gets the program break, the nice value, the name, the signal settings (inside a handler, the child is inside it too; nothing is pending) and the fds: the handles are shared, so a file has one position for both, and each side closes its own fds. [Shared memory](#shared-memory) that the parent maps stays shared. Not copied: the other threads, join state and statistics. The child is never pid 0.
 
 In the child only the calling thread exists. A lock that another thread held at the call, the one inside `malloc` included, stays locked there, and counters of waiters and readers keep counting the missing threads.
 
@@ -140,6 +153,7 @@ Replaces the program of the calling process. The command line has the form and t
 | pid, and who waits in `join_process` | all memory: code, data, heap, stacks |
 | fds and their positions | [shared memory](#shared-memory) mappings (an object goes with its last user) |
 | nice value, statistics | finished threads: join state and exit codes |
+| signals set to `SIG_IGN`, pending signals | signal handlers: back to `SIG_DFL` |
 
 The name of the process becomes the new path. The library does not release locks: a mutex in shared memory that the caller holds stays locked.
 
@@ -149,6 +163,35 @@ Returns -1, and the old program goes on, when:
 * the file does not exist, is not a 32-bit little-endian RISC-V ELF, has a segment in page 0, or its entry point is outside an executable segment
 
 A bad `commandLine` pointer ends the process. So does running out of memory for the arguments, which happens after the old program is gone: the exit code is then that of a crash or of lack of memory. Sleeps: yes (disk).
+
+## Signals
+
+The numbers are 1..31; [syscall.h](../user/lib/syscall.h) names `SIGINT` 2, `SIGKILL` 9, `SIGUSR1` 10, `SIGUSR2` 12 and `SIGTERM` 15. Only `kill` sends one. How they are delivered: [processes.md](processes.md#signals).
+
+### 35 `signal`
+`sighandler_t signal(int signum, sighandler_t handler)`
+
+`sighandler_t` is `void (*)(int)`. Sets what `signum` does to the whole process: `SIG_DFL` (0), `SIG_IGN` (1) or a function, which gets the signal number. Returns the previous setting. The system call takes a third argument, the address a handler returns to; the wrapper passes a stub in [start.S](../user/lib/start.S) that calls `sigreturn`.
+
+Returns `SIG_ERR` (-1) and changes nothing when `signum` is not 1..31 or is `SIGKILL`, or when the handler or the stub is not in an executable segment. Sleeps: no.
+
+### 36 `sigreturn`
+No C function: the stub runs it when a handler returns. It restores all registers and `pc` as they were before the handler, so it does not return to its caller. Outside a handler it returns -1. Sleeps: no.
+
+### Signals and sleeping calls
+A signal with a handler wakes the thread that is to run it. The call is left without a result, the handler runs, and then the same `ecall` runs again with the same arguments:
+
+| Call | With a signal |
+|---|---|
+| `read` (console, pipe), pipe `write` with nothing written yet | starts again |
+| `thread_join`, `join_process`, `futex_wait`, a waiting `shm_map` | starts again; `futex_wait` compares the word again, so it may now return -1 |
+| pipe `write` that has written a part | returns the short count |
+| `sleep_ms` | ends early |
+| disk transfers, internal locks | not interrupted: the handler runs when the call returns |
+
+Calls do not fail with an "interrupted" error. While a handler runs, no signal interrupts its calls.
+
+A `join_process` that starts again looks up the pid again. If the target ended and its slot was taken while the handler ran, it finds no such process or a new one. A `thread_join` whose thread slot was reused meanwhile joins the new thread.
 
 ## Threads
 
@@ -171,7 +214,7 @@ Ends the calling thread. Does not return. The wrapper first releases the mutexes
 
 Waits for the thread `tid` of the same process and returns its exit status.
 
-Returns -1 when there is no such thread, `tid` is the caller, or another thread already joined it. A thread that exits with status -1 looks the same as a failure. Sleeps: yes, if the target is still running.
+Returns -1 when there is no such thread, `tid` is the caller, or another thread has joined it or is waiting for it. A thread that exits with status -1 looks the same as a failure. Sleeps: yes, if the target is still running.
 
 ## Futex
 
@@ -182,7 +225,7 @@ A futex is a sleep that depends on the value of a 32-bit word. The word is chang
 
 If `*addr == expected`, sleeps until a `futex_wake` on the same word. The check and the sleep are one step with respect to wakers. Returns 0 when woken.
 
-Returns -1 when `addr` is not 4-byte aligned or the value differs. An unmapped address ends the process. There is no timeout. Sleeps: yes.
+Returns -1 when `addr` is not 4-byte aligned or the value differs, also when the call [starts again](#signals-and-sleeping-calls) after a signal. An unmapped address ends the process. There is no timeout. Sleeps: yes.
 
 ### 23 `futex_wake`
 `int futex_wake(int* addr, int count)`
@@ -331,7 +374,7 @@ The low 32 bits of a millisecond clock (host real time). It wraps about every 49
 ### 24 `sleep_ms`
 `void sleep_ms(unsigned int ms)`
 
-Sleeps for at least `ms` milliseconds. `sleep_ms(0)` is `yield()`. Values above 2^30 are cut to 2^30. A kill ends the sleep. No failure. Sleeps: yes. Code: [Alarm.cpp](../kernel/sync/Alarm.cpp).
+Sleeps for at least `ms` milliseconds. `sleep_ms(0)` is `yield()`. Values above 2^30 are cut to 2^30. A kill ends the sleep, and so does a signal with a handler: the sleep does not start again. No failure. Sleeps: yes. Code: [Alarm.cpp](../kernel/sync/Alarm.cpp).
 
 ### 25 `yield`
 `void yield(void)`

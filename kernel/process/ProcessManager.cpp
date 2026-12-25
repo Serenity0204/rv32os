@@ -131,6 +131,12 @@ int ProcessManager::fork()
     // fork returns 0, after the ecall (which handleSyscall steps over for the parent)
     frame.regs[10] = 0;
     frame.pc += 4;
+    thread->copyHandlerState(*self);
+    {
+        // only now: a signal for a handler needs a thread
+        SpinGuard guard(ProcessManager::lock);
+        child->copySignalHandlers(parent);
+    }
     {
         SpinGuard guard(Scheduler::lock);
         K_SCHEDULER->makeReady(thread);
@@ -164,6 +170,61 @@ void ProcessManager::endProcessLocked(Process* process, int exitCode, ProcessEnd
     Process::wakeSpaceWaiters();
 }
 
+void ProcessManager::sendSignal(Process* process, int signum)
+{
+    Addr handler = process->getSignalHandler(signum);
+    if (handler == SIGNAL_IGNORE) return;
+    // SIGKILL never has another disposition
+    if (handler == SIGNAL_DEFAULT) this->endProcessLocked(process, 128 + signum, ProcessEnd::Kill);
+    else ProcessManager::postSignals(process, 1u << signum);
+}
+
+void ProcessManager::postSignals(Process* process, Word signals, const Thread* except)
+{
+    SpinGuard guard(Scheduler::lock);
+    for (Thread* thread : process->getThreads())
+    {
+        if (thread == except || thread->getState() == ThreadState::TERMINATED) continue;
+        thread->addPendingSignals(signals);
+        if (thread->getState() == ThreadState::BLOCKED && thread->isInterruptible() && !thread->isInHandler())
+        {
+            thread->getQueue()->remove(thread);
+            thread->setInterrupted(true);
+            K_SCHEDULER->makeReady(thread);
+        }
+        return;
+    }
+}
+
+void ProcessManager::deliverSignal()
+{
+    Thread* self = this->getCurrentThread();
+    {
+        // one posted just after this look waits for the next trap
+        SpinGuard guard(Scheduler::lock);
+        if (!self->hasDeliverableSignal()) return;
+    }
+
+    Process* process = self->getProcess();
+    SpinGuard guard(ProcessManager::lock);
+    while (true)
+    {
+        int signum = 0;
+        {
+            SpinGuard schedulerGuard(Scheduler::lock);
+            signum = self->takeSignal();
+        }
+        if (signum == 0) return;
+
+        // may have changed since the signal was sent
+        Addr handler = process->getSignalHandler(signum);
+        if (handler == SIGNAL_IGNORE) continue;
+        if (handler == SIGNAL_DEFAULT) this->endProcessLocked(process, 128 + signum, ProcessEnd::Kill);
+        else self->enterHandler(signum, handler, process->getSignalTrampoline());
+        return;
+    }
+}
+
 void ProcessManager::exitThread(int exitCode)
 {
     Thread* self = this->getCurrentThread();
@@ -182,6 +243,7 @@ void ProcessManager::exitThread(int exitCode)
     {
         LOG(SYSCALL, INFO, "Thread " + klib::toString(self->getTID()) + " waking up Joiner " + klib::toString(joiner->getTID()));
         self->getJoinWaiters().wakeAll(static_cast<Word>(exitCode));
+        self->setHasBeenJoined(true);
     }
 
     // the lock is kept from this check to TERMINATED unless we are the last: exactly one thread is
@@ -193,6 +255,13 @@ void ProcessManager::exitThread(int exitCode)
         // still a thread while it cleans up: that may sleep
         this->finishProcess(process);
     }
+    // pending signals go to a thread that goes on
+    Word pending = 0;
+    {
+        SpinGuard guard(Scheduler::lock);
+        pending = self->takePendingSignals();
+    }
+    if (pending != 0) ProcessManager::postSignals(process, pending, self);
     // whoever sees TERMINATED and takes the scheduler lock finds this thread off its stack
     Scheduler::lock.acquire();
     self->setState(ThreadState::TERMINATED);

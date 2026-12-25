@@ -9,7 +9,7 @@
 class ProcessManager
 {
 public:
-    // process slots (active, killed, exit code), exit codes, thread lists, fd tables, the join conditions and process stats
+    // process slots (active, killed, exit code), exit codes, thread lists, fd tables, signal handlers, the join conditions and process stats
     static Spinlock lock;
 
     klib::HashMap<int, int> exitCodes;
@@ -33,6 +33,10 @@ public:
     void endProcess(Process* process, int exitCode, ProcessEnd end);
     // the same with the lock held
     void endProcessLocked(Process* process, int exitCode, ProcessEnd end);
+    // kill, with the lock held: ignored, the default action ends the process, or posted for its handler
+    void sendSignal(Process* process, int signum);
+    // on the way to U-mode: makes the current thread run the handler of a pending signal
+    void deliverSignal();
     // ends the current thread, the last live one of its process also finishes the process
     [[noreturn]] void exitThread(int exitCode);
     bool hasLiveThread();
@@ -41,6 +45,8 @@ public:
 
 private:
     static bool hasLiveThread(Process* process, const Thread* except = nullptr);
+    // to the first live thread, waking it from an interruptible sleep; the lock held
+    static void postSignals(Process* process, Word signals, const Thread* except = nullptr);
     // returns with the lock held
     void finishProcess(Process* process);
 };

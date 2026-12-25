@@ -290,11 +290,25 @@ void Process::claim(const klib::String& newName)
     this->pcb->name = newName;
     this->pcb->instructionsExecuted = 0;
     this->pcb->nice = 0;
+    this->resetSignalHandlers(false);
 
     // the last thread of the old process may still be leaving its kernel stack
     SpinGuard guard(Scheduler::lock);
     for (Thread* thread : this->pcb->threads) delete thread;
     this->pcb->threads.clear();
+}
+
+void Process::resetSignalHandlers(bool keepIgnored)
+{
+    for (Addr& handler : this->pcb->signalHandlers)
+        if (!keepIgnored || handler != SIGNAL_IGNORE) handler = SIGNAL_DEFAULT;
+    this->pcb->signalTrampoline = 0;
+}
+
+void Process::copySignalHandlers(const Process* parent)
+{
+    for (int i = 0; i < NUM_SIGNALS; ++i) this->pcb->signalHandlers[i] = parent->pcb->signalHandlers[i];
+    this->pcb->signalTrampoline = parent->pcb->signalTrampoline;
 }
 
 void Process::recycle(FileHandleInterface* executable)

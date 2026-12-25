@@ -75,7 +75,7 @@ public:
     static void handlePageFault(Addr faultAddr, AccessType access);
     static void handleFatalTrap(Word cause, Word tval);
     static void handleTimerInterrupt();
-    // what is there, after sleeping until there is something; 0 at end of input or when killed
+    // what is there, after sleeping until there is something; 0 at end of input, on a kill or a signal
     static int readConsole(Byte* buffer, size_t size);
     static inline bool hasConsoleWaiters() { return !Kernel::consoleWaiters.empty(); }
     // wfi until a timer kick or an external interrupt; called and returns with the scheduler lock held

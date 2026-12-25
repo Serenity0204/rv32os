@@ -8,7 +8,7 @@ class Alarm
 public:
     Alarm() = delete;
 
-    // the current thread sleeps for ms of real time, a kill cuts it short
+    // the current thread sleeps for ms of real time, a kill or a signal cuts it short
     static void sleep(Word ms);
     // the external interrupt: wakes the sleepers that are due
     static void handleInterrupt();

@@ -128,7 +128,8 @@ void Kernel::handleKernelTrap()
 
 TrapFrame* Kernel::enterUser()
 {
-    // the one place where a thread of a killed process ends
+    // the one place where a thread of a killed process ends, and where signal handlers start
+    K_PROC_MANAGER->deliverSignal();
     Process* process = K_PROC_MANAGER->getCurrentThread()->getProcess();
     if (process->isKilled()) K_PROC_MANAGER->exitThread(process->getExitCode());
 
@@ -181,7 +182,8 @@ void Kernel::shutdown(Word exitCode)
 
 void Kernel::handleSyscall(SyscallID id)
 {
-    TrapFrame& frame = K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
+    Thread* self = K_PROC_MANAGER->getCurrentThread();
+    TrapFrame& frame = self->getTrapFrame();
     SyscallContext ctx;
     ctx.id = id;
     ctx.arg0 = frame.regs[10]; // a0
@@ -191,9 +193,11 @@ void Kernel::handleSyscall(SyscallID id)
     ctx.arg4 = frame.regs[14]; // a4
     ctx.arg5 = frame.regs[15]; // a5
 
+    self->setInterrupted(false);
     SyscallResult result = K_SYSCALLS->dispatch(ctx);
 
-    if (result.keepFrame) return;
+    // interrupted by a signal: the frame stays, and the ecall runs again after the handler
+    if (result.keepFrame || self->isInterrupted()) return;
     frame.regs[10] = result.returnValue;
     frame.pc += 4;
 }

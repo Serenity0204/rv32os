@@ -6,6 +6,11 @@ const int MAX_PROCESS = 8;
 const int MAX_THREADS = 5;
 // what join_process sees for a killed process
 const int KILLED_EXIT_CODE = 137;
+// signals are 1..31; a handler address of 0 or 1 is not one
+const int NUM_SIGNALS = 32;
+const int SIGNAL_KILL = 9;
+const Addr SIGNAL_DEFAULT = 0;
+const Addr SIGNAL_IGNORE = 1;
 // kernel stack of a thread, from the kernel heap
 const size_t THREAD_KERNEL_STACK_SIZE = 16 * 1024;
 

@@ -97,7 +97,7 @@ A file's size is fixed when it is created.
 | `read`, empty, a write end open | sleeps |
 | `read`, empty, no write end open | 0 (end of file) |
 | `write`, not enough room | sleeps until the whole piece fits |
-| `write`, no read end open | -1 (broken pipe). There is no signal |
+| `write`, no read end open | -1 (broken pipe). No signal is sent (there is no `SIGPIPE`) |
 
 A write of up to 4 KB is never interleaved with another. A longer one is sent in pieces of 4 KB, and if the reader goes away in the middle it returns the number of bytes already sent.
 

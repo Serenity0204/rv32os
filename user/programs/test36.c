@@ -251,7 +251,7 @@ static void ending(void)
         if (i % 3 == 0)
         {
             while (__atomic_load_n(flag, __ATOMIC_SEQ_CST) == 0) yield();
-            check(kill(pid) == 0 && join(pid) == KILLED, "kill a user");
+            check(kill(pid, SIGKILL) == 0 && join(pid) == KILLED, "kill a user");
         }
         else if (i % 3 == 1) check(join(pid) == 0, "a user that exits");
         else check(join(pid) != 0, "a user that crashes");

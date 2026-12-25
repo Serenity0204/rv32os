@@ -31,10 +31,10 @@ Every spinlock has a rank. A hart may only take a lock of a higher rank than the
 
 | Rank | Lock | Protects |
 |---|---|---|
-| 1 | process table (`ProcessManager::lock`) | process slots, exit codes, thread lists, fd tables, join conditions |
+| 1 | process table (`ProcessManager::lock`) | process slots, exit codes, thread lists, fd tables, signal settings, join conditions |
 | 2 | futex (`Futex::lock`) | futex wait queues |
 | 3 | leaves, one per structure | console readers, each pipe, the pipe count, shared memory table, physical frames, swap map, replacement queue (FIFO), disk request queue, framebuffer, address space release counter, inside of each sleep lock |
-| 4 | scheduler (`Scheduler::lock`) | ready queue, thread states, all wait queue links |
+| 4 | scheduler (`Scheduler::lock`) | ready queue, thread states, all wait queue links, pending signals |
 | 5 | output | UART, debug port (log) |
 | 6 | kernel heap | the kernel's `malloc` |
 | 7 | buddy allocator | the free lists of physical pages |
@@ -72,7 +72,9 @@ sequenceDiagram
     W->>S: wake: the thread is READY
 ```
 
-`sleep` returns false when the process was killed, and the caller returns early. `sleepUninterruptible` ignores a kill; the disk driver uses it because the device still writes into the buffer. Killing a process takes its interruptible sleepers out of their queues under the scheduler lock, in the same step that marks it killed.
+`sleep` returns false when the process was killed or a [signal](processes.md#signals) is to be handled, and the caller returns early. `sleepUninterruptible` ignores a kill; the disk driver uses it because the device still writes into the buffer. Killing a process takes its interruptible sleepers out of their queues under the scheduler lock, in the same step that marks it killed.
+
+A signal works the same way: it is made pending and the sleeper taken out under the scheduler lock, and `sleep` looks for pending signals under that lock before it joins the queue, so none is missed. The system call then runs again after the handler, which is why a caller must leave nothing behind when `sleep` returns false. For `thread_join`, "being joined" is therefore read from the join queue, and the thread is marked joined only when its exit code is handed over.
 
 ### Eviction only tries the lock
 A hart that needs a frame may hold its own process's address space lock, and a victim's owner may be doing the same. So [VirtualMemoryManager.cpp](../kernel/memory/VirtualMemoryManager.cpp) takes the lock of every owner of the frame with `tryLockSpace`, and when one fails it releases those it took and skips the frame. After locking it checks that the frame still has the same owners and page. When no frame can be taken, the thread sleeps until some address space lock is released (a counter, read before the search, catches releases that happen during it). When swap is full it also kills the process that uses the most pages.
@@ -123,7 +125,7 @@ Unlock swaps in 0, and calls `futex_wake` for one thread only if the old value w
 * `mutex_create`, `mutex_lock`, `mutex_unlock` work on an `mtx_t` allocated with `calloc`; the handle is its address. `mutex_create` returns -1 without memory or after 65536 calls (there is no destroy). `mutex_lock` and `mutex_unlock` end the process on a handle of 0 or less, and `mutex_unlock` also when the caller is not the owner.
 
 ### Condition variable
-`cond_wait` reads a sequence number, counts itself as a waiter, unlocks the mutex, and calls `futex_wait` on the sequence number. `cond_signal` and `cond_broadcast` increase the number and wake one or all; with no waiters they do nothing. A signal between the unlock and the sleep changes the number, so the sleep does not happen. Wake-ups may be spurious: wait in a `while` loop. `cond_wait` returns -1 when the caller does not hold the mutex.
+`cond_wait` reads a sequence number, counts itself as a waiter, unlocks the mutex, and calls `futex_wait` on the sequence number. `cond_signal` and `cond_broadcast` increase the number and wake one or all; with no waiters they do nothing. A signal between the unlock and the sleep changes the number, so the sleep does not happen. Wake-ups may be spurious: wait in a `while` loop. A signal handler during `futex_wait` is harmless to these locks, which all loop. `cond_wait` returns -1 when the caller does not hold the mutex.
 
 ### Semaphore
 A value and a waiter count. `sem_wait` decreases a positive value with compare and swap, or sleeps while it is 0. `sem_post` increases it and wakes one if anyone waits. `sem_trywait` returns -1 instead of waiting. Any thread may post.

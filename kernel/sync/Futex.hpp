@@ -21,7 +21,7 @@ public:
     static Spinlock lock;
 
     static FutexKey key(const Process* process, Addr addr);
-    // the current thread sleeps on the key, called with the lock held; false when its process is killed
+    // the current thread sleeps on the key, called with the lock held; false when a kill or a signal cuts it short
     static bool wait(const FutexKey& key);
     // returns how many threads it woke, oldest first, at most count
     static int wake(const FutexKey& key, int count);

@@ -36,6 +36,8 @@ enum class SyscallID : int
     SYS_GETPID = 32,
     SYS_EXEC = 33,
     SYS_DUP2 = 34,
+    SYS_SIGNAL = 35,
+    SYS_SIGRETURN = 36,
     SYS_UNKNOWN = -1,
 };
 

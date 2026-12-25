@@ -39,7 +39,7 @@ static void finish(void)
     exit(failures);
 }
 
-static void signal(int fd)
+static void notify(int fd)
 {
     char c = 's';
     write(fd, &c, 1);
@@ -84,7 +84,7 @@ static void isolation(void)
         global = 30;
         local = 31;
         for (int i = 0; i < PAGES; i++) heap[i * PAGE / 4] = -i;
-        signal(up[1]);
+        notify(up[1]);
         await(down[0]);
         check(global == 30 && local == 31 && heap[PAGE / 4] == -1 && heap[PAGE / 4 + 1] == PAGE / 4 + 1, "the child's memory");
         for (int i = 0; i < PAGE; i++) check(readOnly[i] == i * 5, "a page that is only read");
@@ -93,10 +93,10 @@ static void isolation(void)
     global = 20;
     local = 21;
     heap[0] = 22;
-    signal(down[1]);
+    notify(down[1]);
     await(up[0]);
     check(global == 20 && local == 21 && heap[0] == 22 && heap[PAGE / 4] == PAGE / 4, "the child's writes stay with the child");
-    signal(down[1]);
+    notify(down[1]);
     check(join(pid) == 0, "isolation: the child");
     for (int i = 0; i < PAGE; i++) check(readOnly[i] == i * 5, "a page that is only read, in the parent");
     free(heap);
@@ -117,7 +117,7 @@ static void kernelWrites(void)
     if (pid == 0)
     {
         check(read(down[0], buffer + PAGE, 1) == 1 && buffer[PAGE] == 'c', "read into a shared page, in the child");
-        signal(up[1]);
+        notify(up[1]);
         finish();
     }
     write(down[1], "c", 1);
@@ -135,7 +135,7 @@ static void kernelWrites(void)
     }
     write(up[1], "p", 1);
     check(read(up[0], buffer + PAGE, 1) == 1 && buffer[PAGE] == 'p', "read into a shared page, in the parent");
-    signal(down[1]);
+    notify(down[1]);
     check(join(pid) == 0, "kernel writes: the second child");
     close(down[0]);
     close(down[1]);
@@ -236,7 +236,7 @@ static void generations(void)
     close(fds[1]);
     await(fds[0]);
     check(join(pid) == 0 && global == 1, "generations: the child");
-    signal(go[1]);
+    notify(go[1]);
     await(fds[0]);
     char c;
     check(read(fds[0], &c, 1) == 0, "the end of the pipe after every generation");
@@ -329,7 +329,7 @@ static void kills(void)
         int pid = fork();
         if (pid == 0)
             while (1) yield();
-        check(pid > 0 && kill(pid) == 0 && join(pid) == KILLED, "kill a new child");
+        check(pid > 0 && kill(pid, SIGKILL) == 0 && join(pid) == KILLED, "kill a new child");
     }
 
     // the parent is killed while it forks
@@ -341,7 +341,7 @@ static void kills(void)
         if (pid == 0)
         {
             close(fds[0]);
-            signal(fds[1]);
+            notify(fds[1]);
             while (1)
             {
                 int child = fork();
@@ -352,7 +352,7 @@ static void kills(void)
         close(fds[1]);
         await(fds[0]);
         if (i % 2) yield();
-        check(kill(pid) == 0 && join(pid) == KILLED, "kill a forking parent");
+        check(kill(pid, SIGKILL) == 0 && join(pid) == KILLED, "kill a forking parent");
         // its children hold the write end: the end of the pipe says that they are gone
         char c;
         check(read(fds[0], &c, 1) == 0, "the children of the killed parent");

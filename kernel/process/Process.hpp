@@ -56,6 +56,10 @@ private:
         // scheduling weight of all its threads, NICE_MIN..NICE_MAX
         int nice = 0;
 
+        // signal dispositions and the user code a handler returns to, under ProcessManager::lock
+        Addr signalHandlers[NUM_SIGNALS] = {};
+        Addr signalTrampoline = 0;
+
         PCB(int id, klib::String n) : pid(id), name(n)
         {
             this->instructionsExecuted = 0;
@@ -176,6 +180,16 @@ public:
     inline bool isKilled() const { return this->pcb->killed; }
     inline int getExitCode() const { return this->pcb->exitCode; }
     inline ProcessEnd getEnd() const { return this->pcb->end; }
+
+public:
+    // signals, with ProcessManager::lock held
+    inline Addr getSignalHandler(int signum) const { return this->pcb->signalHandlers[signum]; }
+    inline void setSignalHandler(int signum, Addr handler) { this->pcb->signalHandlers[signum] = handler; }
+    inline Addr getSignalTrampoline() const { return this->pcb->signalTrampoline; }
+    inline void setSignalTrampoline(Addr address) { this->pcb->signalTrampoline = address; }
+    // back to the default action, exec keeps the ignored ones
+    void resetSignalHandlers(bool keepIgnored);
+    void copySignalHandlers(const Process* parent);
 
 public:
     // for stats

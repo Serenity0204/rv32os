@@ -61,6 +61,10 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleKeyPoll(ctx);
     case SyscallID::SYS_KILL:
         return this->handleKill(ctx);
+    case SyscallID::SYS_SIGNAL:
+        return this->handleSignal(ctx);
+    case SyscallID::SYS_SIGRETURN:
+        return this->handleSigreturn(ctx);
     case SyscallID::SYS_FUTEX_WAIT:
         return this->handleFutexWait(ctx);
     case SyscallID::SYS_FUTEX_WAKE:
@@ -134,20 +138,23 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
         return result;
     }
 
-    // has been joined
-    if (targetThread->getHasBeenJoined())
+    // being joined: its exit code is taken, or someone sleeps for it
+    bool joined = targetThread->getHasBeenJoined();
+    {
+        SpinGuard schedulerGuard(Scheduler::lock);
+        joined = joined || !targetThread->getJoinWaiters().empty();
+    }
+    if (joined)
     {
         LOG(SYSCALL, ERROR, "Thread Join Failed: Target Thread with ID " + klib::toString(targetThreadTID) + " has been joined by other threads");
         result.returnValue = -1;
         return result;
     }
 
-    // update status
-    targetThread->setHasBeenJoined(true);
-
     // target already dead, return success and continue
     if (targetThread->getState() == ThreadState::TERMINATED)
     {
+        targetThread->setHasBeenJoined(true);
         result.returnValue = targetThread->getExitCode();
         return result;
     }
@@ -252,6 +259,8 @@ SyscallResult SyscallHandler::handleWrite(const SyscallContext& ctx)
         if (static_cast<size_t>(written) < chunk) break;
     }
     result.returnValue = total;
+    // a signal after the first piece: the short count, not the whole write again
+    if (total > 0) K_PROC_MANAGER->getCurrentThread()->setInterrupted(false);
 
     return result;
 }
@@ -426,6 +435,8 @@ SyscallResult SyscallHandler::handleSleep(const SyscallContext& ctx)
     Word ms = ctx.arg0;
     if (ms == 0) return this->handleYield(ctx);
     Alarm::sleep(ms);
+    // a signal ends the sleep early, it does not start over
+    K_PROC_MANAGER->getCurrentThread()->setInterrupted(false);
     return SyscallResult();
 }
 
@@ -811,15 +822,51 @@ SyscallResult SyscallHandler::handleKill(const SyscallContext& ctx)
     SyscallResult result;
 
     int pid = static_cast<int>(ctx.arg0);
+    int signum = static_cast<int>(ctx.arg1);
     SpinGuard guard(ProcessManager::lock);
-    if (pid < 0 || pid >= MAX_PROCESS || !K_PROC_MANAGER->processList[pid]->isActive())
+    if (pid < 0 || pid >= MAX_PROCESS || !K_PROC_MANAGER->processList[pid]->isActive() || signum <= 0 || signum >= NUM_SIGNALS)
     {
-        LOG(SYSCALL, ERROR, "Kill failed: invalid or inactive PID " + klib::toString(pid));
+        LOG(SYSCALL, ERROR, "Kill failed: invalid or inactive PID " + klib::toString(pid) + " or signal " + klib::toString(signum));
         result.returnValue = static_cast<Word>(-1);
         return result;
     }
 
-    LOG(SYSCALL, INFO, "Kill PID " + klib::toString(pid));
-    K_PROC_MANAGER->endProcessLocked(K_PROC_MANAGER->processList[pid], KILLED_EXIT_CODE, ProcessEnd::Kill);
+    LOG(SYSCALL, INFO, "Kill PID " + klib::toString(pid) + " with signal " + klib::toString(signum));
+    K_PROC_MANAGER->sendSignal(K_PROC_MANAGER->processList[pid], signum);
+    return result;
+}
+
+SyscallResult SyscallHandler::handleSignal(const SyscallContext& ctx)
+{
+    SyscallResult result;
+    result.returnValue = static_cast<Word>(-1);
+
+    int signum = static_cast<int>(ctx.arg0);
+    Addr handler = ctx.arg1;
+    Addr trampoline = ctx.arg2;
+    Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    if (signum <= 0 || signum >= NUM_SIGNALS || signum == SIGNAL_KILL) return result;
+    if (handler != SIGNAL_DEFAULT && handler != SIGNAL_IGNORE && !isInExecutableSegment(current->getSegments(), handler)) return result;
+    if (!isInExecutableSegment(current->getSegments(), trampoline)) return result;
+
+    SpinGuard guard(ProcessManager::lock);
+    result.returnValue = current->getSignalHandler(signum);
+    current->setSignalHandler(signum, handler);
+    current->setSignalTrampoline(trampoline);
+    return result;
+}
+
+SyscallResult SyscallHandler::handleSigreturn(const SyscallContext&)
+{
+    SyscallResult result;
+
+    Thread* current = K_PROC_MANAGER->getCurrentThread();
+    if (!current->isInHandler())
+    {
+        result.returnValue = static_cast<Word>(-1);
+        return result;
+    }
+    current->leaveHandler();
+    result.keepFrame = true;
     return result;
 }

@@ -153,9 +153,17 @@ int join_process(int pid, int* status)
     return syscall(SYS_JOIN_PROCESS, pid, (int)status);
 }
 
-int kill(int pid)
+int kill(int pid, int signum)
 {
-    return syscall(SYS_KILL, pid);
+    return syscall(SYS_KILL, pid, signum);
+}
+
+// in start.S: where a handler returns to
+void sigreturnTrampoline(void);
+
+sighandler_t signal(int signum, sighandler_t handler)
+{
+    return (sighandler_t)syscall(SYS_SIGNAL, signum, (int)handler, (int)sigreturnTrampoline);
 }
 
 void* shm_map(const char* name, unsigned int size)

@@ -306,7 +306,7 @@ static void killed(void)
         }
         close(fds[1]);
         for (int j = 0; j < i; j++) yield();
-        check(kill(pid) == 0 && join(pid) == KILLED, "kill during exec");
+        check(kill(pid, SIGKILL) == 0 && join(pid) == KILLED, "kill during exec");
         char c;
         check(read(fds[0], &c, 1) == 0, "the fds of the killed process");
         close(fds[0]);
