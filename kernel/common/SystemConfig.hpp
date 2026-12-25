@@ -3,4 +3,4 @@
 #include "StubFileSystem.hpp"
 
 using VFSImpl = StubFileSystem;
-using PageReplacementPolicyImpl = FIFOPolicy;
+using PageReplacementPolicyImpl = ClockPolicy;

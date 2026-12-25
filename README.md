@@ -80,7 +80,7 @@ rv32os/
 │   ├── process/        Process, ProcessManager, ELF Loader                         (kernel)
 │   ├── thread/         Thread, TrapFrame                                           (kernel)
 │   ├── scheduler/      round-robin Scheduler                                       (kernel)
-│   ├── memory/         VMM, PMM, Swap, FIFO replacement, Sv32PageTable             (kernel)
+│   ├── memory/         VMM, PMM, Swap, Clock replacement, Sv32PageTable             (kernel)
 │   ├── sync/           Futex, WaitQueue, locks                                     (kernel)
 │   ├── syscall/        syscall IDs and handlers                                    (kernel)
 │   └── filesystem/     VFS, on-disk filesystem, console / disk file handles        (kernel)

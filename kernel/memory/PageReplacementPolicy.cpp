@@ -41,11 +41,28 @@ int FIFOPolicy::findVictim(const klib::Vector<FrameInfo>& frameTable, const klib
 
         if (entry.second != this->generation[entry.first] || !frameTable[entry.first].allocated) continue;
         this->lock.release();
-        if (take(frameTable[entry.first])) return static_cast<int>(entry.first);
+        if (take(frameTable[entry.first], false)) return static_cast<int>(entry.first);
         this->lock.acquire();
         // skipped, it stays a candidate
         this->queue.push(entry);
     }
     this->lock.release();
+    return -1;
+}
+
+int ClockPolicy::findVictim(const klib::Vector<FrameInfo>& frameTable, const klib::Vector<Process*>&, FrameFilter take)
+{
+    size_t size = frameTable.size();
+    // harts that scan at the same time each see every frame
+    size_t index = this->hand;
+    // the second round ignores use: other harts may touch every page again while the hand goes round
+    for (size_t n = 0; n < 2 * size; ++n)
+    {
+        size_t current = index;
+        index = index + 1 < size ? index + 1 : 0;
+        if (!frameTable[current].allocated || !take(frameTable[current], n < size)) continue;
+        this->hand = index;
+        return static_cast<int>(current);
+    }
     return -1;
 }

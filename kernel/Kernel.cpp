@@ -290,7 +290,6 @@ bool Kernel::translateGuest(Thread* thread, Addr addr, AccessType access, Addr& 
 {
     PTE* pte = Kernel::resolvePage(thread, addr, access);
     if (pte == nullptr) return false;
-    pte->referenced = true;
     paddr = (pte->ppn << 12) | (addr & 0xFFF);
     return true;
 }

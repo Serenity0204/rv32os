@@ -8,7 +8,6 @@ struct PTE
 public:
     Addr ppn = 0;
     bool valid = false;
-    bool referenced = false;
     bool dirty = false;
     bool swapped = false;
 

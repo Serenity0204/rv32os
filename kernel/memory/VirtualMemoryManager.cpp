@@ -17,19 +17,28 @@ static bool isDying(const Process* process)
     return process->isKilled() || (current != nullptr && current->getProcess()->isKilled());
 }
 
+// reads and clears the A bit
+static bool wasAccessed(Process* owner, Addr vpn)
+{
+    if (!owner->getHwPageTable()->clearAccessed(vpn)) return false;
+    // a cached translation would not set it again
+    CSRAccess::sfenceVMA(vpn << 12, static_cast<Word>(owner->getPID()));
+    return true;
+}
+
 // locks the address space that owns the frame, unless this thread holds it already
-static bool lockVictim(const FrameInfo& info)
+static bool lockVictim(const FrameInfo& info, bool secondChance)
 {
     int pid = info.ownerPID;
     Addr vpn = info.vpn;
     if (pid < 0) return false;
     Process* owner = K_PROC_MANAGER->processList[pid];
-    if (owner->holdsSpace()) return true;
+    if (owner->holdsSpace()) return !secondChance || !wasAccessed(owner, vpn);
 
     // never wait for it: its holder may be waiting for one of our frames
     if (!owner->tryLockSpace()) return false;
     // the frame may have changed hands before the lock was taken
-    if (info.allocated && info.ownerPID == pid && info.vpn == vpn) return true;
+    if (info.allocated && info.ownerPID == pid && info.vpn == vpn && (!secondChance || !wasAccessed(owner, vpn))) return true;
     owner->unlockSpaceQuietly();
     return false;
 }
@@ -105,7 +114,6 @@ bool VirtualMemoryManager::handleSwapIn(Process* proc, Addr vpn)
 
         pte.ppn = newPAddr >> 12;
         pte.valid = true;
-        pte.referenced = true;
         pte.dirty = false;
         return true;
     }
@@ -139,7 +147,6 @@ bool VirtualMemoryManager::handleStackGrowth(Process* proc, Addr faultAddr, Addr
         pte.valid = true;
         pte.canRead = true;
         pte.canWrite = true;
-        pte.referenced = true;
         LOG(MMU, DEBUG, "Stack Page Allocated: " + klib::toHex(faultAddr));
         return true;
     }
@@ -159,7 +166,6 @@ bool VirtualMemoryManager::handleHeapGrowth(Process* proc, Addr faultAddr, Addr 
         pte.valid = true;
         pte.canRead = true;
         pte.canWrite = true;
-        pte.referenced = true;
         LOG(MMU, DEBUG, "Heap Page Allocated: " + klib::toHex(faultAddr));
         return true;
     }
@@ -217,7 +223,6 @@ bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr
     // Update PTE Struct
     pte.ppn = paddr >> 12;
     pte.valid = true;
-    pte.referenced = true;
 
     LOG(MMU, DEBUG, "Segment Page Loaded: " + klib::toHex(pageStartVAddr));
     return true;
@@ -352,7 +357,6 @@ void VirtualMemoryManager::evictFrame(size_t victimIndex, int slot)
 void VirtualMemoryManager::mapPage(Process* process, Addr vpn, PTE& pte)
 {
     Sv32PageTable* hwPageTable = process->getHwPageTable();
-    pte.referenced = true;
     Word old = hwPageTable->map(vpn, pte.ppn, pte.canRead, pte.canWrite, pte.canExecute);
     if ((old & PTE_V) && (old & PTE_D)) pte.dirty = true;
     CSRAccess::sfenceVMA(vpn << 12, static_cast<Word>(process->getPID()));

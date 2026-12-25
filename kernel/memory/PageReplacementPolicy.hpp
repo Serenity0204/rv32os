@@ -23,7 +23,8 @@ public:
 };
 
 // false when the frame cannot be taken now; true locks what keeps it from changing
-using FrameFilter = bool (*)(const FrameInfo&);
+// secondChance: also false for a page used since the last such call
+using FrameFilter = bool (*)(const FrameInfo&, bool secondChance);
 
 class PageReplacementPolicy
 {
@@ -48,4 +49,14 @@ private:
     klib::Queue<klib::Pair<size_t, size_t>> queue;
     klib::Vector<size_t> generation;
     Spinlock lock{LOCK_RANK_LEAF};
+};
+
+// second chance: a hand goes round the frames and passes over a page that was used since its last visit
+class ClockPolicy : public PageReplacementPolicy
+{
+public:
+    int findVictim(const klib::Vector<FrameInfo>&, const klib::Vector<Process*>&, FrameFilter) override;
+
+private:
+    size_t hand = 0;
 };

@@ -103,6 +103,13 @@ void Sv32PageTable::clear()
     }
 }
 
+bool Sv32PageTable::clearAccessed(Addr vpn)
+{
+    Word* slot = this->leafSlot(vpn);
+    // atomic: another hart's walker may set D at the same time
+    return slot != nullptr && (__atomic_fetch_and(slot, ~static_cast<Word>(PTE_A), __ATOMIC_ACQ_REL) & PTE_A);
+}
+
 Word Sv32PageTable::getSATP(Word asid)
 {
     return SATP_MODE_SV32 | ((asid & SATP_ASID_MASK) << SATP_ASID_SHIFT) | (reinterpret_cast<Addr>(this->root) / SV32_PAGE_SIZE);

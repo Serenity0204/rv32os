@@ -16,6 +16,8 @@ public:
     Word map(Addr vpn, Addr ppn, bool canRead, bool canWrite, bool canExecute);
     Word unmap(Addr vpn);
     void clear();
+    // false if A was clear already
+    bool clearAccessed(Addr vpn);
     Word getSATP(Word asid);
 
 private:
