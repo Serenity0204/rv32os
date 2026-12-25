@@ -135,6 +135,8 @@ sequenceDiagram
 | exit_group, crash, `kill` | the process is marked killed, its sleeping threads wake up, each thread ends on its way back to U-mode | — |
 | last thread exits | stats to the debug port, SysCon power off | — |
 
+The policies are chosen in `kernel/common/SystemConfig.hpp`: `FairPolicy` or `RoundRobinPolicy` for scheduling, `ClockPolicy` or `FIFOPolicy` for page replacement.
+
 ### Multi-core
 * Boot: hart 0 boots the kernel; the others park in `boot.S` until released through their `mtimecmp`, then run user threads from their own scheduler loops on their 64 KB stacks.
 * Kernel threads: every thread has a 16 KB kernel stack from the kernel heap (canary at the bottom), and `switchContext` moves a hart between it and the scheduler loop.
@@ -195,7 +197,7 @@ bash clean.sh
 | 20 | `SYS_KEY_POLL` | next key event from the keyboard FIFO |
 | 21 | `SYS_KILL` | ends the process with that pid, `join_process` then reports 137; -1 for a bad or finished pid |
 | 22 | `SYS_FUTEX_WAIT` | sleeps while the word at the address is the expected one: 0 when woken, -1 when it differs or the address is not aligned |
-| 23 | `SYS_FUTEX_WAKE` | wakes at most that many threads of the process sleeping on the address, returns how many |
+| 23 | `SYS_FUTEX_WAKE` | wakes at most that many threads sleeping on the address (of the process, or of any process in `shm_map` memory), returns how many |
 | 24 | `SYS_SLEEP` | the thread sleeps for at least that many ms of real time, 0 is `SYS_YIELD`; a kill cuts it short |
 | 25 | `SYS_YIELD` | lets the next ready thread run |
 | 26 | `SYS_PIPE` | a 4 KB pipe, stores the read and the write fd; `read` sleeps while it is empty (0 once no write end is open), `write` sleeps until all fits (-1 once no read end is open), up to 4 KB are never interleaved; -1 past 32 pipes |
@@ -242,6 +244,7 @@ bash web/wasm/build.sh                           # web/src/generated/rv32os.{mjs
 cd web && npm ci && npm run assets && npm run dev
 ```
 * The page has a Display card (canvas) for the framebuffer; click it to send keys to the guest. Doom is in the program list when `bash scripts/fetch_doom.sh` ran before `bash build.sh` and `npm run assets` (the Pages build does this), with 32 MB RAM.
+* It starts with 1 core; pick 2 to 4 under Cores to see the harts at work.
 * Touch devices get on-screen controls under the Display (beside it on a phone in landscape).
 * A new `user/programs/*.c` appears in the page after `bash build.sh` and `npm run assets`. Put a `// description` comment on its first line to label it.
 
