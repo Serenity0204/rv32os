@@ -140,7 +140,8 @@ Freestanding C++17, no standard library. A `.hpp` without a `.cpp` below is head
 | File | Content |
 |---|---|
 | [VirtualMemoryManager](../kernel/memory/VirtualMemoryManager.cpp) ([hpp](../kernel/memory/VirtualMemoryManager.hpp)) | page faults, eviction, out of memory |
-| [PhysicalMemoryManager](../kernel/memory/PhysicalMemoryManager.cpp) ([hpp](../kernel/memory/PhysicalMemoryManager.hpp)) | free frames and their owners |
+| [BuddyAllocator](../kernel/memory/BuddyAllocator.cpp) ([hpp](../kernel/memory/BuddyAllocator.hpp)) | physical pages in power-of-two blocks, a kernel and a user zone |
+| [PhysicalMemoryManager](../kernel/memory/PhysicalMemoryManager.cpp) ([hpp](../kernel/memory/PhysicalMemoryManager.hpp)) | user frames and their owners |
 | [PTE.hpp](../kernel/memory/PTE.hpp), [Segment.hpp](../kernel/memory/Segment.hpp) | software page table entry, ELF segment |
 | [Sv32PageTable](../kernel/memory/Sv32PageTable.cpp) ([hpp](../kernel/memory/Sv32PageTable.hpp)) | hardware page tables |
 | [PageReplacementPolicy](../kernel/memory/PageReplacementPolicy.cpp) ([hpp](../kernel/memory/PageReplacementPolicy.hpp)) | Clock and FIFO |

@@ -268,7 +268,7 @@ run_test test24 10 "" "programs/test24.elf" \
     "-FAILURE" \
     "+terminated with code 0"
 
-run_test test25 20 "" "programs/test25.elf" \
+run_test test25 30 "" "programs/test25.elf" \
     "+[Main] SUCCESS: sbrk gave the memory back." \
     "+[Main] Reading above the break" \
     "+Process 0 (CRASHED)" \

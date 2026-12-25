@@ -1,35 +1,50 @@
 #include "KernelHeap.hpp"
+#include "BuddyAllocator.hpp"
 #include "Format.hpp"
 #include "KernelPanic.hpp"
 #include "Spinlock.hpp"
+#include "Utility.hpp"
 #include <new>
-
-extern "C" char _kheap_start[];
-extern "C" char _kheap_end[];
 
 KernelHeap::Block* KernelHeap::freeList = nullptr;
 size_t KernelHeap::freeBytes = 0;
-bool KernelHeap::initialized = false;
 static Spinlock heapLock(LOCK_RANK_HEAP);
 
-void KernelHeap::init()
+bool KernelHeap::grow(size_t needed)
 {
-    Block* block = reinterpret_cast<Block*>(_kheap_start);
-    block->size = static_cast<size_t>(_kheap_end - _kheap_start) & ~(KernelHeap::ALIGNMENT - 1);
-    block->next = nullptr;
-    KernelHeap::freeList = block;
-    KernelHeap::freeBytes = block->size;
-    KernelHeap::initialized = true;
+    size_t order = 0;
+    while (order <= BuddyAllocator::MAX_ORDER && (KERNEL_PAGE_SIZE << order) < needed) order++;
+    if (order > BuddyAllocator::MAX_ORDER) return false;
+
+    size_t taken = klib::max(order, KernelHeap::GROW_ORDER);
+    void* pages = BuddyAllocator::allocatePages(taken);
+    if (pages == nullptr && taken > order)
+    {
+        taken = order;
+        pages = BuddyAllocator::allocatePages(taken);
+    }
+    if (pages == nullptr) return false;
+
+    Block* block = static_cast<Block*>(pages);
+    block->size = KERNEL_PAGE_SIZE << taken;
+    KernelHeap::insert(block);
+    return true;
 }
 
 void* KernelHeap::allocate(size_t size)
 {
     SpinGuard guard(heapLock);
-    if (!KernelHeap::initialized) KernelHeap::init();
-
-    if (size > KernelHeap::freeBytes) return nullptr;
+    // no block is that large, and the rounding below must not overflow
+    if (size > (KERNEL_PAGE_SIZE << BuddyAllocator::MAX_ORDER)) return nullptr;
     size_t needed = (size + KernelHeap::ALIGNMENT + KernelHeap::ALIGNMENT - 1) & ~(KernelHeap::ALIGNMENT - 1);
 
+    void* ptr = KernelHeap::takeFirstFit(needed);
+    if (ptr == nullptr && KernelHeap::grow(needed)) ptr = KernelHeap::takeFirstFit(needed);
+    return ptr;
+}
+
+void* KernelHeap::takeFirstFit(size_t needed)
+{
     Block** link = &KernelHeap::freeList;
     for (Block* block = KernelHeap::freeList; block != nullptr; link = &block->next, block = block->next)
     {
@@ -57,7 +72,11 @@ void KernelHeap::free(void* ptr)
 {
     if (ptr == nullptr) return;
     SpinGuard guard(heapLock);
-    Block* block = reinterpret_cast<Block*>(static_cast<char*>(ptr) - KernelHeap::ALIGNMENT);
+    KernelHeap::insert(reinterpret_cast<Block*>(static_cast<char*>(ptr) - KernelHeap::ALIGNMENT));
+}
+
+void KernelHeap::insert(Block* block)
+{
     KernelHeap::freeBytes += block->size;
 
     Block* prev = nullptr;

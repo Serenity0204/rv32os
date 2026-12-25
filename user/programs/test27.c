@@ -8,6 +8,8 @@
 // long enough for a child to reach its wait
 #define SETTLE 100000
 #define ROUNDS 100
+// enough children with 9 page tables each to fill RAM if tables leaked
+#define TABLE_ROUNDS 250
 
 static mutex_t lock;
 static int failures = 0;
@@ -51,6 +53,12 @@ static int child(char** argv)
 {
     char mode = argv[1][0];
     if (mode == 'e') return 7; // exit
+    if (mode == 't') // a page in every 4 MB of the heap and of the main stack, then exit
+    {
+        volatile char* heap = sbrk(16 << 20);
+        for (int i = 0; i < 4; i++) heap[i << 22] = heap[(32 << 20) + (i << 22)] = 1;
+        return 7;
+    }
     if (mode == 's') spinner(0); // spin
     if (mode == 'r') // read: waits for input, at end of input keeps reading
     {
@@ -189,6 +197,15 @@ int main(int argc, char** argv)
         if (pid != 1 || kill(pid) != 0 || join_process(pid, &status) != 1 || status != KILLED)
         {
             check(0, "create, kill, join loop");
+            break;
+        }
+    }
+
+    for (int i = 0; i < TABLE_ROUNDS; i++)
+    {
+        if (run(PROGRAM "tables", 1) != 7)
+        {
+            check(0, "children with many page tables");
             break;
         }
     }

@@ -33,10 +33,11 @@ Every spinlock has a rank. A hart may only take a lock of a higher rank than the
 |---|---|---|
 | 1 | process table (`ProcessManager::lock`) | process slots, exit codes, thread lists, fd tables, join conditions |
 | 2 | futex (`Futex::lock`) | futex wait queues |
-| 3 | leaves, one per structure | console readers, each pipe, the pipe count, shared memory table, physical frames, swap map, replacement queue (FIFO), page table pool, disk request queue, framebuffer, address space release counter, inside of each sleep lock |
+| 3 | leaves, one per structure | console readers, each pipe, the pipe count, shared memory table, physical frames, swap map, replacement queue (FIFO), disk request queue, framebuffer, address space release counter, inside of each sleep lock |
 | 4 | scheduler (`Scheduler::lock`) | ready queue, thread states, all wait queue links |
 | 5 | output | UART, debug port (log) |
 | 6 | kernel heap | the kernel's `malloc` |
+| 7 | buddy allocator | the free lists of physical pages |
 
 The scheduler lock is held across the context switch: the side that switches in releases it (`threadEntry` for a new thread).
 

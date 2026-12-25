@@ -168,7 +168,7 @@ bash build.sh                     # builds programs/doom.elf and puts the WAD on
 | [test15](../user/programs/test15.c) | `create_process` and `join_process` |
 | [test16](../user/programs/test16.c) | 6 MB of bss, more than the default frame pool: swap out and in |
 | [test17](../user/programs/test17.c) | 12 spawns in a row: process slots and frames are reused, a second join still works |
-| [test18](../user/programs/test18.c) | thread slot reuse, `realloc`, `free` reuse and merging, `calloc` overflow |
+| [test18](../user/programs/test18.c) | thread slot and kernel stack reuse, `realloc`, `free` reuse and merging, `calloc` overflow |
 | [test19](../user/programs/test19.c) | a mutex held by an exiting thread is released |
 | [test20](../user/programs/test20.c) | four compute threads sharing totals under a mutex (used for multi-core) |
 | [test21](../user/programs/test21.c) | `argc` and `argv` |
@@ -177,7 +177,7 @@ bash build.sh                     # builds programs/doom.elf and puts the WAD on
 | [test24](../user/programs/test24.c) | a new process gets a fresh console even if the slot's last user closed or replaced fd 1 |
 | [test25](../user/programs/test25.c) | `sbrk` shrinking frees memory, and reading above the break crashes |
 | [test26](../user/programs/test26.c) | a deadlock: the kernel lists the blocked threads and powers off with code 1 |
-| [test27](../user/programs/test27.c) | `kill` in every kind of wait, exit code 137, slot reuse |
+| [test27](../user/programs/test27.c) | `kill` in every kind of wait, exit code 137, slot and page table reuse |
 | [test28](../user/programs/test28.c) | `futex_wait` and `futex_wake`, `mtx_t` ownership and `trylock`, many mutexes |
 | [test29](../user/programs/test29.c) | condition variable, semaphore, rwlock, barrier |
 | [test30](../user/programs/test30.c) | `malloc`, `realloc`, `calloc` and `free` from four threads |

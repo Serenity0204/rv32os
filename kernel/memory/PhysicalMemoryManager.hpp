@@ -28,7 +28,6 @@ public:
     inline const klib::Vector<FrameInfo>& getFrameTable() { return this->frameTable; }
 
 private:
-    klib::Vector<Addr> freeFrames;
     klib::Vector<FrameInfo> frameTable;
     Spinlock lock{LOCK_RANK_LEAF};
 };

@@ -2,7 +2,7 @@
 #include "Common.hpp"
 #include "CSR.hpp"
 
-// the hardware (Sv32) page table of a process, mirroring the kernel PageTable; table pages come from the pool reserved by kernel.ld
+// the hardware (Sv32) page table of a process, mirroring the kernel PageTable; table pages come from the buddy allocator
 class Sv32PageTable
 {
 public:

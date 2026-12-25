@@ -54,7 +54,7 @@ The host builds a standard flattened device tree (FDT version 17) and puts it in
 | `/memory@80000000` | base and size of RAM | size of the frame pool |
 | `/soc` | one node per device: `compatible`, `reg`, interrupts; the PLIC is the `interrupt-parent` | base address and interrupt number of each driver, found by `compatible` |
 
-The parser ([DeviceTree.cpp](../kernel/hal/DeviceTree.cpp)) allocates nothing and checks every length against the tree. The tree lies inside the user frame pool, so the kernel copies the program list before it hands out any frame. A RAM size or hart count out of range is replaced by a valid one. Without a usable tree the kernel does not know where the console is, so it stops in `wfi`.
+The parser ([DeviceTree.cpp](../kernel/hal/DeviceTree.cpp)) allocates nothing and checks every length against the tree. The tree lies inside the user frame pool, so the kernel copies the program list before the buddy allocator gets the pool and writes into it. A RAM size or hart count out of range is replaced by a valid one. Without a usable tree the kernel does not know where the console is, so it stops in `wfi`.
 
 ## `_start` on hart 0
 
@@ -73,12 +73,11 @@ From [kernel.ld](../kernel/arch/kernel.ld):
 | Region | Content |
 |---|---|
 | `0x80000000` | `.text` (`_start` first), `.rodata`, `.init_array`, `.data`, `.bss` |
-| next, page aligned | page table pool: 168 pages for the hardware page tables |
-| up to `0x803C0000` | kernel heap |
+| next, page aligned, up to `0x803C0000` | kernel zone of the buddy allocator: page tables and the kernel heap |
 | `0x803C0000` - `0x80400000` | four 64 KB hart stacks |
 | `0x80400000` - end of RAM | user frame pool (4 MB at the default 8 MB), device tree at the top at boot |
 
-The linker script fails the build if less than 1 MB is left for the heap.
+The linker script fails the build if less than 1 MB is left for the kernel zone.
 
 ## `kmain`
 
@@ -90,7 +89,7 @@ The linker script fails the build if less than 1 MB is left for the heap.
 
 | Object | Purpose |
 |---|---|
-| `PhysicalMemoryManager` | free list of user frames |
+| `PhysicalMemoryManager` | gives the frame pool to the buddy allocator, table of frame owners |
 | `ProcessManager` | 8 process slots |
 | `Scheduler` | ready queue, fair policy |
 | `SyscallHandler`, `VirtualMemoryManager` | syscalls, paging |

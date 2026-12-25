@@ -1,15 +1,7 @@
 #include "Sv32PageTable.hpp"
+#include "BuddyAllocator.hpp"
 #include "KernelPanic.hpp"
 #include "Mem.hpp"
-#include "Spinlock.hpp"
-
-extern "C" char _kpt_start[];
-extern "C" char _kpt_end[];
-
-static Word* freeStack[PAGE_TABLE_POOL_PAGES];
-static size_t freeCount = 0;
-static size_t poolUsed = 0;
-static Spinlock poolLock(LOCK_RANK_LEAF);
 
 static Word tablePTE(Word* table)
 {
@@ -23,37 +15,17 @@ static Word* tableOf(Word pte)
 
 Word* Sv32PageTable::allocTablePage()
 {
-    // linker script and Common.hpp must agree on the size of the pool
-    if (static_cast<size_t>(_kpt_end - _kpt_start) / SV32_PAGE_SIZE != PAGE_TABLE_POOL_PAGES) PANIC("page table pool size differs between kernel.ld and Common.hpp");
-
-    Word* page = nullptr;
-    poolLock.acquire();
-    if (freeCount > 0)
-    {
-        page = freeStack[--freeCount];
-    }
-    else if (poolUsed < PAGE_TABLE_POOL_PAGES)
-    {
-        page = reinterpret_cast<Word*>(_kpt_start + poolUsed * SV32_PAGE_SIZE);
-        poolUsed++;
-    }
-    else
-    {
-        PANIC("Sv32 page table pool exhausted");
-    }
-    poolLock.release();
-
+    Word* page = static_cast<Word*>(BuddyAllocator::allocatePages(0));
+    if (page == nullptr) PANIC("Out of memory for a page table");
     klib::memSet(page, 0, SV32_PAGE_SIZE);
     return page;
 }
 
 void Sv32PageTable::freeTablePage(Word* page)
 {
-    SpinGuard guard(poolLock);
-    freeStack[freeCount++] = page;
+    BuddyAllocator::free(reinterpret_cast<Addr>(page), 0);
 }
 
-// the root is there from the start: getSATP runs under the scheduler lock, the pool lock ranks below it
 Sv32PageTable::Sv32PageTable() : root(Sv32PageTable::allocTablePage())
 {
 }

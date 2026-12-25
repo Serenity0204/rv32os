@@ -6,7 +6,8 @@ This part gives every process its own address space on top of a small amount of 
 |---|---|
 | Limits and addresses | [Common.hpp](../kernel/common/Common.hpp), [Platform.hpp](../platform/Platform.hpp), [kernel.ld](../kernel/arch/kernel.ld) |
 | Page faults, eviction, out of memory | [VirtualMemoryManager.cpp](../kernel/memory/VirtualMemoryManager.cpp) |
-| Physical frames | [PhysicalMemoryManager.cpp](../kernel/memory/PhysicalMemoryManager.cpp) |
+| Physical pages | [BuddyAllocator.cpp](../kernel/memory/BuddyAllocator.cpp) |
+| User frames and their owners | [PhysicalMemoryManager.cpp](../kernel/memory/PhysicalMemoryManager.cpp) |
 | Page table entries (software and hardware) | [PTE.hpp](../kernel/memory/PTE.hpp), [Sv32PageTable.cpp](../kernel/memory/Sv32PageTable.cpp) |
 | Replacement policies | [PageReplacementPolicy.cpp](../kernel/memory/PageReplacementPolicy.cpp) |
 | Swap | [SwapManager.cpp](../kernel/memory/SwapManager.cpp) |
@@ -22,15 +23,12 @@ RAM starts at `0x8000_0000`. It is 8 MB by default and up to 64 MB with `-ram`. 
 | Range | Content |
 |---|---|
 | from `0x8000_0000` | kernel image: `.text`, `.rodata`, `.init_array`, `.data`, `.bss` |
-| next 4 KB boundary, 672 KB | page table pool: 168 pages |
-| after the pool, up to `0x803C_0000` | kernel heap |
+| from the next 4 KB boundary up to `0x803C_0000` | kernel zone: page tables and the kernel heap |
 | `0x803C_0000` to `0x8040_0000` | boot stacks of the harts, 64 KB each. Hart 0 has the highest one, hart 3 the lowest |
 | `0x8040_0000` to the end of RAM | frame pool for user pages: 1024 frames with 8 MB, 15360 with 64 MB |
 | last pages of RAM | device tree, written by the machine. The kernel reads it before it hands out any frame |
 
-The pool and the heap start right after the image, so their addresses change with the size of the build. The linker script fails the build when less than 1 MB is left for the heap.
-
-The page table pool holds one root table per process slot plus one second-level table for each 4 MB of user space: 8 x (1 + 20) = 168 pages. That is the most that can ever be needed, so running out is a panic.
+The kernel zone starts right after the image, so its size changes with the size of the build (about 3.6 MB at present). The linker script fails the build when less than 1 MB is left for it.
 
 ## User address space
 
@@ -113,9 +111,27 @@ flowchart TD
 * A page of the stack or heap is readable and writable, not executable.
 * If another thread brought the page in first, the fault only rewrites the leaf and retries.
 
+## Buddy allocator
+
+All physical pages outside the image and the boot stacks come from one buddy allocator. A block is 2^order pages, from order 0 (4 KB) to order 10 (4 MB), and is aligned to its own size. There are two zones, each with a free list per order:
+
+| Zone | Memory | Used for |
+|---|---|---|
+| kernel | the kernel zone above | kernel allocations only |
+| user | the frame pool | user frames, and kernel allocations that find the kernel zone full |
+
+So user programs can never take memory from the kernel, and the kernel can use frames that no program holds. A kernel allocation does not evict pages: it fails when neither zone has a block large enough.
+
+* **Split.** A request takes the smallest free block that is large enough. While it is too large it is halved: the lower half goes on the list one order down and the request goes on with the upper half. With 8 MB of RAM the user zone starts as one 4 MB block, so the first frame leaves free blocks of 2 MB, 1 MB and so on down to 4 KB.
+* **Merge.** The buddy of a block is the other half of the block one order up: its offset from the RAM base differs in one bit, the block size. A freed block is merged with its buddy while the buddy is free, has the same order and lies in the same zone.
+
+The links of a free list are kept inside the free pages. Apart from that there is one byte per page of the largest possible RAM (16 KB of `.bss`), which holds the order of a free block on its first page. Freeing a block that is outside the zones, misaligned or already free is a kernel panic. One spinlock protects both zones.
+
+The kernel zone is set up at the first allocation, because static constructors may allocate. The user zone is added when the frame manager starts, after the device tree has been read: the tree lies in the frame pool.
+
 ## Frame allocation
 
-The frame manager keeps a free list and a table that records, for each frame, the owning pid and page number. Every new frame is zeroed, so no data leaks between processes. When the free list is empty the caller evicts a page and tries again.
+The frame manager takes single pages from the user zone and keeps a table that records, for each frame, the owning pid and page number. Every new frame is zeroed, so no data leaks between processes. When the user zone is empty the caller evicts a page and tries again. A frame that the kernel borrowed has no owner in the table.
 
 ## Eviction
 
@@ -143,7 +159,7 @@ The policy is chosen at compile time in [SystemConfig.hpp](../kernel/common/Syst
 | `ClockPolicy` | A hand goes round the frames. In the first round a page with the `A` bit set is passed over and the bit is cleared. In the second round the bit is ignored |
 | `FIFOPolicy` | A queue in order of allocation. A frame that cannot be taken now goes to the back. Entries of freed frames are recognised by a generation number and discarded |
 
-Shared memory frames are unknown to both policies and are never evicted.
+Shared memory frames, and frames that the kernel borrowed, are unknown to both policies and are never evicted.
 
 ## Swap
 
@@ -188,6 +204,10 @@ and `join_process` reports 137. While a killed process is still releasing its me
 The heap backs `new` and `delete` in the kernel, and with them the kernel's containers. It also holds the 16 KB kernel stack of every thread and the buffer of every pipe.
 
 It is a first-fit allocator over a free list sorted by address. A block is split when the rest is large enough to be useful, and a freed block is merged with free neighbours. One spinlock protects it.
+
+The heap starts empty. When nothing fits it takes a block of 256 KB from the buddy allocator, or a larger one if the request needs it. If there is no such block it takes the smallest one that holds the request. It keeps what it has taken. One allocation is limited by the largest free block, 4 MB at most.
+
+Hardware page tables are not on the heap: each table is one page straight from the buddy allocator. All processes together need at most 8 x (1 + 20) = 168 of them, a root per process slot and a second-level table for each 4 MB of user space. No memory for one is a kernel panic.
 
 Running out inside `new` is a kernel panic. Thread creation and pipe creation allocate directly and fail with an error instead.
 

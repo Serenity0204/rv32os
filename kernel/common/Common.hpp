@@ -28,9 +28,6 @@ const size_t SHM_MAX_OBJECTS = 16;
 const Addr SHM_OBJECT_SIZE = 1024 * 1024;
 const Addr VIRTUAL_MEMORY_SIZE = SHM_BASE + SHM_MAX_OBJECTS * SHM_OBJECT_SIZE;
 
-// hardware page table pages: a root per process plus one second level table per 4MB of user space (must match kernel.ld)
-const size_t PAGE_TABLE_POOL_PAGES = MAX_PROCESS * (1 + VIRTUAL_MEMORY_SIZE / (4 * 1024 * 1024));
-
 // ============================================================================
 // STACK LAYOUT
 // ============================================================================

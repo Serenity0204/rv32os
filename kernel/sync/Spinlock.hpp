@@ -1,7 +1,7 @@
 #pragma once
 #include "Common.hpp"
 
-// lock order, a hart takes spinlocks upwards only: process table, futex, leaves, scheduler, output (log, UART), kernel heap
+// lock order, a hart takes spinlocks upwards only: process table, futex, leaves, scheduler, output (log, UART), kernel heap, buddy allocator
 // the SleepLocks (address space, then file handle / directory / block write) are taken with no spinlock held
 constexpr Word LOCK_RANK_PROCESS = 1;
 constexpr Word LOCK_RANK_FUTEX = 2;
@@ -9,6 +9,7 @@ constexpr Word LOCK_RANK_LEAF = 3;
 constexpr Word LOCK_RANK_SCHEDULER = 4;
 constexpr Word LOCK_RANK_OUTPUT = 5;
 constexpr Word LOCK_RANK_HEAP = 6;
+constexpr Word LOCK_RANK_BUDDY = 7;
 
 // ticket lock: harts get it in the order they asked, zero initialised static needs no constructor call
 class Spinlock

@@ -3,8 +3,8 @@
 #include "stdlib.h"
 #include "syscall.h"
 
-// more rounds than MAX_THREADS: slots are reused
-#define ROUNDS 12
+// more rounds than MAX_THREADS: slots are reused; leaked kernel stacks would fill RAM
+#define ROUNDS 600
 #define BATCH 4
 
 void worker(void* arg)
