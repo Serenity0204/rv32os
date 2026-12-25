@@ -235,6 +235,7 @@ void Process::claim(const klib::String& newName)
     this->pcb->killed = false;
     this->pcb->name = newName;
     this->pcb->instructionsExecuted = 0;
+    this->pcb->nice = 0;
 
     // the last thread of the old process may still be leaving its kernel stack
     SpinGuard guard(Scheduler::lock);

@@ -42,6 +42,7 @@ private:
     // giving up the hart
     SyscallResult handleSleep(const SyscallContext& ctx);
     SyscallResult handleYield(const SyscallContext& ctx);
+    SyscallResult handleNice(const SyscallContext& ctx);
 
     // framebuffer and keyboard
     SyscallResult handleFbInfo(const SyscallContext& ctx);

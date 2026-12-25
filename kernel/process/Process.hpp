@@ -53,6 +53,9 @@ private:
         // resident pages and swap slots, changed under the space lock
         size_t pages;
 
+        // scheduling weight of all its threads, NICE_MIN..NICE_MAX
+        int nice = 0;
+
         PCB(int id, klib::String n) : pid(id), name(n)
         {
             this->instructionsExecuted = 0;
@@ -141,6 +144,8 @@ public:
 public:
     // getters and setters
     inline int getPID() const { return this->pcb->pid; }
+    inline int getNice() const { return this->pcb->nice; }
+    inline void setNice(int value) { this->pcb->nice = value; }
     inline klib::String getName() const { return this->pcb->name; }
     inline void setName(klib::String n) { this->pcb->name = n; }
 

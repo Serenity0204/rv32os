@@ -50,6 +50,8 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleTell(ctx);
     case SyscallID::SYS_TIME_MS:
         return this->handleTimeMs(ctx);
+    case SyscallID::SYS_NICE:
+        return this->handleNice(ctx);
     case SyscallID::SYS_FB_INFO:
         return this->handleFbInfo(ctx);
     case SyscallID::SYS_FB_PRESENT:
@@ -407,6 +409,21 @@ SyscallResult SyscallHandler::handleYield(const SyscallContext&)
 {
     K_SCHEDULER->yield();
     return SyscallResult();
+}
+
+SyscallResult SyscallHandler::handleNice(const SyscallContext& ctx)
+{
+    SyscallResult result;
+
+    Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    // clamped first: the sum cannot overflow
+    int range = NICE_MAX - NICE_MIN;
+    int inc = klib::max(-range, klib::min(static_cast<int>(ctx.arg0), range));
+    // another thread of the process may do the same
+    SpinGuard guard(ProcessManager::lock);
+    current->setNice(klib::max(NICE_MIN, klib::min(current->getNice() + inc, NICE_MAX)));
+    result.returnValue = static_cast<Word>(current->getNice());
+    return result;
 }
 
 SyscallResult SyscallHandler::handleFbInfo(const SyscallContext& ctx)

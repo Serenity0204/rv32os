@@ -31,6 +31,7 @@
 #define SYS_YIELD 25
 #define SYS_PIPE 26
 #define SYS_CREATE_PROCESS_IO 27
+#define SYS_NICE 30
 
 #define SEEK_SET 0
 #define SEEK_CUR 1
@@ -66,6 +67,8 @@ unsigned int time_ms();
 void sleep_ms(unsigned int ms);
 // lets the next ready thread run
 void yield(void);
+// adds inc to the process's nice value, clamped to -20..19, and returns it: a lower one gets more CPU
+int nice(int inc);
 
 // framebuffer (320x200 XRGB8888): fb_info writes {width, height}, fb_present copies len bytes of pixels and shows the frame
 int fb_info(int* wh);

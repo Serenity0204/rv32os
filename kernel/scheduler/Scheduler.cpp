@@ -9,6 +9,7 @@
 #include "Logger.hpp"
 #include "Spinlock.hpp"
 #include "Stats.hpp"
+#include "SystemConfig.hpp"
 #include "Thread.hpp"
 #include "Trap.hpp"
 
@@ -28,12 +29,16 @@ static void reportDeadlock()
 
 Spinlock Scheduler::lock(LOCK_RANK_SCHEDULER);
 
+Scheduler::Scheduler() : policy(new SchedulingPolicyImpl())
+{
+}
+
 void Scheduler::run()
 {
     Scheduler::lock.acquire();
     while (true)
     {
-        Thread* next = this->ready.pop();
+        Thread* next = this->policy->pickNext(this->ready);
         if (next != nullptr)
         {
             this->switchInto(next);
@@ -69,7 +74,9 @@ void Scheduler::switchInto(Thread* thread)
     // a quantum that ran out in a thread that then slept or ended is not the next one's
     if (CSRAccess::read<CSR_MIP>() & MIP_MTIP) Kernel::endQuantum();
 
+    this->chargedUntil[CSRAccess::read<CSR_MHARTID>()] = CLINT_HAL->readTime();
     switchContext(&this->hartContexts[CSRAccess::read<CSR_MHARTID>()], &thread->getContext());
+    this->charge(thread);
 
     // the thread sleeps, yielded or ended: this hart is off its stack
     K_PROC_MANAGER->setCurrentThread(nullptr);
@@ -77,8 +84,17 @@ void Scheduler::switchInto(Thread* thread)
     if (thread->getState() == ThreadState::TERMINATED) thread->freeKernelStack();
 }
 
+void Scheduler::charge(Thread* thread)
+{
+    uint64_t now = CLINT_HAL->readTime();
+    uint64_t& since = this->chargedUntil[CSRAccess::read<CSR_MHARTID>()];
+    this->policy->charge(thread, now - since, this->ready);
+    since = now;
+}
+
 void Scheduler::makeReady(Thread* thread)
 {
+    this->policy->onReady(thread);
     thread->setState(ThreadState::READY);
     // a hart without a thread (an interrupt in idle) takes the first one itself
     bool own = this->ready.empty() && K_PROC_MANAGER->getCurrentThreadOrNull() == nullptr;
@@ -86,11 +102,25 @@ void Scheduler::makeReady(Thread* thread)
     if (!own) Kernel::wakeIdleHarts();
 }
 
+void Scheduler::preempt()
+{
+    SpinGuard guard(Scheduler::lock);
+    Thread* self = K_PROC_MANAGER->getCurrentThread();
+    // also without anyone waiting: who wakes later starts from here
+    this->charge(self);
+    if (this->ready.empty() || !this->policy->shouldPreempt(self, this->ready)) return;
+    this->makeReady(self);
+    this->switchOut();
+}
+
 void Scheduler::yield()
 {
     SpinGuard guard(Scheduler::lock);
     if (this->ready.empty()) return;
-    this->makeReady(K_PROC_MANAGER->getCurrentThread());
+    Thread* self = K_PROC_MANAGER->getCurrentThread();
+    this->charge(self);
+    this->policy->onYield(self, this->ready);
+    this->makeReady(self);
     this->switchOut();
 }
 

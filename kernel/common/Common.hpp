@@ -45,6 +45,10 @@ const Addr THREAD_STACK_SIZE = ((VIRTUAL_MEMORY_SIZE / 4) / (MAX_THREADS - 1)) -
 const Addr HEAP_START = VIRTUAL_MEMORY_SIZE / 4;
 const Addr HEAP_MAX_LIMIT = STACK_REGION_BOTTOM;
 
+// scheduling: nice values, a lower one gets a bigger share
+const int NICE_MIN = -20;
+const int NICE_MAX = 19;
+
 // instructions per quantum (CLINT timer interrupt)
 const int SCHED_QUANTUM_INSTRUCTIONS = 5000;
 

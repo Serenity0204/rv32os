@@ -360,6 +360,11 @@ run_deadlock_test() {
 
 run_deadlock_test
 
+run_test test37 60 "" "programs/test37.elf" \
+    "+[Main] SUCCESS: fair shares and nice." \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
 # sleeps real time; a function, so that the web parity tests skip it
 run_sleep_test() {
     run_test test34 30 "" "programs/test34.elf" \

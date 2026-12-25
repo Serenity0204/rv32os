@@ -6,6 +6,7 @@
 #include "ThreadQueue.hpp"
 #include "TrapFrame.hpp"
 #include "WaitQueue.hpp"
+#include <cstdint>
 
 class Process;
 
@@ -46,6 +47,8 @@ private:
         // RTC time at which sleep_ms ends
         Word wakeTime;
         WaitQueue joinWaiters;
+        // weighted time it ran, for the fair scheduling policy
+        uint64_t vruntime;
 
         TCB(int id, Process* p, Addr entryPC, Addr stackPtr) : hasBeenJoined(false),
                                                                tid(id),
@@ -62,7 +65,8 @@ private:
                                                                interruptible(true),
                                                                futexKey(),
                                                                wakeTime(0),
-                                                               joinWaiters()
+                                                               joinWaiters(),
+                                                               vruntime(0)
         {
             this->frame.pc = entryPC;
             this->frame.regs[2] = stackPtr; // sp
@@ -109,6 +113,8 @@ public:
     inline void setFutexKey(const FutexKey& key) { this->tcb->futexKey = key; }
     inline Word getWakeTime() const { return this->tcb->wakeTime; }
     inline void setWakeTime(Word time) { this->tcb->wakeTime = time; }
+    inline uint64_t getVruntime() const { return this->tcb->vruntime; }
+    inline void setVruntime(uint64_t value) { this->tcb->vruntime = value; }
 
 private:
     TCB* tcb;

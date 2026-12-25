@@ -6,7 +6,7 @@ Features:
 * Symmetric multiprocessing: up to 4 harts (`-cores N`), fine-grained kernel locking
 * Sv32 virtual memory: hardware page walk, hardware A/D bits, 64-entry ASID TLB, `sfence.vma`
 * Demand paging, page replacement and swap; with swap full the process that uses the most memory is killed
-* Preemptive round-robin scheduling on a timer interrupt
+* Preemptive scheduling on a timer interrupt: fair (CFS-like, with `nice`) or round-robin
 * Processes, threads, join/exit, futexes (mutex, condition variable, semaphore, rwlock and barrier in the user library)
 * On-disk filesystem behind a VFS layer
 * Interrupt-driven console: a reader sleeps, the others keep running
@@ -79,7 +79,7 @@ rv32os/
 │   ├── klib/           Vector, HashMap, String, Queue, format, mem*                (kernel)
 │   ├── process/        Process, ProcessManager, ELF Loader                         (kernel)
 │   ├── thread/         Thread, TrapFrame                                           (kernel)
-│   ├── scheduler/      round-robin Scheduler                                       (kernel)
+│   ├── scheduler/      Scheduler and its policies (fair, round-robin)              (kernel)
 │   ├── memory/         VMM, PMM, Swap, Clock replacement, Sv32PageTable             (kernel)
 │   ├── sync/           Futex, WaitQueue, locks                                     (kernel)
 │   ├── syscall/        syscall IDs and handlers                                    (kernel)
@@ -126,7 +126,7 @@ sequenceDiagram
 |---|---|---|
 | `ecall` | `SyscallHandler`, result in `a0` | next instruction |
 | page fault 12/13/15 | VMM: lazy ELF load, stack/heap growth or swap-in, then installs the Sv32 leaf; otherwise kills the process | same instruction |
-| timer (5000 ticks of `mtime`) | `Scheduler::yield` to the next READY thread | next thread |
+| timer (5000 ticks of `mtime`) | `Scheduler::preempt`: the READY thread with the smallest vruntime takes over if it is smaller than the running one's | next or same thread |
 | UART interrupt | wakes threads waiting for input | readers continue their `read` |
 | RTC alarm interrupt | wakes the threads whose `sleep_ms` is over | after the syscall |
 | disk interrupt | wakes the thread whose transfer finished, starts the next queued one | same place in the kernel later |
@@ -186,7 +186,7 @@ bash clean.sh
 * Stdin is the console; end of input makes `read` return 0.
 * New program: add `user/programs/<name>.c` (only `user/lib/` available) and rebuild. Use Release unless debugging the machine.
 
-### Syscalls 18-27
+### Syscalls 18-30
 | ID | Call | Does |
 |---|---|---|
 | 18 | `SYS_FB_INFO` | writes `{width, height}` of the framebuffer |
@@ -199,10 +199,11 @@ bash clean.sh
 | 25 | `SYS_YIELD` | lets the next ready thread run |
 | 26 | `SYS_PIPE` | a 4 KB pipe, stores the read and the write fd; `read` sleeps while it is empty (0 once no write end is open), `write` sleeps until all fits (-1 once no read end is open), up to 4 KB are never interleaved; -1 past 32 pipes |
 | 27 | `SYS_CREATE_PROCESS_IO` | `SYS_CREATE_PROCESS` with fds of the caller as the child's fd 0 and 1, -1 keeps the console |
+| 30 | `SYS_NICE` | adds to the nice value of the process (-20..19, a lower one gets more CPU) and returns it; `create_process` children start at 0 |
 
 IDs 6 to 8 are unused.
 
-Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill`, `futex_wait`, `futex_wake`, `sleep_ms`, `yield`, `pipe`, `create_process_io` in `user/lib/syscall.h`.
+Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill`, `futex_wait`, `futex_wake`, `sleep_ms`, `yield`, `pipe`, `create_process_io`, `nice` in `user/lib/syscall.h`.
 
 ### Synchronisation library
 `user/lib/sync.h`, all on futexes: a thread enters the kernel only to sleep or to wake another one.

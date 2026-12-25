@@ -111,7 +111,7 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
     if (timerExpired)
     {
         Kernel::endQuantum();
-        K_SCHEDULER->yield();
+        K_SCHEDULER->preempt();
     }
 
     // back to U-mode at the trap frame's pc: retries a faulting instruction, or the instruction after an ecall.

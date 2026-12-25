@@ -87,6 +87,11 @@ void yield(void)
     syscall(SYS_YIELD);
 }
 
+int nice(int inc)
+{
+    return syscall(SYS_NICE, inc);
+}
+
 int fb_info(int* wh)
 {
     return syscall(SYS_FB_INFO, (int)wh);
