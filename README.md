@@ -143,7 +143,6 @@ Logs:=======================================
 [MMU      ] Stack Page Allocated: 0x3ffffed
 [LOADER   ] Created Process 0: programs/test3.elf
 [KERNEL   ] rv32os Booting...
-[KERNEL   ] Simulation started...
 [SCHEDULER] Switching to Thread 0 (PID 0)
 [SCHEDULER] Switching to Thread 0 (PID 0)
 [MMU      ] Segment Page Loaded: 0x1000

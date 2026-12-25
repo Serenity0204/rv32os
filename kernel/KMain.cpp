@@ -116,7 +116,6 @@ static void routeInterrupts()
     routeInterrupts();
 
     LOG(KERNEL, INFO, "rv32os Booting...");
-    LOG(KERNEL, INFO, "Simulation started...");
 
     if (numHarts > 1)
     {
