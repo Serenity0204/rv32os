@@ -36,6 +36,8 @@ public:
     // ends the current thread, the last live one of its process also finishes the process
     [[noreturn]] void exitThread(int exitCode);
     bool hasLiveThread();
+    // the current thread is the main one and no other of its process is alive: only it could create one
+    bool isOnlyMainThread();
 
 private:
     static bool hasLiveThread(Process* process, const Thread* except = nullptr);

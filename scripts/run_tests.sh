@@ -336,6 +336,11 @@ run_test test38 60 "" "programs/test38.elf" \
     "-FAILURE" \
     "+Process 0 (Group Exit) terminated with code 0"
 
+run_test test40 60 "" "programs/test40.elf" \
+    "+[Main] SUCCESS: exec and dup2." \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
 # with a larger RAM nothing is swapped, which is fine here
 run_test test39 60 "" "programs/test39.elf" \
     "+[Main] SUCCESS: copy-on-write under pressure." \

@@ -31,12 +31,12 @@ There are 8 process slots, made at boot. The pid is the slot number. A new proce
 
 ## Loading a program
 
-Programs come from the command line (at most 8, started in order) or from `create_process` and `create_process_io`.
+Programs come from the command line (at most 8, started in order), from `create_process` and `create_process_io`, or from [`exec`](#exec).
 
 1. The command line is split at spaces into the path and the arguments. There is no quoting.
 2. The file is opened and checked: ELF, 32 bit, little endian, RISC-V.
-3. The `PT_LOAD` segments are recorded. A segment in page 0 is refused. No page is read yet.
-4. A free process slot is claimed and the main thread is made. The entry point must lie in an executable segment.
+3. The `PT_LOAD` segments are read. A segment in page 0 is refused, and the entry point must lie in an executable segment. No page is read yet.
+4. A free process slot is claimed, gets the segments, and the main thread is made.
 5. The arguments are written to the main stack.
 6. The thread becomes READY.
 
@@ -44,7 +44,7 @@ Programs come from the command line (at most 8, started in order) or from `creat
 
 The strings go to the top of the main stack, followed below by the NULL-terminated array of pointers. `sp` is aligned to 16 bytes, `a0` is `argc` and `a1` is `argv`. [start.S](../user/lib/start.S) calls `main` with them and passes its return value to `exit`.
 
-A boot command line holds at most 127 characters, one given to `create_process` at most 128.
+A boot command line holds at most 127 characters, one given to `create_process` or `exec` at most 128.
 
 A failed load returns -1. If a program named on the command line fails to load, the machine halts with exit code 1.
 
@@ -59,6 +59,18 @@ A failed load returns -1. If a program named on the command line fails to load, 
 5. The thread becomes READY.
 
 A child that is killed before it first runs ends like any other thread. A parent killed during the call does not affect the child. If a step fails, the child gives back what it took and `fork` returns -1.
+
+## `exec`
+
+`exec` runs another program in the calling process ([Loader.cpp](../kernel/process/Loader.cpp)). It is allowed for the main thread only, once all other threads have ended; only that thread could make a new one.
+
+1. Steps 1 to 3 of [loading](#loading-a-program). They change nothing, so a failure returns -1 to the old program.
+2. No way back from here. The memory is freed as at the end of a process, shared memory included, and the executable, segments, program break and name are replaced. Finished threads give up their slots.
+3. The registers are zeroed, `pc` is the entry point and `sp` the top of the main stack. The arguments are written as for a new program. If there is no memory for them, the process ends.
+
+The pid, the fds, the nice value and the statistics stay, and so does whoever waits in `join_process`. The page tables are emptied and the TLB entries of the pid flushed, so the same `satp` leads to the new program. A kill during the call takes effect on the way out, as usual.
+
+With `fork` and [`dup2`](syscalls.md#34-dup2), `exec` starts a program with any fds: see [process I/O](filesystem.md#process-io).
 
 ## Threads
 
@@ -221,4 +233,4 @@ Each finished process also gets a line `pid name percent` (its share of all user
 | threads per process | 5 |
 | programs on the command line | 8 |
 
-There is no `exec` in place, no signals, and after `fork` no parent and child relationship: either side may end first and any process may join any other.
+There are no signals, and after `fork` no parent and child relationship: either side may end first and any process may join any other.

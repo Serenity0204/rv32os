@@ -216,7 +216,7 @@ and `join_process` reports 137. While a killed process is still releasing its me
 * Object number *s* is always at `0x0400_0000 + s x 1 MB`, so a pointer into it means the same in every process.
 * All its frames are allocated and mapped at once, readable and writable, zeroed when the object is new. They are never swapped.
 * While the creator is still allocating, others that ask for the same name wait.
-* A program started by `create_process` does not inherit it, a child of `fork` does. It is destroyed when the last process that maps it unmaps it or exits.
+* A program started by `create_process` does not inherit it, a child of `fork` does. It is destroyed when the last process that maps it unmaps it, exits or calls `exec`.
 * Mapping an object twice in one process gives the same address. One `shm_unmap` removes it.
 
 `shm_map` returns 0 when:

@@ -22,6 +22,7 @@ private:
     SyscallResult handleKill(const SyscallContext& ctx);
     SyscallResult handleFork(const SyscallContext& ctx);
     SyscallResult handleGetPID(const SyscallContext& ctx);
+    SyscallResult handleExec(const SyscallContext& ctx);
 
     // threads related
     SyscallResult handleThreadCreate(const SyscallContext& ctx);
@@ -35,6 +36,7 @@ private:
     // file positioning + wall-clock (synchronous, never blocks)
     SyscallResult handleSeek(const SyscallContext& ctx);
     SyscallResult handleTell(const SyscallContext& ctx);
+    SyscallResult handleDup2(const SyscallContext& ctx);
     SyscallResult handleTimeMs(const SyscallContext& ctx);
 
     // pipes

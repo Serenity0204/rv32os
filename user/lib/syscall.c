@@ -72,6 +72,11 @@ int tell(int fd)
     return syscall(SYS_TELL, fd);
 }
 
+int dup2(int oldFd, int newFd)
+{
+    return syscall(SYS_DUP2, oldFd, newFd);
+}
+
 unsigned int time_ms()
 {
     return (unsigned int)syscall(SYS_TIME_MS);
@@ -136,6 +141,11 @@ int fork(void)
 int getpid(void)
 {
     return syscall(SYS_GETPID);
+}
+
+int exec(const char* commandLine)
+{
+    return syscall(SYS_EXEC, (int)commandLine);
 }
 
 int join_process(int pid, int* status)

@@ -40,7 +40,9 @@ So one thread may close an fd while another is inside `read` on it. The fd is go
 
 Each process has 1024 entries, shared by its threads. 0, 1 and 2 start as the console. A new fd takes the lowest free entry. Every `open` makes its own handle with its own position, so two opens of one file do not share a position.
 
-A new program does not inherit the caller's table. See [process I/O](#process-io). A child of [`fork`](syscalls.md#31-fork) gets a copy of the table with the same handles, so positions are shared.
+A program started by `create_process` does not inherit the caller's table. See [process I/O](#process-io). A child of [`fork`](syscalls.md#31-fork) gets a copy of the table with the same handles, so positions are shared, and [`exec`](syscalls.md#33-exec) keeps the table.
+
+[`dup2`](syscalls.md#34-dup2) puts the handle of one fd on another, closing what was there. Lookup and replacement happen under one lock, so other threads see the old or the new handle.
 
 ## Console
 
@@ -115,6 +117,22 @@ sequenceDiagram
     participant C as Child
     P->>P: pipe(fds)
     P->>C: create_process_io("programs/x.elf", -1, fds[1])
+    P->>P: close(fds[1])
+    C->>P: write(1) goes into the pipe
+    C->>C: exit closes its fds
+    P->>P: read(fds[0]) returns the data, then 0
+```
+
+The other way is `fork`, `dup2` and `exec`. The child arranges its own fds, which all stay open in the new program, so it closes the ones it does not need first.
+
+```mermaid
+sequenceDiagram
+    participant P as Parent
+    participant C as Child
+    P->>P: pipe(fds)
+    P->>C: fork()
+    C->>C: dup2(fds[1], 1), close(fds[0]), close(fds[1])
+    C->>C: exec("programs/x.elf")
     P->>P: close(fds[1])
     C->>P: write(1) goes into the pipe
     C->>C: exit closes its fds

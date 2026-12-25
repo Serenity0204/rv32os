@@ -81,6 +81,10 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleFork(ctx);
     case SyscallID::SYS_GETPID:
         return this->handleGetPID(ctx);
+    case SyscallID::SYS_EXEC:
+        return this->handleExec(ctx);
+    case SyscallID::SYS_DUP2:
+        return this->handleDup2(ctx);
     default:
     {
         LOG(SYSCALL, ERROR, "Unimplemented syscall id: " + klib::toString((int)ctx.id));
@@ -355,6 +359,17 @@ SyscallResult SyscallHandler::handleClose(const SyscallContext& ctx)
     bool ok = current->closeFileHandle(fd);
     int code = ok ? 0 : -1;
     result.returnValue = code;
+    return result;
+}
+
+SyscallResult SyscallHandler::handleDup2(const SyscallContext& ctx)
+{
+    SyscallResult result;
+
+    int oldFd = static_cast<int>(ctx.arg0);
+    int newFd = static_cast<int>(ctx.arg1);
+    Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    result.returnValue = static_cast<Word>(current->duplicateFileHandle(oldFd, newFd) ? newFd : -1);
     return result;
 }
 
@@ -635,6 +650,19 @@ SyscallResult SyscallHandler::handleGetPID(const SyscallContext&)
     SyscallResult result;
 
     result.returnValue = static_cast<Word>(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPID());
+    return result;
+}
+
+SyscallResult SyscallHandler::handleExec(const SyscallContext& ctx)
+{
+    SyscallResult result;
+    result.returnValue = static_cast<Word>(-1);
+
+    klib::String commandLine;
+    if (!Kernel::readGuestString(ctx.arg0, commandLine, MAX_FILE_NAME_LENGTH)) return result;
+
+    result.keepFrame = Loader::exec(commandLine);
+    if (!result.keepFrame) LOG(SYSCALL, ERROR, "Exec failed for file: " + commandLine);
     return result;
 }
 

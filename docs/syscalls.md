@@ -1,6 +1,6 @@
 # System calls
 
-A system call is how a user program asks the kernel for something it cannot do itself: end, create threads and processes, sleep, do I/O, get memory. This page describes all 30 of them. The numbers are in [SyscallDefinition.hpp](../kernel/syscall/SyscallDefinition.hpp), the handlers in [SyscallHandler.cpp](../kernel/syscall/SyscallHandler.cpp), and the C wrappers in [syscall.h](../user/lib/syscall.h) and [syscall.c](../user/lib/syscall.c). The library built on top of them is in [user-programs.md](user-programs.md).
+A system call is how a user program asks the kernel for something it cannot do itself: end, create threads and processes, sleep, do I/O, get memory. This page describes all 32 of them. The numbers are in [SyscallDefinition.hpp](../kernel/syscall/SyscallDefinition.hpp), the handlers in [SyscallHandler.cpp](../kernel/syscall/SyscallHandler.cpp), and the C wrappers in [syscall.h](../user/lib/syscall.h) and [syscall.c](../user/lib/syscall.c). The library built on top of them is in [user-programs.md](user-programs.md).
 
 ## Calling convention
 
@@ -22,6 +22,7 @@ flowchart LR
 ```
 
 * A number that is not in the table returns -1.
+* A successful `exec` does not return: the registers are those of the new program, so the kernel writes no result and does not step over the `ecall`.
 * **Pointers.** The kernel does not use a user pointer directly. It looks up each page it touches in the process's page table, brings the page in if needed, and checks the permission. A bad pointer (unmapped, or a write to a read-only page) ends the whole process with exit code -1, as a segmentation fault does.
 * A pointer that is not touched is not checked. For example `read(fd, bad, 0)` returns 0.
 * **Strings** (file names, command lines, object names) are read up to 128 characters before the terminating NUL. A longer one makes the call fail without ending the process.
@@ -62,6 +63,8 @@ flowchart LR
 | 30 | `SYS_NICE` | `nice` | changes the scheduling weight |
 | 31 | `SYS_FORK` | `fork` | copies the calling process |
 | 32 | `SYS_GETPID` | `getpid` | the caller's pid |
+| 33 | `SYS_EXEC` | `exec` | replaces the program of the calling process |
+| 34 | `SYS_DUP2` | `dup2` | puts an open file on a chosen fd |
 
 Numbers 6, 7 and 8 are unused. They were the kernel mutex. Mutexes now live in the user library on top of futexes (see [synchronization.md](synchronization.md)); `mutex_create`, `mutex_lock` and `mutex_unlock` are ordinary functions, not system calls.
 
@@ -127,6 +130,26 @@ Sleeps: yes (address space lock).
 
 Returns the pid of the caller's process. Cannot fail. Sleeps: no.
 
+### 33 `exec`
+`int exec(const char* commandLine)`
+
+Replaces the program of the calling process. The command line has the form and the limits of `create_process`. On success it does not return: the new program starts with `argc`/`argv`, all other registers 0, and an empty stack and heap.
+
+| Kept | Gone |
+|---|---|
+| pid, and who waits in `join_process` | all memory: code, data, heap, stacks |
+| fds and their positions | [shared memory](#shared-memory) mappings (an object goes with its last user) |
+| nice value, statistics | finished threads: join state and exit codes |
+
+The name of the process becomes the new path. The library does not release locks: a mutex in shared memory that the caller holds stays locked.
+
+Returns -1, and the old program goes on, when:
+* the caller is not the main thread (tid 0), or another thread of the process has not ended
+* the string is too long or holds no word
+* the file does not exist, is not a 32-bit little-endian RISC-V ELF, has a segment in page 0, or its entry point is outside an executable segment
+
+A bad `commandLine` pointer ends the process. So does running out of memory for the arguments, which happens after the old program is gone: the exit code is then that of a crash or of lack of memory. Sleeps: yes (disk).
+
 ## Threads
 
 A process has at most 5 threads. The thread id is the slot number (0 is the main thread) and is reused. Code: [Process.cpp](../kernel/process/Process.cpp).
@@ -174,7 +197,7 @@ A word in ordinary memory is private to the process. A word in `shm_map` memory 
 
 The filesystem is flat (no directories). A file has the size it was created with and never grows. There is no system call to delete or rename a file. Changes to the disk are lost at power off unless the emulator runs with `-persist`. Code: [filesystem/](../kernel/filesystem).
 
-Each process has 1024 file descriptors. 0, 1 and 2 start as the console. Each `open` has its own position. Threads share the descriptors of their process. A child of `fork` shares the open files, positions included.
+Each process has 1024 file descriptors. 0, 1 and 2 start as the console. Each `open` has its own position. Threads share the descriptors of their process. A child of `fork` shares the open files, positions included, and `exec` keeps them.
 
 ### 11 `create`
 `int create(const char* name, int sizeBytes)`
@@ -193,7 +216,14 @@ Returns -1 when the name is too long, there is no such file, or all fds are in u
 ### 10 `close`
 `int close(int fd)`
 
-Returns 0, or -1 when `fd` is not open. Another thread that is in the middle of a `read` or `write` on the fd finishes it first. Closing the last end of a pipe wakes the other side. A closed console fd cannot be reopened. Sleeps: no.
+Returns 0, or -1 when `fd` is not open. Another thread that is in the middle of a `read` or `write` on the fd finishes it first. Closing the last end of a pipe wakes the other side. A closed console fd cannot be reopened, only copied from another fd with `dup2`. Sleeps: no.
+
+### 34 `dup2`
+`int dup2(int oldFd, int newFd)`
+
+Makes `newFd` refer to what `oldFd` refers to: the same open file, with one position for both. What was open on `newFd` is closed first, in one step for the other threads. Each fd is closed on its own. Returns `newFd`; `dup2(fd, fd)` does nothing and returns `fd`.
+
+Returns -1, and changes nothing, when `oldFd` is not open or `newFd` is not in 0..1023. Sleeps: no.
 
 ### 2 `read`
 `int read(int fd, void* buf, int count)`
@@ -262,7 +292,7 @@ A named block of memory that several processes map. It has the same address in e
 | all together | a quarter of the user frame pool |
 | address of slot `s` | `0x04000000 + s * 1 MB` |
 
-The pages are never swapped out. A new program does not inherit a mapping; a child of `fork` does. The object is destroyed when its last process unmaps it or ends. There are no permissions: any process that knows the name can map it.
+The pages are never swapped out. A new program does not inherit a mapping, and `exec` drops those of the caller; a child of `fork` gets them. The object is destroyed when its last process unmaps it or ends. There are no permissions: any process that knows the name can map it.
 
 ### 28 `shm_map`
 `void* shm_map(const char* name, unsigned int size)`

@@ -24,21 +24,7 @@ Process::~Process()
 
 Thread* Process::createThread(Addr entryPC, Word arg0, Word arg1)
 {
-    bool isExecutable = false;
-
-    // check the passed in address is valid
-    for (const Segment& seg : this->pcb->segments)
-    {
-        if (entryPC >= seg.vaddr && entryPC < (seg.vaddr + seg.memSize))
-        {
-            if (seg.flags & ELF_PF_X)
-            {
-                isExecutable = true;
-                break;
-            }
-        }
-    }
-    if (!isExecutable) return nullptr;
+    if (!isInExecutableSegment(this->pcb->segments, entryPC)) return nullptr;
 
     SpinGuard guard(ProcessManager::lock);
     int slot = this->findFreeThreadSlot();
@@ -167,9 +153,33 @@ bool Process::closeFileHandle(int fd)
 
 void Process::shareFileHandle(int fd, FileHandleInterface* handle)
 {
+    ProcessManager::lock.acquire();
+    FileHandleInterface* old = this->replaceFileHandle(fd, handle);
+    ProcessManager::lock.release();
+    // may sleep or wake
+    if (old != nullptr) old->release();
+}
+
+bool Process::duplicateFileHandle(int oldFd, int newFd)
+{
+    int size = static_cast<int>(this->pcb->fdTable.size());
+    if (oldFd < 0 || oldFd >= size || newFd < 0 || newFd >= size) return false;
+    // one step: another thread may close or replace either fd
+    ProcessManager::lock.acquire();
+    FileHandleInterface* handle = this->pcb->fdTable[oldFd];
+    FileHandleInterface* old = handle == nullptr ? nullptr : this->replaceFileHandle(newFd, handle);
+    ProcessManager::lock.release();
+    if (old != nullptr) old->release();
+    return handle != nullptr;
+}
+
+FileHandleInterface* Process::replaceFileHandle(int fd, FileHandleInterface* handle)
+{
+    // before the old one is given back: they may be the same
     handle->retain();
-    this->closeFileHandle(fd);
+    FileHandleInterface* old = this->pcb->fdTable[fd];
     this->pcb->fdTable[fd] = handle;
+    return old;
 }
 
 Addr Process::sbrk(int increment)
@@ -289,20 +299,38 @@ void Process::claim(const klib::String& newName)
 
 void Process::recycle(FileHandleInterface* executable)
 {
+    this->replaceExecutable(executable);
+    this->pcb->resetFileHandles();
+}
+
+void Process::replaceExecutable(FileHandleInterface* executable)
+{
     // give back physical mem
     this->wipeMemory();
 
     // clear old segments
     this->pcb->segments.clear();
 
-    // reset FDs
-    this->pcb->resetFileHandles();
-
-    // reset VM pointers and proc name
+    // reset VM pointers
     this->pcb->programBreak = HEAP_START;
 
     if (this->pcb->executable != nullptr) this->pcb->executable->release();
     this->pcb->executable = executable;
+}
+
+void Process::renameAndDropThreads(const klib::String& newName)
+{
+    // others read the name
+    SpinGuard guard(ProcessManager::lock);
+    this->pcb->name = newName;
+
+    // a finished thread may still be leaving its kernel stack
+    SpinGuard schedulerGuard(Scheduler::lock);
+    while (this->pcb->threads.size() > 1)
+    {
+        delete this->pcb->threads.back();
+        this->pcb->threads.pop_back();
+    }
 }
 
 void Process::discard()

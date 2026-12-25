@@ -36,6 +36,8 @@
 #define SYS_NICE 30
 #define SYS_FORK 31
 #define SYS_GETPID 32
+#define SYS_EXEC 33
+#define SYS_DUP2 34
 
 #define SEEK_SET 0
 #define SEEK_CUR 1
@@ -64,6 +66,8 @@ int close(int fd);
 int create(const char* filename, int sizeBytes);
 int seek(int fd, int offset, int whence);
 int tell(int fd);
+// newFd gets the open file of oldFd (one position), what was open there is closed; returns newFd, -1 on a bad fd
+int dup2(int oldFd, int newFd);
 
 // wall clock (milliseconds, wraps roughly every 49 days)
 unsigned int time_ms();
@@ -118,6 +122,8 @@ int join_process(int pid, int* status);
 // copy-on-write copy of this process with the main thread only: 0 in the child, its pid in the parent, -1 from another thread or without a slot
 int fork(void);
 int getpid(void);
+// replaces this program, keeping pid and fds: returns only on failure, -1; only for the main thread with no other alive
+int exec(const char* commandLine);
 // like create_process, the child's fd 0 and 1 are the caller's in and out, -1 keeps the console
 int create_process_io(const char* commandLine, int in, int out);
 // fds[0] reads what is written to fds[1]; -1 when there are too many pipes

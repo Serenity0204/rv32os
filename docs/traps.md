@@ -66,7 +66,7 @@ First the instructions the thread ran in U-mode are added to its process and to 
 
 | Cause | What happens | Resumes at |
 |---|---|---|
-| `ecall` from U (8) | id from `a7`, arguments from `a0`-`a5`, `SyscallHandler::dispatch`, result in `a0`, `pc += 4` | the next instruction |
+| `ecall` from U (8) | id from `a7`, arguments from `a0`-`a5`, `SyscallHandler::dispatch`, result in `a0`, `pc += 4`; not after a successful `exec`, which has set the registers itself | the next instruction, or the entry of the new program |
 | page fault (12, 13, 15) | see below | the same instruction |
 | timer interrupt | nothing in the switch; handled by the quantum check after it | |
 | external interrupt | the hart claims its sources from the PLIC and serves them | where it was |

@@ -31,6 +31,36 @@ Their behaviour is described in [synchronization.md](synchronization.md).
 ### fork
 `fork` and `getpid` are in `syscall.h`. The child has the calling thread only, and the library does nothing to its state: a `malloc` lock or a mutex that another thread held stays locked, as in POSIX. Call `fork` when no other thread is in the middle of such a call, or use only what needs no lock until the child exits.
 
+### exec and pipelines
+`exec` and `dup2` are in `syscall.h`. With `fork` they connect programs, here two filters as in `a | b`:
+
+```c
+int fds[2];
+pipe(fds);
+int a = fork();
+if (a == 0)
+{
+    dup2(fds[1], 1); // stdout goes into the pipe
+    close(fds[0]);
+    close(fds[1]);
+    exec("programs/a.elf");
+    exit(1); // only reached when exec failed
+}
+int b = fork();
+if (b == 0)
+{
+    dup2(fds[0], 0); // stdin comes from the pipe
+    close(fds[0]);
+    close(fds[1]);
+    exec("programs/b.elf");
+    exit(1);
+}
+close(fds[0]);
+close(fds[1]); // or b never sees the end of its input
+join_process(a, 0);
+join_process(b, 0);
+```
+
 ### stdio
 | Group | Functions |
 |---|---|
@@ -193,5 +223,6 @@ bash build.sh                     # builds programs/doom.elf and puts the WAD on
 | [test37](../user/programs/test37.c) | fair scheduling and `nice` |
 | [test38](../user/programs/test38.c) | `fork` and `getpid`: private memory, shared files, pipes and shared memory, threads, `kill`, no free slot |
 | [test39](../user/programs/test39.c) | copy-on-write under memory pressure, with pages in swap at the `fork`; with `oom`, out of memory among processes that share pages |
+| [test40](../user/programs/test40.c) | `exec` and `dup2`: what is kept and what is gone, refusals, many `exec`s in a row, `kill` during `exec`, redirected stdin and stdout |
 
 The runner also has `test39_oom` (test39 with `oom`), `test4_eof` (test4 with no input), `smp` (test20 and test10 on four harts), `stdin_idle` (others finish while test4 waits for input) and, when `programs/doom.elf` exists, `doom` (50 timedemo frames).

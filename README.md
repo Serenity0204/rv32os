@@ -7,8 +7,8 @@ Features:
 * Sv32 virtual memory: hardware page walk, hardware A/D bits, 64-entry ASID TLB, `sfence.vma`
 * Demand paging, copy-on-write, page replacement (Clock or FIFO) and swap; with swap full the process that uses the most memory is killed
 * Preemptive scheduling on a timer interrupt: fair (CFS-like, with `nice`) or round-robin
-* Processes (`fork` or load from disk), threads, join/exit, futexes (mutex, condition variable, semaphore, rwlock and barrier in the user library)
-* Pipes, and shared memory between processes
+* Processes (`fork`, `exec` or load from disk), threads, join/exit, futexes (mutex, condition variable, semaphore, rwlock and barrier in the user library)
+* Pipes and `dup2` redirection, and shared memory between processes
 * On-disk filesystem behind a VFS layer, interrupt-driven disk: other threads run while one waits for it
 * Interrupt-driven console: a reader sleeps, the others keep running
 * Framebuffer (320x200) and keyboard devices; native SDL2 window and web canvas

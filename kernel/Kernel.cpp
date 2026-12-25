@@ -193,6 +193,7 @@ void Kernel::handleSyscall(SyscallID id)
 
     SyscallResult result = K_SYSCALLS->dispatch(ctx);
 
+    if (result.keepFrame) return;
     frame.regs[10] = result.returnValue;
     frame.pc += 4;
 }

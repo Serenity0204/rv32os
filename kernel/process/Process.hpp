@@ -126,6 +126,10 @@ public:
     void recycle(FileHandleInterface* executable);
     // a failed load: gives back what recycle and the loader took, and frees the slot
     void discard();
+    // gives back the memory of the old program; its segments are recorded by the loader
+    void replaceExecutable(FileHandleInterface* executable);
+    // exec: only the main thread is alive, the finished ones free their slots
+    void renameAndDropThreads(const klib::String& newName);
     // fork: the address space of the parent, its frames and swap slots shared until written; both space locks are held
     void copyMemory(Process* parent);
     // fork: the same open files; this process has no thread yet
@@ -189,6 +193,8 @@ public:
     bool closeFileHandle(int fd);
     // puts a handle of someone else on a fd of the table, closing what was there
     void shareFileHandle(int fd, FileHandleInterface* handle);
+    // dup2: false when oldFd is not open or newFd is out of range
+    bool duplicateFileHandle(int oldFd, int newFd);
     inline void closeFileHandles() { this->pcb->closeFileHandles(); }
 
 public:
@@ -199,6 +205,8 @@ public:
 private:
     int findFreeThreadSlot();
     static Addr getSlotStackTop(int slot);
+    // with ProcessManager::lock held; returns what was there, to be released without the lock
+    FileHandleInterface* replaceFileHandle(int fd, FileHandleInterface* handle);
     // gives up the frame or the swap slot behind a page table entry: the last user frees it
     void freePage(const PTE& pte);
 

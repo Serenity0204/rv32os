@@ -34,6 +34,8 @@ enum class SyscallID : int
     SYS_NICE = 30,
     SYS_FORK = 31,
     SYS_GETPID = 32,
+    SYS_EXEC = 33,
+    SYS_DUP2 = 34,
     SYS_UNKNOWN = -1,
 };
 
@@ -51,4 +53,6 @@ struct SyscallContext
 struct SyscallResult
 {
     Word returnValue = 0;
+    // set when the handler has set up where the thread goes on: a0 and pc are not touched
+    bool keepFrame = false;
 };

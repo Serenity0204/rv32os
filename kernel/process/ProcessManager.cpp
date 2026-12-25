@@ -246,6 +246,13 @@ bool ProcessManager::hasLiveThread()
     return false;
 }
 
+bool ProcessManager::isOnlyMainThread()
+{
+    Thread* self = this->getCurrentThread();
+    SpinGuard guard(ProcessManager::lock);
+    return self->getTID() == 0 && !ProcessManager::hasLiveThread(self->getProcess(), self);
+}
+
 bool ProcessManager::createProcess(const klib::String& filename)
 {
     return Loader::loadELF(filename) != -1;
