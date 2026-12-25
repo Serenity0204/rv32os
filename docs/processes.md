@@ -48,6 +48,18 @@ A boot command line holds at most 127 characters, one given to `create_process` 
 
 A failed load returns -1. If a program named on the command line fails to load, the machine halts with exit code 1.
 
+## `fork`
+
+`fork` makes a second process that continues where the caller is. It is allowed for the main thread only ([ProcessManager.cpp](../kernel/process/ProcessManager.cpp)).
+
+1. A free slot other than 0 is claimed, the same way the loader does it.
+2. The child takes another reference to the executable and to every open file.
+3. With the parent's and then the child's address space lock held, the page table, segments, program break and page count are copied. Frames and swap slots get a second user ([copy-on-write](memory.md#copy-on-write)), and shared memory objects learn about the child. Before this, the kernel checks that it has the memory for the child's page table: running out in the middle would be a panic.
+4. The child's main thread gets the registers of the caller, `a0` = 0 and the `pc` after the `ecall`, and a kernel stack of its own.
+5. The thread becomes READY.
+
+A child that is killed before it first runs ends like any other thread. A parent killed during the call does not affect the child. If a step fails, the child gives back what it took and `fork` returns -1.
+
 ## Threads
 
 A process has at most 5 threads, the main thread included. The thread id is its slot in the process, 0 to 4.
@@ -209,4 +221,4 @@ Each finished process also gets a line `pid name percent` (its share of all user
 | threads per process | 5 |
 | programs on the command line | 8 |
 
-There is no `fork`, no `exec` in place, no signals and no parent and child relationship between processes.
+There is no `exec` in place, no signals, and after `fork` no parent and child relationship: either side may end first and any process may join any other.

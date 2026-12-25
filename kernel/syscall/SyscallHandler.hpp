@@ -20,6 +20,8 @@ private:
     SyscallResult handleCreateProcess(const SyscallContext& ctx);
     SyscallResult handleJoinProcess(const SyscallContext& ctx);
     SyscallResult handleKill(const SyscallContext& ctx);
+    SyscallResult handleFork(const SyscallContext& ctx);
+    SyscallResult handleGetPID(const SyscallContext& ctx);
 
     // threads related
     SyscallResult handleThreadCreate(const SyscallContext& ctx);

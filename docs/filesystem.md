@@ -40,7 +40,7 @@ So one thread may close an fd while another is inside `read` on it. The fd is go
 
 Each process has 1024 entries, shared by its threads. 0, 1 and 2 start as the console. A new fd takes the lowest free entry. Every `open` makes its own handle with its own position, so two opens of one file do not share a position.
 
-A new process does not inherit the caller's table. See [process I/O](#process-io).
+A new program does not inherit the caller's table. See [process I/O](#process-io). A child of [`fork`](syscalls.md#31-fork) gets a copy of the table with the same handles, so positions are shared.
 
 ## Console
 

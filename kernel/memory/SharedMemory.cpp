@@ -39,7 +39,7 @@ Addr SharedMemory::map(Process* process, const klib::String& name, Word size)
     if (isNew)
     {
         Object* object = SharedMemory::objects[slot];
-        ok = SharedMemory::allocate(pid, *object);
+        ok = SharedMemory::allocate(process, *object);
         SharedMemory::lock.acquire();
         if (ok) object->ready = true;
         else SharedMemory::objects[slot] = nullptr;
@@ -99,6 +99,16 @@ void SharedMemory::detachAll(int pid)
     for (size_t slot = 0; slot < SHM_MAX_OBJECTS; ++slot) SharedMemory::detach(slot, pid);
 }
 
+void SharedMemory::fork(int parentPid, int childPid)
+{
+    SpinGuard guard(SharedMemory::lock);
+    for (Object* object : SharedMemory::objects)
+    {
+        // one still being created has no page in the parent yet
+        if (object != nullptr && object->ready && (object->users & (1u << parentPid))) object->users |= 1u << childPid;
+    }
+}
+
 int SharedMemory::find(const klib::String& name)
 {
     for (size_t slot = 0; slot < SHM_MAX_OBJECTS; ++slot)
@@ -123,12 +133,17 @@ int SharedMemory::reserve(const klib::String& name, size_t pages)
     return free;
 }
 
-bool SharedMemory::allocate(int pid, Object& object)
+bool SharedMemory::allocate(Process* process, Object& object)
 {
     for (size_t i = 0; i < object.pages; ++i)
     {
-        Addr frame = K_VMM->takeFrame(pid);
-        if (frame == 0) return false;
+        Addr frame = 0;
+        // 0 may only mean that the space lock was given up for a while: the object is not ready, nobody else touches it
+        while (frame == 0)
+        {
+            frame = K_VMM->takeFrame(process->getPID());
+            if (frame == 0 && VirtualMemoryManager::isDying(process)) return false;
+        }
         object.frames.push_back(frame);
     }
     return true;

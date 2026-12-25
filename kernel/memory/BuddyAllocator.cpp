@@ -72,6 +72,21 @@ void BuddyAllocator::free(Addr address, size_t order)
     BuddyAllocator::push(*zone, address, order);
 }
 
+size_t BuddyAllocator::freePages(Zone zone)
+{
+    SpinGuard guard(buddyLock);
+    return BuddyAllocator::zones[static_cast<size_t>(zone)].freePages;
+}
+
+bool BuddyAllocator::hasBlock(size_t order)
+{
+    SpinGuard guard(buddyLock);
+    for (const ZoneInfo& zone : BuddyAllocator::zones)
+        for (size_t o = order; o <= MAX_ORDER; ++o)
+            if (zone.freeLists[o] != nullptr) return true;
+    return false;
+}
+
 void BuddyAllocator::initZone(Zone zone, Addr start, Addr end)
 {
     ZoneInfo& info = BuddyAllocator::zones[static_cast<size_t>(zone)];
@@ -115,6 +130,7 @@ void BuddyAllocator::push(ZoneInfo& zone, Addr address, size_t order)
     if (block->next != nullptr) block->next->prev = block;
     zone.freeLists[order] = block;
     BuddyAllocator::freeOrder[pageOf(address)] = static_cast<Byte>(order + 1);
+    zone.freePages += 1u << order;
 }
 
 void BuddyAllocator::remove(ZoneInfo& zone, Addr address, size_t order)
@@ -124,4 +140,5 @@ void BuddyAllocator::remove(ZoneInfo& zone, Addr address, size_t order)
     else zone.freeLists[order] = block->next;
     if (block->next != nullptr) block->next->prev = block->prev;
     BuddyAllocator::freeOrder[pageOf(address)] = 0;
+    zone.freePages -= 1u << order;
 }

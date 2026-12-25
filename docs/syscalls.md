@@ -1,6 +1,6 @@
 # System calls
 
-A system call is how a user program asks the kernel for something it cannot do itself: end, create threads and processes, sleep, do I/O, get memory. This page describes all 28 of them. The numbers are in [SyscallDefinition.hpp](../kernel/syscall/SyscallDefinition.hpp), the handlers in [SyscallHandler.cpp](../kernel/syscall/SyscallHandler.cpp), and the C wrappers in [syscall.h](../user/lib/syscall.h) and [syscall.c](../user/lib/syscall.c). The library built on top of them is in [user-programs.md](user-programs.md).
+A system call is how a user program asks the kernel for something it cannot do itself: end, create threads and processes, sleep, do I/O, get memory. This page describes all 30 of them. The numbers are in [SyscallDefinition.hpp](../kernel/syscall/SyscallDefinition.hpp), the handlers in [SyscallHandler.cpp](../kernel/syscall/SyscallHandler.cpp), and the C wrappers in [syscall.h](../user/lib/syscall.h) and [syscall.c](../user/lib/syscall.c). The library built on top of them is in [user-programs.md](user-programs.md).
 
 ## Calling convention
 
@@ -60,6 +60,8 @@ flowchart LR
 | 28 | `SYS_SHM_MAP` | `shm_map` | maps a named shared memory object |
 | 29 | `SYS_SHM_UNMAP` | `shm_unmap` | unmaps it |
 | 30 | `SYS_NICE` | `nice` | changes the scheduling weight |
+| 31 | `SYS_FORK` | `fork` | copies the calling process |
+| 32 | `SYS_GETPID` | `getpid` | the caller's pid |
 
 Numbers 6, 7 and 8 are unused. They were the kernel mutex. Mutexes now live in the user library on top of futexes (see [synchronization.md](synchronization.md)); `mutex_create`, `mutex_lock` and `mutex_unlock` are ordinary functions, not system calls.
 
@@ -105,6 +107,25 @@ Returns -1 when `pid` is the caller, or is not a running process and has no stor
 `int kill(int pid)`
 
 Ends the process with exit code 137. Returns 0. It returns before the target has finished; use `join_process` to wait. There is no permission check, and a process may kill itself. Killing a process that is already ending returns 0 and keeps the first exit code. Returns -1 when `pid` is out of range or the slot is free. Sleeps: no.
+
+### 31 `fork`
+`int fork(void)`
+
+Makes a copy of the calling process. Returns 0 in the child and the child's pid in the parent. The child has one thread, which continues after the call with the registers of the caller. Its memory is a copy of the parent's, made page by page as either side writes (see [memory.md](memory.md#copy-on-write)). It also gets the program break, the nice value, the name and the fds: the handles are shared, so a file has one position for both, and each side closes its own fds. [Shared memory](#shared-memory) that the parent maps stays shared. Not copied: the other threads, join state and statistics. The child is never pid 0.
+
+In the child only the calling thread exists. A lock that another thread held at the call, the one inside `malloc` included, stays locked there, and counters of waiters and readers keep counting the missing threads.
+
+Returns -1 when:
+* the caller is not the main thread (tid 0); other threads may exist
+* all of the process slots 1 to 7 are in use
+* there is no kernel memory for the child's page table or its thread's stack
+
+Sleeps: yes (address space lock).
+
+### 32 `getpid`
+`int getpid(void)`
+
+Returns the pid of the caller's process. Cannot fail. Sleeps: no.
 
 ## Threads
 
@@ -153,7 +174,7 @@ A word in ordinary memory is private to the process. A word in `shm_map` memory 
 
 The filesystem is flat (no directories). A file has the size it was created with and never grows. There is no system call to delete or rename a file. Changes to the disk are lost at power off unless the emulator runs with `-persist`. Code: [filesystem/](../kernel/filesystem).
 
-Each process has 1024 file descriptors. 0, 1 and 2 start as the console. Each `open` has its own position. Threads share the descriptors of their process.
+Each process has 1024 file descriptors. 0, 1 and 2 start as the console. Each `open` has its own position. Threads share the descriptors of their process. A child of `fork` shares the open files, positions included.
 
 ### 11 `create`
 `int create(const char* name, int sizeBytes)`
@@ -241,7 +262,7 @@ A named block of memory that several processes map. It has the same address in e
 | all together | a quarter of the user frame pool |
 | address of slot `s` | `0x04000000 + s * 1 MB` |
 
-The pages are never swapped out. A child does not inherit a mapping. The object is destroyed when its last process unmaps it or ends. There are no permissions: any process that knows the name can map it.
+The pages are never swapped out. A new program does not inherit a mapping; a child of `fork` does. The object is destroyed when its last process unmaps it or ends. There are no permissions: any process that knows the name can map it.
 
 ### 28 `shm_map`
 `void* shm_map(const char* name, unsigned int size)`

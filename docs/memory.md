@@ -5,7 +5,7 @@ This part gives every process its own address space on top of a small amount of 
 | Piece | Code |
 |---|---|
 | Limits and addresses | [Common.hpp](../kernel/common/Common.hpp), [Platform.hpp](../platform/Platform.hpp), [kernel.ld](../kernel/arch/kernel.ld) |
-| Page faults, eviction, out of memory | [VirtualMemoryManager.cpp](../kernel/memory/VirtualMemoryManager.cpp) |
+| Page faults, copy-on-write, eviction, out of memory | [VirtualMemoryManager.cpp](../kernel/memory/VirtualMemoryManager.cpp) |
 | Physical pages | [BuddyAllocator.cpp](../kernel/memory/BuddyAllocator.cpp) |
 | User frames and their owners | [PhysicalMemoryManager.cpp](../kernel/memory/PhysicalMemoryManager.cpp) |
 | Page table entries (software and hardware) | [PTE.hpp](../kernel/memory/PTE.hpp), [Sv32PageTable.cpp](../kernel/memory/Sv32PageTable.cpp) |
@@ -63,7 +63,7 @@ Each process has two tables for the same pages.
 
 The software `PTE` holds what the hardware format has no room for: the permissions of a page that is not resident, a `swapped` flag, and the swap slot (stored in `ppn` while the page is out). The hardware table holds only resident pages.
 
-A hardware leaf is written with `V`, `U` and `A` set, and `D` clear. The machine sets `D` on the first store and sets `A` again after the kernel has cleared it. Whenever the kernel replaces or removes a leaf, it first keeps the old `D` bit in `PTE.dirty`, so no write is forgotten.
+A hardware leaf is written with `V`, `U` and `A` set, and `D` clear. It has `W` only if the page is writable and its frame has no more than one owner (see [copy-on-write](#copy-on-write)). The machine sets `D` on the first store and sets `A` again after the kernel has cleared it. Whenever the kernel replaces or removes a leaf, it first keeps the old `D` bit in `PTE.dirty`, so no write is forgotten.
 
 System calls do not go through the MMU. The kernel looks up the software table, faults the page in if needed, checks the permission and copies through the physical address, holding the process's address space lock meanwhile.
 
@@ -109,7 +109,9 @@ flowchart TD
 * Segments need not be page aligned. A page shared by two segments gets the bytes of both and the union of their permissions.
 * The part of a segment past its file size (`.bss`) stays zero.
 * A page of the stack or heap is readable and writable, not executable.
-* If another thread brought the page in first, the fault only rewrites the leaf and retries.
+* A fault on a resident page whose access is allowed only rewrites the leaf and retries: another thread brought the page in first, or a `fork` took the leaf away.
+* A write to a writable page with a shared frame first gets the process its own copy.
+* A fault that finds no frame may have to give up the address space lock. It then starts again from the lookup ([waiting for memory](#waiting-for-memory)).
 
 ## Buddy allocator
 
@@ -131,7 +133,35 @@ The kernel zone is set up at the first allocation, because static constructors m
 
 ## Frame allocation
 
-The frame manager takes single pages from the user zone and keeps a table that records, for each frame, the processes that map it (one bit each) and the page number. This bookkeeping allows several owners, all at the same page number, with one user per frame and swap slot at present. Every new frame is zeroed, so no data leaks between processes. When the user zone is empty the caller evicts a page and tries again. A frame that the kernel borrowed has no owner in the table.
+The frame manager takes single pages from the user zone and keeps a table that records, for each frame, the processes that map it (one bit each) and the page number. `fork` gives a frame or a swap slot several users, all at the same page number. Every new frame is zeroed, so no data leaks between processes. When the user zone is empty the caller evicts a page and tries again, or [waits](#waiting-for-memory). A frame that the kernel borrowed has no owner in the table.
+
+## Copy-on-write
+
+`fork` copies no page. The child's software table gets the parent's entries, and each frame or swap slot behind them gets one more user. `PTE.canWrite` keeps what the program may do; whether the hardware may write follows from the number of owners.
+
+| Page in the parent | What `fork` does |
+|---|---|
+| resident, writable | unmaps it in the parent (its `D` bit is kept), adds the child as owner |
+| resident, read-only | adds the child as owner |
+| swapped out | adds a user to the slot |
+| shared memory | copies the entry; the object learns that the child maps it |
+
+The child's hardware table starts empty, so both sides fault their pages in again as they use them. A write, by the program or by the kernel for a system call, to a writable page whose frame has several owners takes a new frame, copies the page, maps the copy and only then gives up the old frame. The last owner left just maps the frame writable again. The number of pages of the process does not change.
+
+Getting the new frame can evict the very page that was to be copied. The new frame is then given back and the fault starts again: the page comes back from swap as a private one.
+
+A shared frame is evicted like any other, under the address space locks of all its owners, into one slot with a user per owner. Each owner reads the slot into a frame of its own, so pages that were shared can take more memory after a trip through swap.
+
+## Waiting for memory
+
+A thread that needs a frame holds the address space lock of the process it allocates for. When there is no free frame and nothing can be evicted, it must not wait with that lock: two processes that share frames would each need the other's lock, and sleep for ever. So it
+
+1. gives up the address space lock,
+2. takes a lock that only one thread at a time has, to make room (the others sleep on it, holding no address space),
+3. takes its address space lock again and tries to evict; while that fails it unlocks, waits until some address space is released, and locks again,
+4. stops when a page was evicted, a frame is free or the process is dying.
+
+The address space may have changed meanwhile, so `takeFrame` then returns no frame and the caller looks everything up again. A dying process gets no frame and does not wait.
 
 ## Eviction
 
@@ -148,7 +178,7 @@ flowchart LR
 
 A dropped page is rebuilt by the next fault: from the ELF file, or as zeros. A page that has been in swap once is always written out again, because it gave its slot back when it came back.
 
-The policy only takes a victim when it can lock the address space of every owner without waiting. An owner is added only under the address space lock of a process that owns the frame already (or to a new frame), and removed only under its own, so the holder of all these locks sees a stable set. When nothing can be taken, the thread sleeps until some address space is unlocked.
+The policy only takes a victim when it can lock the address space of every owner without waiting. An owner is added only under the address space lock of a process that owns the frame already (or to a new frame), and removed only under its own, so the holder of all these locks sees a stable set. When nothing can be taken, the thread [waits for memory](#waiting-for-memory).
 
 ### Policies
 
@@ -167,13 +197,13 @@ Swap is the last 2048 blocks of the disk (8 MB), one page per slot. A count per 
 
 ### When swap is full
 
-With swap full nothing is evicted, not even a clean page: dropping only clean pages could drop, again and again, the page the faulting instruction needs next. Instead the kernel kills the process with the most pages, counting resident pages and swap slots (shared memory is not counted). It prints
+With swap full nothing is evicted, not even a clean page: dropping only clean pages could drop, again and again, the page the faulting instruction needs next. Instead the kernel kills the process with the most pages, counting resident pages and swap slots (shared memory is not counted). A page that `fork` left shared counts for each of its owners, so killing one of them may free less than its count says. It prints
 
 ```
 [KERNEL] Out of memory: killed PID 1 (programs/x.elf), 9000 KB.
 ```
 
-and `join_process` reports 137. While a killed process is still releasing its memory, no second one is chosen. The faulting process waits, unless it is the one being killed. If there is no process left to kill, the kernel panics.
+and `join_process` reports 137. While a killed process is still releasing its memory, no second one is chosen. The faulting process [waits](#waiting-for-memory), unless it is the one being killed; here it lets others have the turn while it sleeps, because the killed process may have a thread that waits for it. If there is no process left to kill, the kernel panics.
 
 ## `sbrk`
 
@@ -186,7 +216,7 @@ and `join_process` reports 137. While a killed process is still releasing its me
 * Object number *s* is always at `0x0400_0000 + s x 1 MB`, so a pointer into it means the same in every process.
 * All its frames are allocated and mapped at once, readable and writable, zeroed when the object is new. They are never swapped.
 * While the creator is still allocating, others that ask for the same name wait.
-* It is not inherited by a new process. It is destroyed when the last process that maps it unmaps it or exits.
+* A program started by `create_process` does not inherit it, a child of `fork` does. It is destroyed when the last process that maps it unmaps it or exits.
 * Mapping an object twice in one process gives the same address. One `shm_unmap` removes it.
 
 `shm_map` returns 0 when:
@@ -241,5 +271,5 @@ Running out inside `new` is a kernel panic. Thread creation and pipe creation al
 ## Limits
 
 * 64 MB of private address space per process, 16 MB of it heap.
-* No `mmap`, no copy-on-write, and no sharing of code pages between processes running the same program.
+* No `mmap`, and no sharing of code pages between processes running the same program, except after `fork`.
 * Stack pages are not freed when a thread ends. A new thread in the same slot finds the old contents.

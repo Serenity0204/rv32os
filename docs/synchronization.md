@@ -46,12 +46,13 @@ A spinlock must not be held while waiting for the disk. [SleepLock](../kernel/sy
 
 | Lock | Protects |
 |---|---|
+| make room (one) | which thread waits for memory |
 | address space, one per process | page table, hardware page table, segments, program break |
 | one per open file | the position, and the transfer that moves it |
 | directory ([VFSInterface.hpp](../kernel/filesystem/VFSInterface.hpp)) | file table and block allocation |
 | block write (one, shared) | read, change, write back of a disk block |
 
-Order: the address space first, then a file handle, the directory or the block write lock. A file handle's lock is taken before the block write lock.
+Order: the make room lock first (never taken while an address space is held), then the address space, then a file handle, the directory or the block write lock. A file handle's lock is taken before the block write lock. Only `fork` holds two address space locks and waits for both: the parent's, then the child's, whose slot nobody else is using.
 
 ### WaitQueue
 [WaitQueue](../kernel/sync/WaitQueue.hpp) is where a thread sleeps inside the kernel until woken. It is used by `thread_join`, `join_process`, futexes, pipes, the console, the disk, `sleep_ms`, shared memory and sleep locks.
@@ -75,6 +76,8 @@ sequenceDiagram
 
 ### Eviction only tries the lock
 A hart that needs a frame may hold its own process's address space lock, and a victim's owner may be doing the same. So [VirtualMemoryManager.cpp](../kernel/memory/VirtualMemoryManager.cpp) takes the lock of every owner of the frame with `tryLockSpace`, and when one fails it releases those it took and skips the frame. After locking it checks that the frame still has the same owners and page. When no frame can be taken, the thread sleeps until some address space lock is released (a counter, read before the search, catches releases that happen during it). When swap is full it also kills the process that uses the most pages.
+
+It must not sleep holding its own address space lock, because a frame may be shared by processes that all wait. It gives the lock up, takes the make room lock and locks its space again to search. Before it sleeps it unlocks without counting a release, so that it is not woken by itself. With swap full it gives up the make room lock too while it sleeps: the killed process may have a thread in that queue, which has to get through before the process can end. The steps are in [memory.md](memory.md#waiting-for-memory).
 
 ### Lock checking
 ```bash

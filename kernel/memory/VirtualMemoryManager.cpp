@@ -10,8 +10,7 @@
 #include "Utility.hpp"
 #include "Vector.hpp"
 
-// killed, or the thread that runs this is: it gets no more memory once there is none
-static bool isDying(const Process* process)
+bool VirtualMemoryManager::isDying(const Process* process)
 {
     Thread* current = K_PROC_MANAGER->getCurrentThreadOrNull();
     return process->isKilled() || (current != nullptr && current->getProcess()->isKilled());
@@ -114,21 +113,19 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     }
 
     // if in swap
-    bool resident = this->handleSwapIn(process, vpn);
-    // no frame for it: the swapped page must not be taken for a new one below
-    // (only that: a process killed while it is loaded still gets its arguments, and create_process its pid)
-    if (!resident && it != pageTable->end() && it->second.swapped) return false;
+    Fault fault = this->handleSwapIn(process, vpn);
 
     // if it's under stack limit, allocate one physical page and set the page table entry
-    if (!resident) resident = this->handleStackGrowth(process, faultAddr, vpn);
+    if (fault == Fault::NotMine) fault = this->handleStackGrowth(process, faultAddr, vpn);
 
     // check for segments for lazy loading
-    if (!resident) resident = this->handleLazyLoading(process, faultAddr, vpn);
+    if (fault == Fault::NotMine) fault = this->handleLazyLoading(process, faultAddr, vpn);
 
     // Check if it's a valid heap access
-    if (!resident) resident = this->handleHeapGrowth(process, faultAddr, vpn);
+    if (fault == Fault::NotMine) fault = this->handleHeapGrowth(process, faultAddr, vpn);
 
-    if (resident)
+    // (a process killed while it is loaded still gets its arguments, and create_process its pid)
+    if (fault == Fault::Done)
     {
         this->mapPage(process, vpn, (*pageTable)[vpn]);
         return true;
@@ -136,23 +133,24 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
 
     // out of memory, not a bad access
     if (isDying(process)) return false;
+    if (fault == Fault::NoFrame) return true;
 
     // If it's not stack, it's a real crash (SegFault), return false to let the handler handle it
     LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTID()) + " (PID " + klib::toString(process->getPID()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
     return false;
 }
 
-bool VirtualMemoryManager::handleSwapIn(Process* proc, Addr vpn)
+VirtualMemoryManager::Fault VirtualMemoryManager::handleSwapIn(Process* proc, Addr vpn)
 {
     auto it = proc->getPageTable()->find(vpn);
-    if (it == proc->getPageTable()->end()) return false;
+    if (it == proc->getPageTable()->end()) return Fault::NotMine;
     PTE& pte = it->second;
 
     if (pte.swapped && !pte.valid)
     {
         LOG(MMU, INFO, "Swap-In VPN " + klib::toHex(vpn));
         Addr newPAddr = this->allocateFrame(proc->getPID(), vpn, false);
-        if (newPAddr == 0) return false;
+        if (newPAddr == 0) return Fault::NoFrame;
         int slot = static_cast<int>(pte.ppn);
         K_SWAP->swapIn(newPAddr, slot);
 
@@ -161,15 +159,15 @@ bool VirtualMemoryManager::handleSwapIn(Process* proc, Addr vpn)
         pte.ppn = newPAddr >> 12;
         pte.valid = true;
         pte.dirty = false;
-        return true;
+        return Fault::Done;
     }
-    return false;
+    return Fault::NotMine;
 }
 
-bool VirtualMemoryManager::handleStackGrowth(Process* proc, Addr faultAddr, Addr vpn)
+VirtualMemoryManager::Fault VirtualMemoryManager::handleStackGrowth(Process* proc, Addr faultAddr, Addr vpn)
 {
     // not even a stack region
-    if (faultAddr < STACK_REGION_BOTTOM || faultAddr >= STACK_TOP) return false;
+    if (faultAddr < STACK_REGION_BOTTOM || faultAddr >= STACK_TOP) return Fault::NotMine;
 
     bool inStack = false;
     {
@@ -187,38 +185,38 @@ bool VirtualMemoryManager::handleStackGrowth(Process* proc, Addr faultAddr, Addr
     if (inStack)
     {
         Addr paddr = this->allocateFrame(proc->getPID(), vpn);
-        if (paddr == 0) return false;
+        if (paddr == 0) return Fault::NoFrame;
         PTE& pte = (*proc->getPageTable())[vpn];
         pte.ppn = paddr >> 12;
         pte.valid = true;
         pte.canRead = true;
         pte.canWrite = true;
         LOG(MMU, DEBUG, "Stack Page Allocated: " + klib::toHex(faultAddr));
-        return true;
+        return Fault::Done;
     }
 
     LOG(MMU, WARNING, "Stack Overflow / Guard Page Hit at " + klib::toHex(faultAddr));
-    return false;
+    return Fault::NotMine;
 }
 
-bool VirtualMemoryManager::handleHeapGrowth(Process* proc, Addr faultAddr, Addr vpn)
+VirtualMemoryManager::Fault VirtualMemoryManager::handleHeapGrowth(Process* proc, Addr faultAddr, Addr vpn)
 {
     if (faultAddr >= HEAP_START && faultAddr < proc->getProgramBreak())
     {
         Addr paddr = this->allocateFrame(proc->getPID(), vpn);
-        if (paddr == 0) return false;
+        if (paddr == 0) return Fault::NoFrame;
         PTE& pte = (*proc->getPageTable())[vpn];
         pte.ppn = paddr >> 12;
         pte.valid = true;
         pte.canRead = true;
         pte.canWrite = true;
         LOG(MMU, DEBUG, "Heap Page Allocated: " + klib::toHex(faultAddr));
-        return true;
+        return Fault::Done;
     }
-    return false;
+    return Fault::NotMine;
 }
 
-bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr vpn)
+VirtualMemoryManager::Fault VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr vpn)
 {
     bool inSegment = false;
     for (const Segment& seg : proc->getSegments())
@@ -229,10 +227,10 @@ bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr
             break;
         }
     }
-    if (!inSegment) return false;
+    if (!inSegment) return Fault::NotMine;
 
     Addr paddr = this->allocateFrame(proc->getPID(), vpn);
-    if (paddr == 0) return false;
+    if (paddr == 0) return Fault::NoFrame;
     Addr pageStartVAddr = vpn * KERNEL_PAGE_SIZE;
     PTE& pte = (*proc->getPageTable())[vpn];
 
@@ -272,7 +270,7 @@ bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr
     pte.valid = true;
 
     LOG(MMU, DEBUG, "Segment Page Loaded: " + klib::toHex(pageStartVAddr));
-    return true;
+    return Fault::Done;
 }
 
 Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
@@ -295,16 +293,14 @@ Addr VirtualMemoryManager::takeFrame(int pid, bool zero)
     while (!info.status)
     {
         LOG(MMU, WARNING, "RAM Full. Evicting...");
-        // before the scan: a release during it is not slept over
-        Word releases = Process::spaceReleases();
         if (!this->evictPage())
         {
             Process* process = K_PROC_MANAGER->processList[pid];
             // with swap full, waiting alone frees nothing
             if (!isDying(process) && K_SWAP->isFull()) this->killLargestProcess();
-            // it must not wait: the memory it would wait for may be its own
-            if (isDying(process)) return 0;
-            Process::waitForSpaceRelease(releases);
+            // a dying one must not wait: the memory it would wait for may be its own
+            if (!isDying(process)) this->makeRoom(process);
+            return 0;
         }
         info = K_PMM->allocateFrame();
     }
@@ -313,6 +309,68 @@ Addr VirtualMemoryManager::takeFrame(int pid, bool zero)
     if (zero) PhysMem::zero(info.paddr, KERNEL_PAGE_SIZE);
     STATS.incAllocatedFrames();
     return info.paddr;
+}
+
+void VirtualMemoryManager::makeRoom(Process* process)
+{
+    // whoever shares a frame with this process can evict it only without this lock
+    process->unlockSpace();
+    this->roomLock.acquire();
+    process->lockSpace();
+    while (!isDying(process))
+    {
+        // before the scan: a release during it is not slept over
+        Word releases = Process::spaceReleases();
+        if (this->evictPage() || K_PMM->hasFreeFrame()) break;
+        bool full = K_SWAP->isFull();
+        if (full) this->killLargestProcess();
+        if (isDying(process)) break;
+        // quietly: this thread's own unlock must not wake it
+        process->unlockSpaceQuietly();
+        // with swap full only an ending process helps, and that one may have a thread that waits for roomLock
+        if (full) this->roomLock.release();
+        Process::waitForSpaceRelease(releases);
+        if (full) this->roomLock.acquire();
+        process->lockSpace();
+    }
+    this->roomLock.release();
+}
+
+bool VirtualMemoryManager::breakSharing(Process* process, Addr vpn)
+{
+    int pid = process->getPID();
+    PageTable* pageTable = process->getPageTable();
+    Addr shared = pageTable->find(vpn)->second.ppn * KERNEL_PAGE_SIZE;
+    Addr copy = this->takeFrame(pid, false);
+    if (copy == 0) return !isDying(process);
+
+    // the eviction for the copy may have taken this very page
+    PTE& pte = pageTable->find(vpn)->second;
+    if (!pte.valid || pte.ppn * KERNEL_PAGE_SIZE != shared)
+    {
+        K_PMM->freeFrame(copy);
+        return true;
+    }
+    PhysMem::copy(copy, shared, KERNEL_PAGE_SIZE);
+    size_t index = K_PMM->getFrameIndex(copy);
+    K_PMM->addFrameOwner(index, vpn, pid);
+    K_PRP->onAllocate(index);
+    pte.ppn = copy >> 12;
+    this->mapPage(process, vpn, pte);
+
+    // only now: no translation leads to the old frame any more
+    size_t old = K_PMM->getFrameIndex(shared);
+    if (K_PMM->removeFrameOwner(old, pid))
+    {
+        K_PRP->onFree(old);
+        K_PMM->freeFrame(shared);
+    }
+    return true;
+}
+
+bool VirtualMemoryManager::isShared(const PTE& pte) const
+{
+    return K_PMM->isShared(K_PMM->getFrameIndex(pte.ppn * KERNEL_PAGE_SIZE));
 }
 
 bool VirtualMemoryManager::evictPage()
@@ -416,7 +474,8 @@ void VirtualMemoryManager::evictFrame(size_t victimIndex, int slot)
 void VirtualMemoryManager::mapPage(Process* process, Addr vpn, PTE& pte)
 {
     Sv32PageTable* hwPageTable = process->getHwPageTable();
-    Word old = hwPageTable->map(vpn, pte.ppn, pte.canRead, pte.canWrite, pte.canExecute);
+    // a shared frame stays read-only: the first write gets a copy
+    Word old = hwPageTable->map(vpn, pte.ppn, pte.canRead, pte.canWrite && !this->isShared(pte), pte.canExecute);
     if ((old & PTE_V) && (old & PTE_D)) pte.dirty = true;
     CSRAccess::sfenceVMA(vpn << 12, static_cast<Word>(process->getPID()));
 }

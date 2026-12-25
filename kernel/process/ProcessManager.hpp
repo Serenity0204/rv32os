@@ -25,6 +25,10 @@ public:
     void setCurrentThread(Thread* thread);
     bool hasRunningOnOtherHart();
     bool createProcess(const klib::String& filename);
+    // claims the first free slot from firstSlot on, -1 when there is none
+    int claimSlot(int firstSlot, const klib::String& name);
+    // copies the current process, returns the child's pid; -1 when not the main thread, no slot or no memory
+    int fork();
     // starts the end of an active process, the first caller's code wins; sleeping threads are woken to end
     void endProcess(Process* process, int exitCode, ProcessEnd end);
     // the same with the lock held

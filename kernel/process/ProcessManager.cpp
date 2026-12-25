@@ -1,4 +1,5 @@
 #include "ProcessManager.hpp"
+#include "BuddyAllocator.hpp"
 #include "CSRAccess.hpp"
 #include "Common.hpp"
 #include "Format.hpp"
@@ -51,6 +52,92 @@ ProcessManager::~ProcessManager()
 {
     for (auto* p : this->processList) delete p;
     this->processList.clear();
+}
+
+// whether the kernel has the memory to copy a page table of that many entries: running out in new is fatal
+static bool hasRoomForPageTable(size_t entries)
+{
+    // pages that stay free for the rest of the child
+    const size_t MARGIN = 64;
+    // the map doubles from 16 and is at most 3/4 full
+    size_t capacity = 16;
+    while (entries * 4 > capacity * 3) capacity *= 2;
+    size_t slots = capacity * sizeof(PageTable::Entry);
+    size_t order = 0;
+    while ((KERNEL_PAGE_SIZE << order) < slots) order++;
+
+    size_t free = BuddyAllocator::freePages(BuddyAllocator::Zone::Kernel) + BuddyAllocator::freePages(BuddyAllocator::Zone::User);
+    // twice the block: the smaller table stays until the larger one is filled
+    return free >= (2u << order) + MARGIN && BuddyAllocator::hasBlock(order);
+}
+
+int ProcessManager::claimSlot(int firstSlot, const klib::String& name)
+{
+    SpinGuard guard(ProcessManager::lock);
+    for (int pid = firstSlot; pid < static_cast<int>(this->processList.size()); ++pid)
+    {
+        Process* process = this->processList[pid];
+        // slot holds a non active process
+        if (process->isActive()) continue;
+        // a join of the new process must not see the old code
+        this->exitCodes.erase(pid);
+        process->claim(name);
+        return pid;
+    }
+    return -1;
+}
+
+int ProcessManager::fork()
+{
+    Thread* self = this->getCurrentThread();
+    Process* parent = self->getProcess();
+    if (self->getTID() != 0) return -1;
+
+    // never slot 0: fork returns 0 in the child
+    int pid = this->claimSlot(1, parent->getName());
+    if (pid == -1) return -1;
+    Process* child = this->processList[pid];
+
+    FileHandleInterface* executable = parent->getExecutable();
+    executable->retain();
+    child->recycle(executable);
+    child->copyFileHandles(parent);
+    {
+        SpinGuard guard(ProcessManager::lock);
+        child->setNice(parent->getNice());
+    }
+
+    // no eviction touches a frame while it gets its second owner: it would need the parent's lock
+    parent->lockSpace();
+    child->lockSpace();
+    bool room = hasRoomForPageTable(parent->getPageTable()->size());
+    if (room) child->copyMemory(parent);
+    child->unlockSpace();
+    parent->unlockSpace();
+
+    // fails without kernel memory for its stack
+    Thread* thread = room ? child->createThread(self->getPC(), 0, 0) : nullptr;
+    if (thread == nullptr)
+    {
+        child->closeFileHandles();
+        child->discard();
+        return -1;
+    }
+
+    TrapFrame& frame = thread->getTrapFrame();
+    Addr kernelSp = frame.kernelSp;
+    frame = self->getTrapFrame();
+    frame.kernelSp = kernelSp;
+    // fork returns 0, after the ecall (which handleSyscall steps over for the parent)
+    frame.regs[10] = 0;
+    frame.pc += 4;
+    {
+        SpinGuard guard(Scheduler::lock);
+        K_SCHEDULER->makeReady(thread);
+    }
+
+    LOG(LOADER, INFO, "Forked Process " + klib::toString(pid) + " from " + klib::toString(parent->getPID()));
+    return pid;
 }
 
 void ProcessManager::endProcess(Process* process, int exitCode, ProcessEnd end)

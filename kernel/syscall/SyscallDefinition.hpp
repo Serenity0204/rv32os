@@ -32,6 +32,8 @@ enum class SyscallID : int
     SYS_SHM_MAP = 28,
     SYS_SHM_UNMAP = 29,
     SYS_NICE = 30,
+    SYS_FORK = 31,
+    SYS_GETPID = 32,
     SYS_UNKNOWN = -1,
 };
 

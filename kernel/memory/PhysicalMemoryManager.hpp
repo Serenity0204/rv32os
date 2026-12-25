@@ -22,6 +22,9 @@ public:
     void addFrameOwner(size_t index, Addr vpn, int pid);
     // true when no owner is left
     bool removeFrameOwner(size_t index, int pid);
+    // more than one owner
+    bool isShared(size_t index);
+    bool hasFreeFrame() const;
 
     inline size_t getTotalFrames() const { return this->frameTable.size(); }
 

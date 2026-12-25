@@ -24,6 +24,9 @@ public:
     // one page of the user zone, 0 when there is none
     static Addr allocateUserPage();
     static void free(Addr address, size_t order);
+    static size_t freePages(Zone zone);
+    // a free block of that order or larger, in either zone
+    static bool hasBlock(size_t order);
 
 private:
     // links of a free block, kept in its first page
@@ -37,6 +40,7 @@ private:
     {
         Addr start;
         Addr end;
+        size_t freePages;
         FreeBlock* freeLists[MAX_ORDER + 1];
     };
 

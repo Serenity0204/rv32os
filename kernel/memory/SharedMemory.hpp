@@ -19,6 +19,8 @@ public:
     static bool unmap(Process* process, Addr addr);
     // a process that ends: its page tables are dropped by the caller, only the objects forget it
     static void detachAll(int pid);
+    // the child of a fork maps what its parent maps; the parent's address space lock is held
+    static void fork(int parentPid, int childPid);
     static inline bool contains(Addr addr) { return addr >= SHM_BASE && addr < VIRTUAL_MEMORY_SIZE; }
 
 private:
@@ -43,7 +45,7 @@ private:
     static int find(const klib::String& name);
     // a new object with no frames yet, -1 when there are too many or too much
     static int reserve(const klib::String& name, size_t pages);
-    static bool allocate(int pid, Object& object);
+    static bool allocate(Process* process, Object& object);
     static void detach(size_t slot, int pid);
     static void destroy(Object* object);
 };

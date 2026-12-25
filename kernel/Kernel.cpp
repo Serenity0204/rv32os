@@ -245,28 +245,39 @@ void Kernel::handleConsoleInterrupt()
 
 PTE* Kernel::resolvePage(Thread* current, Addr addr, AccessType access)
 {
-    PageTable* pageTable = current->getProcess()->getPageTable();
+    Process* process = current->getProcess();
+    PageTable* pageTable = process->getPageTable();
     Addr vpn = addr >> 12;
 
-    auto it = pageTable->find(vpn);
-    if (it == pageTable->end() || !it->second.valid)
+    // waiting for memory gives up the space lock: then nothing found before holds, look again
+    while (true)
     {
-        if (!K_VMM->handlePageFault(current, addr)) return nullptr;
-        it = pageTable->find(vpn);
-    }
+        auto it = pageTable->find(vpn);
+        if (it == pageTable->end() || !it->second.valid)
+        {
+            if (!K_VMM->handlePageFault(current, addr)) return nullptr;
+            continue;
+        }
 
-    PTE& pte = it->second;
-    bool allowed = pte.canRead;
-    if (access == AccessType::Write) allowed = pte.canWrite;
-    else if (access == AccessType::Execute) allowed = pte.canExecute;
-    if (!allowed)
-    {
-        LOG(KERNEL, ERROR, "Protection Fault: Thread " + klib::toString(current->getTID()) + " tried to access protected " + klib::toHex(addr));
-        return nullptr;
-    }
+        PTE& pte = it->second;
+        bool allowed = pte.canRead;
+        if (access == AccessType::Write) allowed = pte.canWrite;
+        else if (access == AccessType::Execute) allowed = pte.canExecute;
+        if (!allowed)
+        {
+            LOG(KERNEL, ERROR, "Protection Fault: Thread " + klib::toString(current->getTID()) + " tried to access protected " + klib::toHex(addr));
+            return nullptr;
+        }
 
-    if (access == AccessType::Write) pte.dirty = true;
-    return &pte;
+        if (access == AccessType::Write && K_VMM->isShared(pte))
+        {
+            if (!K_VMM->breakSharing(process, vpn)) return nullptr;
+            continue;
+        }
+
+        if (access == AccessType::Write) pte.dirty = true;
+        return &pte;
+    }
 }
 
 void Kernel::handlePageFault(Addr faultAddr, AccessType access)
@@ -275,14 +286,11 @@ void Kernel::handlePageFault(Addr faultAddr, AccessType access)
 
     Process* process = current->getProcess();
     process->lockSpace();
-    PageTable* pageTable = process->getPageTable();
-    auto it = pageTable->find(faultAddr >> 12);
-    bool wasResident = it != pageTable->end() && it->second.valid;
 
     PTE* pte = Kernel::resolvePage(current, faultAddr, access);
     if (pte == nullptr) Kernel::killCurrentProcess();
-    // resident already, another thread paged it in first: map it, keeping D, and retry the same pc
-    else if (wasResident) K_VMM->mapPage(process, faultAddr >> 12, *pte);
+    // it may have been resident already (another thread's, or a fork's): map it, keeping D, and retry the same pc
+    else K_VMM->mapPage(process, faultAddr >> 12, *pte);
     process->unlockSpace();
 }
 

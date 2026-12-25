@@ -28,6 +28,9 @@ User programs are C programs that run in user mode on top of the kernel. There i
 
 Their behaviour is described in [synchronization.md](synchronization.md).
 
+### fork
+`fork` and `getpid` are in `syscall.h`. The child has the calling thread only, and the library does nothing to its state: a `malloc` lock or a mutex that another thread held stays locked, as in POSIX. Call `fork` when no other thread is in the middle of such a call, or use only what needs no lock until the child exits.
+
 ### stdio
 | Group | Functions |
 |---|---|
@@ -188,5 +191,7 @@ bash build.sh                     # builds programs/doom.elf and puts the WAD on
 | [test35](../user/programs/test35.c) | pipes: a pipeline through a child, closed ends, whole writes, the limit of 32 |
 | [test36](../user/programs/test36.c) | shared memory between processes, limits, cleanup |
 | [test37](../user/programs/test37.c) | fair scheduling and `nice` |
+| [test38](../user/programs/test38.c) | `fork` and `getpid`: private memory, shared files, pipes and shared memory, threads, `kill`, no free slot |
+| [test39](../user/programs/test39.c) | copy-on-write under memory pressure, with pages in swap at the `fork`; with `oom`, out of memory among processes that share pages |
 
-The runner also has `test4_eof` (test4 with no input), `smp` (test20 and test10 on four harts), `stdin_idle` (others finish while test4 waits for input) and, when `programs/doom.elf` exists, `doom` (50 timedemo frames).
+The runner also has `test39_oom` (test39 with `oom`), `test4_eof` (test4 with no input), `smp` (test20 and test10 on four harts), `stdin_idle` (others finish while test4 waits for input) and, when `programs/doom.elf` exists, `doom` (50 timedemo frames).

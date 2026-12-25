@@ -76,7 +76,7 @@ If the process was already killed, only external interrupts are handled; a sysca
 
 **Quantum.** After the switch, if the cause was the timer or `mip.MTIP` became pending meanwhile (a long syscall), the timer is disarmed and `Scheduler::preempt` asks the policy whether a ready thread should take over. The next quantum of 5000 ticks of `mtime` is armed in `enterUser`, as late as possible.
 
-**Page fault.** `handlePageFault` locks the address space and looks up the kernel's page table. A page that is not resident is brought in by the VMM (swap in, stack growth, ELF segment or heap). A page that is already resident (another thread was first) is just mapped. A bad address or a forbidden access kills the process.
+**Page fault.** `handlePageFault` locks the address space and looks up the kernel's page table. A page that is not resident is brought in by the VMM (swap in, stack growth, ELF segment or heap). A write to a page whose frame is shared gets a copy first ([copy-on-write](memory.md#copy-on-write)). The page is then mapped, also when it was resident already (another thread was first, or a `fork`). A bad address or a forbidden access kills the process.
 
 **External interrupt.** The PLIC gives each device source to one hart, chosen at boot: disk to hart 0, UART to hart 1, RTC to hart 2, modulo the number of harts. The hart claims a source, calls its handler, completes it, and repeats until the claim returns 0. The handler comes first because it lowers the device's line; a source completed while its line is high pends again.
 
@@ -126,7 +126,7 @@ flowchart TD
     A -- yes --> M["copy by physical address,<br/>unlock, continue"]
 ```
 
-* `resolvePage` uses the same PTEs and fault handler as a real page fault. On a write it marks the PTE dirty, because the hardware `D` bit is not set by this path.
+* `resolvePage` uses the same PTEs and fault handler as a real page fault, and copies a shared page before a write. If memory was short, the address space lock was given up for a while, and it starts again from the lookup. On a write it marks the PTE dirty, because the hardware `D` bit is not set by this path.
 * The lock is held from lookup to copy, so the page cannot be evicted in between.
 * The helpers built on it (`copyFromGuest`, `copyToGuest`, `loadGuestByte`, `storeGuestByte`, `storeGuestWord`, `readGuestString`) kill the current process when an address is invalid; the syscall returns -1 and the thread ends on the way out.
 * `readGuestString` also returns false, without killing, when there is no terminator within the given length.

@@ -128,6 +128,16 @@ int pipe(int fds[2])
     return syscall(SYS_PIPE, (int)fds);
 }
 
+int fork(void)
+{
+    return syscall(SYS_FORK);
+}
+
+int getpid(void)
+{
+    return syscall(SYS_GETPID);
+}
+
 int join_process(int pid, int* status)
 {
     return syscall(SYS_JOIN_PROCESS, pid, (int)status);

@@ -45,3 +45,16 @@ bool PhysicalMemoryManager::removeFrameOwner(size_t index, int pid)
     this->frameTable[index].owners &= ~(1u << pid);
     return this->frameTable[index].owners == 0;
 }
+
+bool PhysicalMemoryManager::isShared(size_t index)
+{
+    if (index >= this->frameTable.size()) PANIC("PPN Out of Bound!");
+    SpinGuard guard(this->lock);
+    Word owners = this->frameTable[index].owners;
+    return (owners & (owners - 1)) != 0;
+}
+
+bool PhysicalMemoryManager::hasFreeFrame() const
+{
+    return BuddyAllocator::freePages(BuddyAllocator::Zone::User) != 0;
+}

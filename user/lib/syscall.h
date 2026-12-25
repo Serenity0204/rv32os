@@ -34,6 +34,8 @@
 #define SYS_SHM_MAP 28
 #define SYS_SHM_UNMAP 29
 #define SYS_NICE 30
+#define SYS_FORK 31
+#define SYS_GETPID 32
 
 #define SEEK_SET 0
 #define SEEK_CUR 1
@@ -113,6 +115,9 @@ void free(void*);
 
 int create_process(const char* filename);
 int join_process(int pid, int* status);
+// copy-on-write copy of this process with the main thread only: 0 in the child, its pid in the parent, -1 from another thread or without a slot
+int fork(void);
+int getpid(void);
 // like create_process, the child's fd 0 and 1 are the caller's in and out, -1 keeps the console
 int create_process_io(const char* commandLine, int in, int out);
 // fds[0] reads what is written to fds[1]; -1 when there are too many pipes

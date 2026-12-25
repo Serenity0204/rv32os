@@ -313,6 +313,12 @@ run_test test33 60 "" "programs/test33.elf" \
     "-Segmentation Fault" \
     "-FAILURE" \
     "+Process 0 (Group Exit) terminated with code 0"
+run_test test39_oom 60 "" "programs/test39.elf oom;" \
+    "+[Main] SUCCESS: copy-on-write under pressure." \
+    "+[KERNEL] Out of memory: killed PID " \
+    "-Segmentation Fault" \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
 fi
 
 run_test test35 30 "" "programs/test35.elf" \
@@ -323,6 +329,18 @@ run_test test35 30 "" "programs/test35.elf" \
 run_test test36 60 "" "programs/test36.elf" \
     "+[Main] SUCCESS: shared memory." \
     "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
+run_test test38 60 "" "programs/test38.elf" \
+    "+[Main] SUCCESS: fork." \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
+# with a larger RAM nothing is swapped, which is fine here
+run_test test39 60 "" "programs/test39.elf" \
+    "+[Main] SUCCESS: copy-on-write under pressure." \
+    "-FAILURE" \
+    "-Out of memory" \
     "+Process 0 (Group Exit) terminated with code 0"
 
 # test26 deadlocks on purpose, so it exits 1 and check_test does not apply; without -logs to check the console

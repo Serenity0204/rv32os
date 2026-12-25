@@ -235,6 +235,44 @@ void Process::wipeMemory()
     SharedMemory::detachAll(this->pcb->pid);
 }
 
+void Process::copyMemory(Process* parent)
+{
+    this->pcb->segments = parent->pcb->segments;
+    this->pcb->programBreak = parent->pcb->programBreak;
+    this->pcb->pages = parent->pcb->pages;
+
+    for (auto& [vpn, pte] : *parent->pcb->pageTable)
+    {
+        // shared memory stays shared, its frames belong to the objects
+        if (!SharedMemory::contains(vpn * KERNEL_PAGE_SIZE))
+        {
+            if (pte.valid)
+            {
+                // the next access of the parent maps it again, read-only as long as it is shared
+                if (pte.canWrite) K_VMM->unmapPage(parent, vpn, pte);
+                K_PMM->addFrameOwner(K_PMM->getFrameIndex(pte.ppn * KERNEL_PAGE_SIZE), vpn, this->pcb->pid);
+            }
+            else if (pte.swapped) K_SWAP->shareSlot(static_cast<int>(pte.ppn), 1);
+        }
+        // after the unmap: with the D bit
+        (*this->pcb->pageTable)[vpn] = pte;
+    }
+    SharedMemory::fork(parent->getPID(), this->pcb->pid);
+}
+
+void Process::copyFileHandles(Process* parent)
+{
+    this->closeFileHandles();
+    // other threads of the parent may close fds
+    SpinGuard guard(ProcessManager::lock);
+    for (size_t fd = 0; fd < this->pcb->fdTable.size(); ++fd)
+    {
+        FileHandleInterface* handle = parent->pcb->fdTable[fd];
+        if (handle != nullptr) handle->retain();
+        this->pcb->fdTable[fd] = handle;
+    }
+}
+
 void Process::claim(const klib::String& newName)
 {
     this->pcb->active = true;

@@ -77,6 +77,10 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleShmMap(ctx);
     case SyscallID::SYS_SHM_UNMAP:
         return this->handleShmUnmap(ctx);
+    case SyscallID::SYS_FORK:
+        return this->handleFork(ctx);
+    case SyscallID::SYS_GETPID:
+        return this->handleGetPID(ctx);
     default:
     {
         LOG(SYSCALL, ERROR, "Unimplemented syscall id: " + klib::toString((int)ctx.id));
@@ -615,6 +619,22 @@ SyscallResult SyscallHandler::handleCreateProcess(const SyscallContext& ctx)
         return result;
     }
     result.returnValue = createdPID;
+    return result;
+}
+
+SyscallResult SyscallHandler::handleFork(const SyscallContext&)
+{
+    SyscallResult result;
+
+    result.returnValue = static_cast<Word>(K_PROC_MANAGER->fork());
+    return result;
+}
+
+SyscallResult SyscallHandler::handleGetPID(const SyscallContext&)
+{
+    SyscallResult result;
+
+    result.returnValue = static_cast<Word>(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPID());
     return result;
 }
 

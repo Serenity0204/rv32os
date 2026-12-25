@@ -5,9 +5,9 @@ Features:
 * RV32IMA + Zicsr machine with M/U modes, traps and interrupts
 * Symmetric multiprocessing: up to 4 harts (`-cores N`), fine-grained kernel locking
 * Sv32 virtual memory: hardware page walk, hardware A/D bits, 64-entry ASID TLB, `sfence.vma`
-* Demand paging, page replacement (Clock or FIFO) and swap; with swap full the process that uses the most memory is killed
+* Demand paging, copy-on-write, page replacement (Clock or FIFO) and swap; with swap full the process that uses the most memory is killed
 * Preemptive scheduling on a timer interrupt: fair (CFS-like, with `nice`) or round-robin
-* Processes, threads, join/exit, futexes (mutex, condition variable, semaphore, rwlock and barrier in the user library)
+* Processes (`fork` or load from disk), threads, join/exit, futexes (mutex, condition variable, semaphore, rwlock and barrier in the user library)
 * Pipes, and shared memory between processes
 * On-disk filesystem behind a VFS layer, interrupt-driven disk: other threads run while one waits for it
 * Interrupt-driven console: a reader sleeps, the others keep running
@@ -120,7 +120,7 @@ cd web && npm ci && npm run assets && npm run dev
 ## Testing
 ```bash
 CORES=N bash scripts/run_tests.sh       # same with N harts (smp always uses 4)
-bash scripts/run_tests.sh [names]        # every test program + test4_eof, doom, smp, stdin_idle
+bash scripts/run_tests.sh [names]        # every test program + test39_oom, test4_eof, doom, smp, stdin_idle
 CORES=4 RUN_ARGS="-shuffle 1" bash scripts/run_tests.sh   # other interleavings of the harts, slower
 bash scripts/run_isa_tests.sh [names]    # bare-metal ISA tests in tests/isa (optional <name>.cores)
 bash scripts/compile_kernel.sh --check   # kernel compiles freestanding, no warnings

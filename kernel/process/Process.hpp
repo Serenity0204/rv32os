@@ -126,6 +126,10 @@ public:
     void recycle(FileHandleInterface* executable);
     // a failed load: gives back what recycle and the loader took, and frees the slot
     void discard();
+    // fork: the address space of the parent, its frames and swap slots shared until written; both space locks are held
+    void copyMemory(Process* parent);
+    // fork: the same open files; this process has no thread yet
+    void copyFileHandles(Process* parent);
 
 public:
     // address space lock, order: it comes before a file handle's
@@ -133,7 +137,7 @@ public:
     inline bool tryLockSpace() { return this->pcb->spaceLock.tryAcquire(); }
     inline bool holdsSpace() const { return this->pcb->spaceLock.heldByCurrent(); }
     void unlockSpace();
-    // for a lock that was only tried, nothing freed: nobody who waits for memory is woken
+    // nothing freed, and nobody who waits for memory needs this space: none is woken
     inline void unlockSpaceQuietly() { this->pcb->spaceLock.release(); }
     // counts the unlockSpace calls of all processes
     static Word spaceReleases();

@@ -107,24 +107,7 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
         segments.push_back(seg);
     }
 
-    int newPID = -1;
-    {
-        SpinGuard guard(ProcessManager::lock);
-        for (size_t i = 0; i < K_PROC_MANAGER->processList.size(); ++i)
-        {
-            Process* p = K_PROC_MANAGER->processList[i];
-            // slot holds a non active process
-            if (!p->isActive())
-            {
-                // a join of the new process must not see the old code
-                K_PROC_MANAGER->exitCodes.erase(static_cast<int>(i));
-                p->claim(filename);
-                newPID = static_cast<int>(i);
-                break;
-            }
-        }
-    }
-
+    int newPID = K_PROC_MANAGER->claimSlot(0, filename);
     // full
     if (newPID == -1) return -1;
 
