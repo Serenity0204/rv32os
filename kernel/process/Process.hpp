@@ -164,6 +164,8 @@ public:
     // no reference is taken: hold a FileRef before anything that sleeps
     FileHandleInterface* getFileHandle(int fd);
     bool closeFileHandle(int fd);
+    // puts a handle of someone else on a fd of the table, closing what was there
+    void shareFileHandle(int fd, FileHandleInterface* handle);
     inline void closeFileHandles() { this->pcb->closeFileHandles(); }
 
 public:

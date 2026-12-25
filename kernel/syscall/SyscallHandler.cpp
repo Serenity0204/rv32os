@@ -9,6 +9,7 @@
 #include "Loader.hpp"
 #include "Logger.hpp"
 #include "PhysMem.hpp"
+#include "Pipe.hpp"
 #include "Stats.hpp"
 #include "Utility.hpp"
 #include "Vector.hpp"
@@ -65,6 +66,10 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleSleep(ctx);
     case SyscallID::SYS_YIELD:
         return this->handleYield(ctx);
+    case SyscallID::SYS_PIPE:
+        return this->handlePipe(ctx);
+    case SyscallID::SYS_CREATE_PROCESS_IO:
+        return this->handleCreateProcessIO(ctx);
     default:
     {
         LOG(SYSCALL, ERROR, "Unimplemented syscall id: " + klib::toString((int)ctx.id));
@@ -211,7 +216,7 @@ SyscallResult SyscallHandler::handleWrite(const SyscallContext& ctx)
             return result;
         }
 
-        // synchronous: IO completes instantly, never blocks
+        // may sleep: for the disk, or for room in a pipe
         int written = handle->write(buffer, chunk);
         if (written < 0)
         {
@@ -290,7 +295,8 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
         }
         total += static_cast<Word>(bytesRead);
 
-        if (static_cast<size_t>(bytesRead) < chunk) break;
+        // a pipe gives what it has: asking again could sleep with data already here
+        if (static_cast<size_t>(bytesRead) < chunk || handle->type() == FileHandleInterface::Type::Pipe) break;
     }
     result.returnValue = total;
 
@@ -587,6 +593,60 @@ SyscallResult SyscallHandler::handleCreateProcess(const SyscallContext& ctx)
         return result;
     }
     result.returnValue = createdPID;
+    return result;
+}
+
+SyscallResult SyscallHandler::handlePipe(const SyscallContext& ctx)
+{
+    SyscallResult result;
+    result.returnValue = static_cast<Word>(-1);
+
+    Addr fds = ctx.arg0;
+    Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    Pipe* pipe = Pipe::create();
+    if (pipe == nullptr) return result;
+
+    FileHandleInterface* reader = new PipeReadHandle(pipe);
+    FileHandleInterface* writer = new PipeWriteHandle(pipe);
+    int in = current->addFileHandle(reader);
+    int out = current->addFileHandle(writer);
+    if (in == -1 || out == -1)
+    {
+        // no free fd: give back what got none, and the other one
+        if (in == -1) reader->release();
+        else current->closeFileHandle(in);
+        if (out == -1) writer->release();
+        else current->closeFileHandle(out);
+        return result;
+    }
+
+    // a bad pointer kills the process, which closes both
+    if (!Kernel::storeGuestWord(fds, in) || !Kernel::storeGuestWord(fds + 4, out)) return result;
+    result.returnValue = 0;
+    return result;
+}
+
+SyscallResult SyscallHandler::handleCreateProcessIO(const SyscallContext& ctx)
+{
+    SyscallResult result;
+    result.returnValue = static_cast<Word>(-1);
+
+    klib::String filename;
+    if (!Kernel::readGuestString(ctx.arg0, filename, MAX_FILE_NAME_LENGTH)) return result;
+
+    int inFd = static_cast<int>(ctx.arg1);
+    int outFd = static_cast<int>(ctx.arg2);
+    Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
+    FileHandleInterface* in = current->getFileHandle(inFd);
+    FileHandleInterface* out = current->getFileHandle(outFd);
+    if ((inFd != -1 && in == nullptr) || (outFd != -1 && out == nullptr)) return result;
+
+    // loading sleeps for the disk, another thread may close the fds meanwhile
+    FileRef inRef(in);
+    FileRef outRef(out);
+    int createdPID = Loader::loadELF(filename, in, out);
+    if (createdPID == -1) LOG(SYSCALL, ERROR, "Create process failed for file: " + filename);
+    result.returnValue = static_cast<Word>(createdPID);
     return result;
 }
 

@@ -10,6 +10,7 @@ public:
     {
         Console = 0,
         DiskFile = 1,
+        Pipe = 2,
     };
 
 public:
@@ -42,12 +43,18 @@ private:
     int refs = 1;
 };
 
-// keeps a handle alive for the rest of the scope, another thread may close its fd meanwhile
+// keeps a handle, if any, alive for the rest of the scope, another thread may close its fd meanwhile
 class FileRef
 {
 public:
-    explicit FileRef(FileHandleInterface* handle) : handle(handle) { this->handle->retain(); }
-    ~FileRef() { this->handle->release(); }
+    explicit FileRef(FileHandleInterface* handle) : handle(handle)
+    {
+        if (this->handle != nullptr) this->handle->retain();
+    }
+    ~FileRef()
+    {
+        if (this->handle != nullptr) this->handle->release();
+    }
     FileRef(const FileRef&) = delete;
     FileRef& operator=(const FileRef&) = delete;
 

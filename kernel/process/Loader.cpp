@@ -46,7 +46,7 @@ bool Loader::setupArgs(Thread* thread, const klib::Vector<klib::String>& argv)
     return true;
 }
 
-int Loader::loadELF(const klib::String& commandLine)
+int Loader::loadELF(const klib::String& commandLine, FileHandleInterface* in, FileHandleInterface* out)
 {
     klib::Vector<klib::String> argv;
     size_t i = 0;
@@ -62,12 +62,12 @@ int Loader::loadELF(const klib::String& commandLine)
     const klib::String& filename = argv[0];
     FileHandleInterface* file = K_VFS->open(filename);
     if (file == nullptr) return -1;
-    int pid = Loader::loadFromFile(filename, argv, file);
+    int pid = Loader::loadFromFile(filename, argv, file, in, out);
     if (file != nullptr) file->release();
     return pid;
 }
 
-int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::String>& argv, FileHandleInterface*& file)
+int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::String>& argv, FileHandleInterface*& file, FileHandleInterface* in, FileHandleInterface* out)
 {
     // elf header
     ELF32Header ehdr;
@@ -161,6 +161,8 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
         LOG(LOADER, ERROR, "Argument setup failed " + filename);
         return -1;
     }
+    if (in != nullptr) process->shareFileHandle(FileDescriptor::STDIN, in);
+    if (out != nullptr) process->shareFileHandle(FileDescriptor::STDOUT, out);
     K_SCHEDULER->makeReady(mainThread);
 
     LOG(LOADER, INFO, "Created Process " + klib::toString(newPID) + ": " + filename);

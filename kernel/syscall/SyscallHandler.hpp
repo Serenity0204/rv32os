@@ -35,6 +35,10 @@ private:
     SyscallResult handleTell(const SyscallContext& ctx);
     SyscallResult handleTimeMs(const SyscallContext& ctx);
 
+    // pipes
+    SyscallResult handlePipe(const SyscallContext& ctx);
+    SyscallResult handleCreateProcessIO(const SyscallContext& ctx);
+
     // giving up the hart
     SyscallResult handleSleep(const SyscallContext& ctx);
     SyscallResult handleYield(const SyscallContext& ctx);

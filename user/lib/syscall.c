@@ -113,6 +113,16 @@ int create_process(const char* filename)
     return syscall(SYS_CREATE_PROCESS, (int)filename);
 }
 
+int create_process_io(const char* commandLine, int in, int out)
+{
+    return syscall(SYS_CREATE_PROCESS_IO, (int)commandLine, in, out);
+}
+
+int pipe(int fds[2])
+{
+    return syscall(SYS_PIPE, (int)fds);
+}
+
 int join_process(int pid, int* status)
 {
     return syscall(SYS_JOIN_PROCESS, pid, (int)status);

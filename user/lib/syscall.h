@@ -29,6 +29,8 @@
 #define SYS_FUTEX_WAKE 23
 #define SYS_SLEEP 24
 #define SYS_YIELD 25
+#define SYS_PIPE 26
+#define SYS_CREATE_PROCESS_IO 27
 
 #define SEEK_SET 0
 #define SEEK_CUR 1
@@ -106,6 +108,10 @@ void free(void*);
 
 int create_process(const char* filename);
 int join_process(int pid, int* status);
+// like create_process, the child's fd 0 and 1 are the caller's in and out, -1 keeps the console
+int create_process_io(const char* commandLine, int in, int out);
+// fds[0] reads what is written to fds[1]; -1 when there are too many pipes
+int pipe(int fds[2]);
 // ends the process, join_process then reports 137; -1 when there is no such process
 int kill(int pid);
 

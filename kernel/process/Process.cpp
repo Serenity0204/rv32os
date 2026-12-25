@@ -130,6 +130,13 @@ bool Process::closeFileHandle(int fd)
     return true;
 }
 
+void Process::shareFileHandle(int fd, FileHandleInterface* handle)
+{
+    handle->retain();
+    this->closeFileHandle(fd);
+    this->pcb->fdTable[fd] = handle;
+}
+
 Addr Process::sbrk(int increment)
 {
     this->lockSpace();

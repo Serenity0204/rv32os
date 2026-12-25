@@ -186,7 +186,7 @@ bash clean.sh
 * Stdin is the console; end of input makes `read` return 0.
 * New program: add `user/programs/<name>.c` (only `user/lib/` available) and rebuild. Use Release unless debugging the machine.
 
-### Syscalls 18-25
+### Syscalls 18-27
 | ID | Call | Does |
 |---|---|---|
 | 18 | `SYS_FB_INFO` | writes `{width, height}` of the framebuffer |
@@ -197,10 +197,12 @@ bash clean.sh
 | 23 | `SYS_FUTEX_WAKE` | wakes at most that many threads of the process sleeping on the address, returns how many |
 | 24 | `SYS_SLEEP` | the thread sleeps for at least that many ms of real time, 0 is `SYS_YIELD`; a kill cuts it short |
 | 25 | `SYS_YIELD` | lets the next ready thread run |
+| 26 | `SYS_PIPE` | a 4 KB pipe, stores the read and the write fd; `read` sleeps while it is empty (0 once no write end is open), `write` sleeps until all fits (-1 once no read end is open), up to 4 KB are never interleaved; -1 past 32 pipes |
+| 27 | `SYS_CREATE_PROCESS_IO` | `SYS_CREATE_PROCESS` with fds of the caller as the child's fd 0 and 1, -1 keeps the console |
 
 IDs 6 to 8 are unused.
 
-Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill`, `futex_wait`, `futex_wake`, `sleep_ms`, `yield` in `user/lib/syscall.h`.
+Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill`, `futex_wait`, `futex_wake`, `sleep_ms`, `yield`, `pipe`, `create_process_io` in `user/lib/syscall.h`.
 
 ### Synchronisation library
 `user/lib/sync.h`, all on futexes: a thread enters the kernel only to sleep or to wake another one.

@@ -315,6 +315,11 @@ run_test test33 60 "" "programs/test33.elf" \
     "+Process 0 (Group Exit) terminated with code 0"
 fi
 
+run_test test35 30 "" "programs/test35.elf" \
+    "+[Main] SUCCESS: pipes." \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+
 # test26 deadlocks on purpose, so it exits 1 and check_test does not apply; without -logs to check the console
 # not a plain run_test line: the web parity tests skip it
 run_deadlock_test() {

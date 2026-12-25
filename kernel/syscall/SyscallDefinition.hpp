@@ -27,6 +27,8 @@ enum class SyscallID : int
     SYS_FUTEX_WAKE = 23,
     SYS_SLEEP = 24,
     SYS_YIELD = 25,
+    SYS_PIPE = 26,
+    SYS_CREATE_PROCESS_IO = 27,
     SYS_UNKNOWN = -1,
 };
 
