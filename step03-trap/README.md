@@ -248,7 +248,7 @@ riscv64-unknown-elf-addr2line -e build/kernel.elf 0x80000194
 - **忘了呼叫 `trap_init`**：`mtvec` 是 0，trap 後跳到沒有東西的位址，又 trap，看起來就是當住。
 - **忘了 `mepc += 4`**：同一行 `breakpoint` 訊息一直重複。
 - **`trap.S` 的 offset 打錯**：某個 register 回去後變成別的值，症狀可能很久以後才出現。
-- **kernel 的 stack 壞掉時**：handler 也用同一個 stack，存不進去就會不斷 trap。Step 07 加入 user 程式時會換用另一個 stack。
+- **kernel 的 stack 壞掉時**：handler 也用同一個 stack，存不進去就會不斷 trap。Step 08 加入 user 程式時會換用另一個 stack。
 
 練習：
 

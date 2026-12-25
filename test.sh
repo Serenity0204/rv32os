@@ -14,9 +14,12 @@ trap 'rm -rf "$logs"' EXIT
 #   limit    seconds before timeout ends QEMU
 #   input    bytes typed into the console (printf format), empty for none
 #   expect   lines that must appear in the output, in this order
+#            (fixed text; after a leading ~ an extended regular expression)
 spec()
 {
     status=0 limit=15 input='' expect=()
+    # "N free pages at the end, N at the start": nothing leaked.
+    local no_leak='~free pages: ([0-9]+) \(at start: \1\)'
     case $1 in
     step01-*)
         status=124 limit=5
@@ -28,6 +31,22 @@ spec()
         expect=("before ebreak" "breakpoint at 0x8" "after ebreak" "PANIC at trap.c" "cause=2 ") ;;
     step04-*)
         expect=("second 1: ticks = 100" "second 2: ticks = 200" "second 3: ticks = 300") ;;
+    step05-*)
+        expect=("a = 0x87fff000, b = 0x87ffe000" "c = 0x87fff000, c[0] = 0" "free pages: 327") ;;
+    step06-*)
+        expect=("thread A: step 1" "thread B: step 1" "thread A: step 2" "thread B: step 2"
+            "thread A: step 3" "thread B: step 3" "all threads done" "$no_leak") ;;
+    step07-*)
+        expect=("pages used: 4" "exec  0x00010000 -> 0x87" "read  0x00010123 -> 0x87ffe123"
+            "write 0x00010000 -> not allowed" "write 0x003ffffc -> 0x87"
+            "read  0x00400000 -> not allowed" "read  0x80000000 -> not allowed" "$no_leak") ;;
+    step08-*)
+        expect=("pid 1: ecall from user mode, a0=3" "pid 2: killed: cause=13 "
+            "pid 1: ecall from user mode, a0=1" "pid 1: killed: cause=2 " "$no_leak") ;;
+    step09-*)
+        expect=("hello: my pid is 1" "write of a kernel address returned -1"
+            "pid 3: killed: cause=15 " "hello: awake again" "pid 1 exited with status 0"
+            "sleeper: 3" "pid 2 exited with status 7" "$no_leak") ;;
     *)
         return 1 ;;
     esac
@@ -52,9 +71,11 @@ run_step()
     (cd "$dir" && { sleep 1; printf "$input"; } | timeout -k 2 "$limit" $qemu) >"$out" 2>/dev/null || got=$?
     tr -d '\r' <"$out" >"$out.txt"
 
-    local from=1 line found
+    local from=1 line found kind
     for line in "${expect[@]}"; do
-        found=$(tail -n +"$from" "$out.txt" | grep -n -F -m1 -- "$line" | cut -d: -f1)
+        kind=-F
+        [ "${line:0:1}" = '~' ] && kind=-E
+        found=$(tail -n +"$from" "$out.txt" | grep -n $kind -m1 -- "${line#\~}" | cut -d: -f1)
         [ -n "$found" ] || { echo "missing: $line"; cat "$out.txt"; return 1; }
         from=$((from + found - 1)) # the next one may be on the same line
     done
