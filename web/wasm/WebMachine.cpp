@@ -1,8 +1,8 @@
 #include "BlockDevice.hpp"
-#include "BootInfo.hpp"
 #include "CLINT.hpp"
 #include "Cluster.hpp"
 #include "DebugPort.hpp"
+#include "DeviceTree.hpp"
 #include "DiskImage.hpp"
 #include "Framebuffer.hpp"
 #include "HostIO.hpp"
@@ -116,32 +116,6 @@ static Addr loadRawELF(const uint8_t* image, size_t size, Bus& bus)
     return ehdr.e_entry;
 }
 
-// mirrors main.cpp writeBootInfo
-static bool writeBootInfo(const std::vector<std::string>& filenames)
-{
-    BootInfo info;
-    std::memset(&info, 0, sizeof(info));
-    info.magic = BOOTINFO_MAGIC;
-    info.ramBase = MEMORY_BASE;
-    info.ramSize = ramSize;
-    info.flags = printLogs ? BOOTINFO_FLAG_LOGS : 0;
-    info.numHarts = static_cast<uint32_t>(numCores);
-
-    for (const std::string& filename : filenames)
-    {
-        if (info.numPrograms == BOOTINFO_MAX_PROGRAMS || filename.size() >= MAX_FILE_NAME_LENGTH)
-        {
-            lastError = "Create Process with filename: " + filename + " failed.";
-            return false;
-        }
-        std::memcpy(info.names[info.numPrograms], filename.c_str(), filename.size());
-        info.numPrograms++;
-    }
-
-    std::memcpy(board->memory.data() + (bootInfoAddr(ramSize) - MEMORY_BASE), &info, sizeof(info));
-    return true;
-}
-
 static void dropBoard()
 {
     delete board;
@@ -224,12 +198,12 @@ EMSCRIPTEN_KEEPALIVE int web_boot(const uint8_t* kernel, uint32_t kernelLen, con
         DiskImage image;
         diskBytes = image.getData();
     }
-    buildBoard(diskBytes);
-    if (!writeBootInfo(filenames))
+    if (const std::string* rejected = findRejectedProgram(filenames))
     {
-        dropBoard();
+        lastError = "Create Process with filename: " + *rejected + " failed.";
         return 1;
     }
+    buildBoard(diskBytes);
 
     Addr entry = loadRawELF(kernel, kernelLen, board->cluster.getBus());
     if (entry == 0)
@@ -238,12 +212,15 @@ EMSCRIPTEN_KEEPALIVE int web_boot(const uint8_t* kernel, uint32_t kernelLen, con
         dropBoard();
         return 2;
     }
+    const std::vector<Byte> deviceTree = buildDeviceTree(ramSize, numCores, printLogs, filenames);
+    const Addr treeAddr = deviceTreeAddr(ramSize, deviceTree.size());
+    std::memcpy(board->memory.data() + (treeAddr - MEMORY_BASE), deviceTree.data(), deviceTree.size());
     for (std::size_t i = 0; i < numCores; ++i)
     {
         Machine& hart = board->cluster.hart(i);
         hart.setPC(entry);
         hart.writeReg(10, static_cast<Word>(i));
-        hart.writeReg(11, bootInfoAddr(ramSize));
+        hart.writeReg(11, treeAddr);
     }
     kernelBooted = true;
     return 0;

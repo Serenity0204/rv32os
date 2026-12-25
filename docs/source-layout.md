@@ -37,7 +37,7 @@ Not in git but created by builds: `build/` (`kernel.elf`, `disk.img`), `programs
 |---|---|
 | [Platform.hpp](../platform/Platform.hpp) | memory map, device registers, key codes, sizes |
 | [CSR.hpp](../platform/CSR.hpp) | privilege modes, CSR numbers, bits, trap causes, Sv32 PTE bits |
-| [BootInfo.hpp](../platform/BootInfo.hpp) | what the host passes to the kernel |
+| [FDT.hpp](../platform/FDT.hpp) | device tree format |
 | [DiskLayout.hpp](../platform/DiskLayout.hpp) | superblock, directory entry, disk regions |
 
 ## rv32vm/ (host machine)
@@ -61,6 +61,7 @@ Each device in [rv32vm/devices/](../rv32vm/devices/) is a `.cpp` and `.hpp` pair
 | File | Content |
 |---|---|
 | [DiskImage.cpp](../tools/DiskImage.cpp), [DiskImage.hpp](../tools/DiskImage.hpp) | create and edit disk images on the host |
+| [DeviceTree.cpp](../tools/DeviceTree.cpp), [DeviceTree.hpp](../tools/DeviceTree.hpp) | build the machine's device tree |
 | [mkdisk.cpp](../tools/mkdisk.cpp) | command that packs files into an image |
 
 ## kernel/
@@ -99,6 +100,7 @@ Freestanding C++17, no standard library. A `.hpp` without a `.cpp` below is head
 | File | Content |
 |---|---|
 | [HAL.hpp](../kernel/hal/HAL.hpp), [Device.hpp](../kernel/hal/Device.hpp), [DeviceMap.hpp](../kernel/hal/DeviceMap.hpp) | driver registry, base class |
+| [DeviceTree](../kernel/hal/DeviceTree.cpp) ([hpp](../kernel/hal/DeviceTree.hpp)) | reads the device tree at boot |
 | [MMIO.hpp](../kernel/hal/MMIO.hpp), [CSRAccess.hpp](../kernel/hal/CSRAccess.hpp), [PhysMem.hpp](../kernel/hal/PhysMem.hpp) | register access, CSR and `sfence.vma`, physical memory copies |
 | [BlockDriver](../kernel/hal/BlockDriver.cpp) ([hpp](../kernel/hal/BlockDriver.hpp)) | request queue; polls at boot, sleeps afterwards |
 | [UARTDriver](../kernel/hal/UARTDriver.cpp) ([hpp](../kernel/hal/UARTDriver.hpp)) | console bytes and receive interrupt |

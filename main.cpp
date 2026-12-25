@@ -1,8 +1,8 @@
 #include "BlockDevice.hpp"
-#include "BootInfo.hpp"
 #include "CLINT.hpp"
 #include "Cluster.hpp"
 #include "DebugPort.hpp"
+#include "DeviceTree.hpp"
 #include "Display.hpp"
 #include "DiskImage.hpp"
 #include "Framebuffer.hpp"
@@ -267,8 +267,15 @@ static std::string programPath(const std::string& entry)
 static std::vector<std::string> parseELFFiles(const std::vector<std::string>& args)
 {
     std::vector<std::string> elfFiles;
-    for (const std::string& arg : args)
+    for (std::size_t i = 0; i < args.size(); ++i)
     {
+        const std::string& arg = args[i];
+        // the value of -dumpdtb is not a program
+        if (arg == "-dumpdtb")
+        {
+            ++i;
+            continue;
+        }
         std::string path = programPath(arg);
         if (path.size() >= 4 && path.substr(path.size() - 4) == ".elf")
             elfFiles.push_back(arg);
@@ -357,33 +364,8 @@ static int runRaw(const std::string& filename)
     return static_cast<int>(sysCon.getExitCode());
 }
 
-static bool writeBootInfo(const std::vector<std::string>& filenames)
-{
-    BootInfo info;
-    std::memset(&info, 0, sizeof(info));
-    info.magic = BOOTINFO_MAGIC;
-    info.ramBase = MEMORY_BASE;
-    info.ramSize = ramSize;
-    info.flags = printLogs ? BOOTINFO_FLAG_LOGS : 0;
-    info.numHarts = static_cast<uint32_t>(numCores);
-
-    for (const std::string& filename : filenames)
-    {
-        if (info.numPrograms == BOOTINFO_MAX_PROGRAMS || filename.size() >= MAX_FILE_NAME_LENGTH)
-        {
-            std::cout << "Create Process with filename: " << filename << " failed." << std::endl;
-            return false;
-        }
-        std::memcpy(info.names[info.numPrograms], filename.c_str(), filename.size());
-        info.numPrograms++;
-    }
-
-    std::memcpy(board->memory.data() + (bootInfoAddr(ramSize) - MEMORY_BASE), &info, sizeof(info));
-    return true;
-}
-
-// boots the kernel like firmware: M-mode at its entry, a0 = hart id, a1 = &BootInfo on every hart
-static int runKernel()
+// boots the kernel like firmware: M-mode at its entry, a0 = hart id, a1 = the device tree on every hart
+static int runKernel(const std::vector<Byte>& deviceTree)
 {
     SysCon& sysCon = board->sysCon;
 
@@ -393,12 +375,14 @@ static int runKernel()
         std::cerr << "Loading the kernel " << KERNEL_IMAGE_PATH << " failed." << std::endl;
         return 1;
     }
+    const Addr treeAddr = deviceTreeAddr(ramSize, deviceTree.size());
+    std::memcpy(board->memory.data() + (treeAddr - MEMORY_BASE), deviceTree.data(), deviceTree.size());
     for (std::size_t i = 0; i < numCores; ++i)
     {
         Machine& hart = board->cluster.hart(i);
         hart.setPC(entry);
         hart.writeReg(10, static_cast<Word>(i));
-        hart.writeReg(11, bootInfoAddr(ramSize));
+        hart.writeReg(11, treeAddr);
     }
     kernelBooted = true;
 
@@ -410,7 +394,7 @@ int main(int argc, char* argv[])
 {
     if (argc < 2)
     {
-        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N> <-ram MB> <-shuffle SEED> <-keys STR> <-fbdump PATH> <-nogui>\n";
+        std::cout << "Usage: ./rv32os <elf_file 1> <elf_file 2> <elf_file 3> ... <-logs> <-persist> <-cores N> <-ram MB> <-shuffle SEED> <-keys STR> <-fbdump PATH> <-nogui> <-dumpdtb PATH>\n";
         std::cout << "       ./rv32os -raw <bare-metal elf> <-cores N> <-ram MB> <-shuffle SEED>\n";
         return 1;
     }
@@ -433,6 +417,28 @@ int main(int argc, char* argv[])
     fbDumpPath = parseOptionValue(args, "-fbdump");
     for (const std::string& arg : args) useGui = useGui && arg != "-nogui";
     std::vector<std::string> filenames = parseELFFiles(args);
+    if (const std::string* rejected = findRejectedProgram(filenames))
+    {
+        std::cout << "Create Process with filename: " << *rejected << " failed." << std::endl;
+        return 1;
+    }
+    const std::vector<Byte> deviceTree = buildDeviceTree(ramSize, numCores, printLogs, filenames);
+
+    // like QEMU: write the tree of this machine and do not boot it
+    if (args.back() == "-dumpdtb")
+    {
+        std::cerr << "Invalid -dumpdtb value, expected a path" << std::endl;
+        return 1;
+    }
+    const std::string dtbPath = parseOptionValue(args, "-dumpdtb");
+    if (!dtbPath.empty())
+    {
+        std::ofstream file(dtbPath, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(deviceTree.data()), static_cast<std::streamsize>(deviceTree.size()));
+        file.close();
+        if (!file) std::cerr << "Cannot write the device tree to " << dtbPath << std::endl;
+        return file ? 0 : 1;
+    }
 
     // every program on the command line is rewritten from the host file, so a rebuilt ELF replaces a stale copy
     DiskImage image;
@@ -454,7 +460,6 @@ int main(int argc, char* argv[])
         board->keyboard.push(static_cast<Byte>(c), true);
         board->keyboard.push(static_cast<Byte>(c), false);
     }
-    if (!writeBootInfo(filenames)) return 1;
 
     if (useGui)
     {
@@ -465,5 +470,5 @@ int main(int argc, char* argv[])
         });
     }
 
-    return runKernel();
+    return runKernel(deviceTree);
 }

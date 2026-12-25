@@ -24,7 +24,7 @@ EXPORTS='["_malloc","_free","_web_reset","_web_load_disk","_web_boot","_web_run"
 
 em++ -O3 -flto -DNDEBUG -std=c++17 -fwasm-exceptions -Wall -Wextra \
     -I"$ROOT/rv32vm" -I"$ROOT/rv32vm/devices" -I"$ROOT/platform" -I"$ROOT/tools" -I"$WEB_DIR/wasm" \
-    "$ROOT"/rv32vm/*.cpp "$ROOT"/rv32vm/devices/*.cpp "$ROOT/tools/DiskImage.cpp" "$WEB_DIR"/wasm/*.cpp \
+    "$ROOT"/rv32vm/*.cpp "$ROOT"/rv32vm/devices/*.cpp "$ROOT/tools/DeviceTree.cpp" "$ROOT/tools/DiskImage.cpp" "$WEB_DIR"/wasm/*.cpp \
     -o "$OUT/rv32os.mjs" \
     -sMODULARIZE -sEXPORT_ES6 -sEXPORT_NAME=createRv32os -sENVIRONMENT=worker,node \
     -sINITIAL_MEMORY=64MB -sALLOW_MEMORY_GROWTH \

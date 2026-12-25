@@ -141,6 +141,9 @@ const size_t NUM_SWAP_BLOCKS = 2048;
 // max file name length
 const size_t MAX_FILE_NAME_LENGTH = 128;
 
+// programs the machine can ask the kernel to launch at boot
+const size_t MAX_BOOT_PROGRAMS = 8;
+
 enum class AccessType
 {
     Read,

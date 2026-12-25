@@ -6,7 +6,7 @@ The machine is a host C++ program, `./rv32os`, that emulates a small RV32 comput
 
 | File | Role |
 |---|---|
-| [main.cpp](../main.cpp) | command line, board wiring, ELF loading, BootInfo, run loop, output at exit |
+| [main.cpp](../main.cpp) | command line, board wiring, ELF loading, run loop, output at exit |
 | [rv32vm/Cluster.cpp](../rv32vm/Cluster.cpp) | the harts on one bus: stepping order, idle handling, reservations, TLB flush broadcast |
 | [rv32vm/Machine.cpp](../rv32vm/Machine.cpp) | one hart: fetch, decode, traps, interrupts, CSRs, Sv32 walk, loads and stores |
 | [rv32vm/Executor.cpp](../rv32vm/Executor.cpp) | what each instruction does |
@@ -295,12 +295,13 @@ At start the machine loads `build/disk.img` into memory, or starts with an empty
 | `-nogui` | no SDL2 window |
 | `-fbdump PATH` | at exit write the framebuffer as a P6 PPM, if a frame was presented |
 | `-keys STR` | queue a press and a release for each character at start |
+| `-dumpdtb PATH` | write the device tree to PATH and exit without booting |
 
-The kernel starts at most 8 programs, and each entry (path plus arguments) is at most 127 bytes. Unknown options are ignored. The paths of the kernel and the disk image are fixed at build time (`build/kernel.elf`, `build/disk.img`). The machine boots the kernel as firmware would: M-mode at the ELF entry, `a0` = hart id, `a1` = address of BootInfo (see [boot.md](boot.md)).
+The kernel starts at most 8 programs, and each entry (path plus arguments) is at most 127 bytes. Unknown options are ignored. The paths of the kernel and the disk image are fixed at build time (`build/kernel.elf`, `build/disk.img`). The machine boots the kernel as firmware would: M-mode at the ELF entry, `a0` = hart id, `a1` = address of the device tree (see [boot.md](boot.md)).
 
 ## Raw mode and ISA tests
 
-`-raw` must be the first argument. It runs an ELF without the kernel: segments are loaded at their physical addresses, every hart starts in M-mode at the entry, and the exit code is what the program writes to SysCon. No BootInfo is written. If nothing powers off within 50 million rounds, the run fails with code 1.
+`-raw` must be the first argument. It runs an ELF without the kernel: segments are loaded at their physical addresses, every hart starts in M-mode at the entry, and the exit code is what the program writes to SysCon. No device tree is written. If nothing powers off within 50 million rounds, the run fails with code 1.
 
 [scripts/run_isa_tests.sh](../scripts/run_isa_tests.sh) assembles each file in [tests/isa/](../tests/isa/) and runs it this way. Exit code 0 passes; another code names the failed check.
 

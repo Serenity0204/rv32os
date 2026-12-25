@@ -23,6 +23,7 @@ file(GLOB_RECURSE SOURCES
     "main.cpp"
     "Display.cpp"
     "rv32vm/*.cpp"
+    "tools/DeviceTree.cpp"
     "tools/DiskImage.cpp"
 )
 

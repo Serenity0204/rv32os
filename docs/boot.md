@@ -1,13 +1,15 @@
 # Boot
 
-This part takes the system from "a kernel ELF and a disk image on the host" to the first instruction of a user program, and later powers the machine off. The host side plays the role of firmware: it loads the kernel into RAM, leaves a small description of the run there, and starts every hart in M-mode. The kernel then builds itself up on hart 0, loads the programs from disk, releases the other harts, and each hart enters its scheduler loop.
+This part takes the system from "a kernel ELF and a disk image on the host" to the first instruction of a user program, and later powers the machine off. The host side plays the role of firmware: it loads the kernel into RAM, leaves a device tree there, and starts every hart in M-mode. The kernel then builds itself up on hart 0, loads the programs from disk, releases the other harts, and each hart enters its scheduler loop.
 
 ## Where the code is
 
 | File | Role |
 |---|---|
-| [main.cpp](../main.cpp) | `writeBootInfo`, `runKernel`: load `kernel.elf`, set registers |
-| [platform/BootInfo.hpp](../platform/BootInfo.hpp) | the structure passed to the kernel |
+| [main.cpp](../main.cpp) | `runKernel`: load `kernel.elf`, set registers |
+| [tools/DeviceTree.cpp](../tools/DeviceTree.cpp) | builds the device tree on the host |
+| [platform/FDT.hpp](../platform/FDT.hpp) | constants of the device tree format |
+| [kernel/hal/DeviceTree.cpp](../kernel/hal/DeviceTree.cpp) | reads the tree in the kernel |
 | [kernel/arch/boot.S](../kernel/arch/boot.S) | `_start`: stacks, `.bss`, `mtvec`, static constructors, parking |
 | [kernel/arch/kernel.ld](../kernel/arch/kernel.ld) | memory layout of the kernel |
 | [kernel/KMain.cpp](../kernel/KMain.cpp) | `kmain`, `ksecondary`, drivers, program loading |
@@ -26,11 +28,11 @@ sequenceDiagram
     participant U as User thread
 
     H->>H: build the board, load disk.img, add programs
-    H->>H: write BootInfo at the top of RAM, copy kernel.elf
-    H->>S: pc = entry, a0 = hart id, a1 = BootInfo
+    H->>H: copy kernel.elf, write the device tree at the top of RAM
+    H->>S: pc = entry, a0 = hart id, a1 = device tree
     S->>X: harts 1..3: own stack, wfi until released
     S->>K: hart 0: stack, clear .bss, mtvec, static constructors
-    K->>K: drivers, read BootInfo, subsystems, mount disk
+    K->>K: read the device tree, drivers, subsystems, mount disk
     K->>K: load each program (create process, main thread READY)
     K->>X: smpRelease = 1, wake through mtimecmp
     X->>X: ksecondary, scheduler loop
@@ -41,19 +43,18 @@ sequenceDiagram
     K->>U: page loaded and mapped, instruction runs
 ```
 
-## BootInfo
+## Device tree
 
-The host writes this at the highest aligned address where it fits in RAM.
+The host builds a standard flattened device tree (FDT version 17) and puts it in the last pages of RAM. `-dumpdtb PATH` writes the same bytes to a file, and `dtc -I dtb -O dts PATH` prints them as text.
 
-| Field | Meaning |
-|---|---|
-| `magic` | `0x544F4F42` ("BOOT") |
-| `ramBase`, `ramSize` | where RAM is and how big |
-| `flags` | bit 0: kernel logs on (`-logs`) |
-| `numPrograms`, `numHarts` | how many programs and harts |
-| `names[8][128]` | program paths on disk, with arguments, in launch order |
+| Node | Content | Used by the kernel for |
+|---|---|---|
+| `/chosen` | `rv32os,programs`: program paths on disk with arguments, in launch order. `rv32os,logs`: present with `-logs`. `stdout-path` | boot programs, log switch |
+| `/cpus` | one `cpu@N` per hart with its interrupt controller | number of harts |
+| `/memory@80000000` | base and size of RAM | size of the frame pool |
+| `/soc` | one node per device: `compatible`, `reg`, interrupts | the base address of each driver, found by `compatible` |
 
-It lies inside the user frame pool, so the kernel copies it before it hands out any frame. If the magic is wrong, the kernel uses 8 MB, one hart and no programs. Out-of-range values are clamped.
+The parser ([DeviceTree.cpp](../kernel/hal/DeviceTree.cpp)) allocates nothing and checks every length against the tree. The tree lies inside the user frame pool, so the kernel copies the program list before it hands out any frame. A RAM size or hart count out of range is replaced by a valid one. Without a usable tree the kernel does not know where the console is, so it stops in `wfi`.
 
 ## `_start` on hart 0
 
@@ -61,7 +62,7 @@ It lies inside the user frame pool, so the kernel copies it before it hands out 
 2. Zero `.bss`.
 3. `mtvec` = `trapEntry`, `mscratch` = 0 (0 marks "in the kernel", see [traps.md](traps.md)).
 4. Call every static constructor listed in `.init_array`. The kernel has no C runtime, so nothing else would.
-5. `kmain(hartid, bootInfo)`.
+5. `kmain(hartid, deviceTree)`.
 
 Harts 1 to 3 take `sp = _kstack_top - hart * 64K`, set `mtvec` and `mscratch`, enable only the timer bit in `mie` and sleep in `wfi` until the word `smpRelease` is non-zero. `mstatus.MIE` stays 0, so waking them takes no trap.
 
@@ -75,7 +76,7 @@ From [kernel.ld](../kernel/arch/kernel.ld):
 | next, page aligned | page table pool: 168 pages for the hardware page tables |
 | up to `0x803C0000` | kernel heap |
 | `0x803C0000` - `0x80400000` | four 64 KB hart stacks |
-| `0x80400000` - end of RAM | user frame pool (4 MB at the default 8 MB), BootInfo at the top at boot |
+| `0x80400000` - end of RAM | user frame pool (4 MB at the default 8 MB), device tree at the top at boot |
 
 The linker script fails the build if less than 1 MB is left for the heap.
 
@@ -83,7 +84,7 @@ The linker script fails the build if less than 1 MB is left for the heap.
 
 `kmain` runs three steps: `init`, `loadBootPrograms`, `start`.
 
-**Drivers** (`initMachine`). Creates the HAL and registers a driver for the block device, SysCon, UART, CLINT, RTC, debug port, framebuffer and keyboard. The block driver reads the disk size and enables the completion interrupt. The logger and statistics are attached to the debug port.
+**Drivers** (`initMachine`). Creates the HAL and registers a driver, at the address from the device tree, for the block device, SysCon, UART, CLINT, RTC, debug port, framebuffer and keyboard. The block driver reads the disk size and enables the completion interrupt. The logger and statistics are attached to the debug port.
 
 **Subsystems** (`Kernel::initKernelSubsystem`), in order:
 
@@ -99,7 +100,7 @@ The linker script fails the build if less than 1 MB is left for the heap.
 
 The policies are chosen in [SystemConfig.hpp](../kernel/common/SystemConfig.hpp). After this the kernel notes the number of harts and sends `kprintf` to the UART.
 
-**Boot programs.** For each name in BootInfo, the loader:
+**Boot programs.** For each entry of `rv32os,programs`, the loader:
 
 1. splits it at spaces into `argv` (there is no quoting),
 2. opens `argv[0]` on the disk and checks the ELF header (RV32, little-endian, no segment in page 0),

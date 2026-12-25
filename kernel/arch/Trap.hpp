@@ -20,6 +20,6 @@ extern "C"
     TrapFrame* trapHandler(uint64_t userExitInstret);
     [[noreturn]] void kernelTrapHandler();
 
-    [[noreturn]] void kmain(Word hartid, Addr bootInfo);
+    [[noreturn]] void kmain(Word hartid, Addr deviceTree);
     [[noreturn]] void ksecondary(Word hartid);
 }

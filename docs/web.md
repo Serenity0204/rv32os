@@ -27,12 +27,12 @@ flowchart LR
 
 | File | Role |
 |---|---|
-| [WebMachine.cpp](../web/wasm/WebMachine.cpp) | replaces `main.cpp`: builds the board, writes BootInfo, loads the kernel from memory, exports `web_*` functions |
+| [WebMachine.cpp](../web/wasm/WebMachine.cpp) | replaces `main.cpp`: builds the board, writes the device tree, loads the kernel from memory, exports `web_*` functions |
 | [HostIO.cpp](../web/wasm/HostIO.cpp), [HostIO.hpp](../web/wasm/HostIO.hpp) | replace host stdin and stdout with in-memory queues |
 | [build.sh](../web/wasm/build.sh) | compiles with `em++` into `web/src/generated/rv32os.{mjs,wasm}` |
 | [EMSDK_VERSION](../web/wasm/EMSDK_VERSION) | the required Emscripten version; the script refuses others |
 
-`main.cpp` and `Display.cpp` are not compiled in. Parts of `main.cpp` are copied in `WebMachine.cpp`, so a change to board wiring, BootInfo or the exit report must be made in both.
+`main.cpp` and `Display.cpp` are not compiled in. Parts of `main.cpp` are copied in `WebMachine.cpp`, so a change to board wiring or the exit report must be made in both.
 
 The machine cannot block inside a browser. The linker wraps `poll`, `read` and `write`, so the unchanged UART code talks to `HostIO`. `web_run(budget)` runs a number of rounds and returns a status:
 

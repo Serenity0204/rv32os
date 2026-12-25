@@ -26,7 +26,7 @@ RAM starts at `0x8000_0000`. It is 8 MB by default and up to 64 MB with `-ram`. 
 | after the pool, up to `0x803C_0000` | kernel heap |
 | `0x803C_0000` to `0x8040_0000` | boot stacks of the harts, 64 KB each. Hart 0 has the highest one, hart 3 the lowest |
 | `0x8040_0000` to the end of RAM | frame pool for user pages: 1024 frames with 8 MB, 15360 with 64 MB |
-| last bytes of RAM | `BootInfo`, written by the machine. The kernel copies it before it hands out any frame |
+| last pages of RAM | device tree, written by the machine. The kernel reads it before it hands out any frame |
 
 The pool and the heap start right after the image, so their addresses change with the size of the build. The linker script fails the build when less than 1 MB is left for the heap.
 

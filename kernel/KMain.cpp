@@ -1,20 +1,23 @@
-#include "BootInfo.hpp"
 #include "CSRAccess.hpp"
+#include "DeviceTree.hpp"
 #include "Format.hpp"
 #include "HAL.hpp"
 #include "Kernel.hpp"
 #include "KernelAlias.hpp"
 #include "KernelPanic.hpp"
 #include "Logger.hpp"
-#include "PhysMem.hpp"
 #include "Stats.hpp"
 #include "SystemConfig.hpp"
 #include "Trap.hpp"
 
 // the kernel's boot path: kmain (boot.S) -> init -> loadBootPrograms -> start, which stays in the scheduler loop.
-static_assert(BOOTINFO_MAX_PROGRAMS <= static_cast<uint32_t>(MAX_PROCESS), "BootInfo holds more programs than the kernel has process slots");
+static_assert(MAX_BOOT_PROGRAMS <= static_cast<size_t>(MAX_PROCESS), "the machine hands over more programs than the kernel has process slots");
 
-static BootInfo bootInfo = {};
+// from the device tree
+static Addr ramSize = MEMORY_SIZE;
+static Word numHarts = 1;
+static klib::String programs[MAX_PROCESS];
+static int numPrograms = 0;
 static HAL* hal = nullptr;
 
 static void consoleSink(const char* text, size_t length)
@@ -25,59 +28,62 @@ static void consoleSink(const char* text, size_t length)
 static void initMachine()
 {
     hal = new HAL();
-    hal->registerDevice(new BlockDriver(BLOCKDEV_BASE));
-    hal->registerDevice(new SysConDriver(SYSCON_BASE));
-    hal->registerDevice(new UARTDriver(UART_BASE));
-    hal->registerDevice(new CLINTDriver(CLINT_BASE));
-    hal->registerDevice(new RTCDriver(RTC_BASE));
-    hal->registerDevice(new DebugPortDriver(DEBUGPORT_BASE));
-    hal->registerDevice(new FramebufferDriver(FB_BASE));
-    hal->registerDevice(new KeyboardDriver(KBD_BASE));
+    hal->registerDevice(new BlockDriver(DeviceTree::baseOf("rv32os,blockdev")));
+    hal->registerDevice(new SysConDriver(DeviceTree::baseOf("rv32os,syscon")));
+    hal->registerDevice(new UARTDriver(DeviceTree::baseOf("ns16550a")));
+    hal->registerDevice(new CLINTDriver(DeviceTree::baseOf("riscv,clint0")));
+    hal->registerDevice(new RTCDriver(DeviceTree::baseOf("rv32os,rtc")));
+    hal->registerDevice(new DebugPortDriver(DeviceTree::baseOf("rv32os,debugport")));
+    hal->registerDevice(new FramebufferDriver(DeviceTree::baseOf("rv32os,framebuffer")));
+    hal->registerDevice(new KeyboardDriver(DeviceTree::baseOf("rv32os,keyboard")));
 
     DebugPortDriver* debugPort = hal->getDevice<DebugPortDriver>(DeviceType::DebugPort);
     Logger::getInstance().attach(debugPort);
     STATS.attach(debugPort);
 }
 
-static void readBootInfo(Addr bootInfoAddr)
+static void readDeviceTree()
 {
-    // BootInfo sits in the frame pool: copy it before any frame is handed out
-    PhysMem::copyOut(bootInfoAddr, &bootInfo, sizeof(BootInfo));
-    if (bootInfo.magic != BOOTINFO_MAGIC)
+    Addr ramBase = 0;
+    Addr size = 0;
+    if (DeviceTree::memory(ramBase, size) && size >= MEMORY_SIZE && size <= MEMORY_MAX_SIZE) ramSize = size;
+
+    numHarts = static_cast<Word>(DeviceTree::countCpus());
+    if (numHarts < 1) numHarts = 1;
+    if (numHarts > MAX_HARTS) numHarts = MAX_HARTS;
+
+    Logger::getInstance().setEnabled(DeviceTree::hasChosen("rv32os,logs"));
+
+    // the tree sits in the frame pool: copy the program list before any frame is handed out
+    while (numPrograms < MAX_PROCESS)
     {
-        bootInfo.numPrograms = 0;
-        bootInfo.flags = 0;
-        bootInfo.numHarts = 1;
-        bootInfo.ramSize = MEMORY_SIZE;
-        return;
+        const char* name = DeviceTree::chosenString("rv32os,programs", static_cast<size_t>(numPrograms));
+        if (name == nullptr) break;
+        programs[numPrograms++] = name;
     }
-    if (bootInfo.numPrograms > static_cast<uint32_t>(MAX_PROCESS)) bootInfo.numPrograms = MAX_PROCESS;
-
-    if (bootInfo.ramSize < MEMORY_SIZE || bootInfo.ramSize > MEMORY_MAX_SIZE) bootInfo.ramSize = MEMORY_SIZE;
-    if (bootInfo.numHarts < 1) bootInfo.numHarts = 1;
-    if (bootInfo.numHarts > MAX_HARTS) bootInfo.numHarts = MAX_HARTS;
-
-    Logger::getInstance().setEnabled(bootInfo.flags & BOOTINFO_FLAG_LOGS);
 }
 
-static void init(Addr bootInfoAddr)
+static void init(Addr deviceTree)
 {
+    // without the tree there is no console to report it on
+    if (!DeviceTree::attach(deviceTree))
+    {
+        while (true) asm volatile("wfi");
+    }
     initMachine();
-    readBootInfo(bootInfoAddr);
-    Kernel::initKernelSubsystem(hal, bootInfo.ramSize);
-    Kernel::setNumHarts(bootInfo.numHarts);
+    readDeviceTree();
+    Kernel::initKernelSubsystem(hal, ramSize);
+    Kernel::setNumHarts(numHarts);
     klib::setPrintSink(consoleSink);
 }
 
 static void loadBootPrograms()
 {
-    for (uint32_t i = 0; i < bootInfo.numPrograms; ++i)
+    for (int i = 0; i < numPrograms; ++i)
     {
-        char* name = bootInfo.names[i];
-        name[MAX_FILE_NAME_LENGTH - 1] = '\0';
-        if (K_PROC_MANAGER->createProcess(name)) continue;
+        if (K_PROC_MANAGER->createProcess(programs[i])) continue;
 
-        klib::kprintf("Create Process with filename: %s failed.\n", name);
+        klib::kprintf("Create Process with filename: %s failed.\n", programs[i].c_str());
         SYSCON_HAL->halt(1);
     }
 }
@@ -98,18 +104,18 @@ static void loadBootPrograms()
     LOG(KERNEL, INFO, "rv32os Booting...");
     LOG(KERNEL, INFO, "Simulation started...");
 
-    if (bootInfo.numHarts > 1)
+    if (numHarts > 1)
     {
         __atomic_store_n(&smpRelease, 1, __ATOMIC_RELEASE);
-        for (Word h = 1; h < bootInfo.numHarts; ++h) CLINT_HAL->wakeHart(h);
+        for (Word h = 1; h < numHarts; ++h) CLINT_HAL->wakeHart(h);
     }
     Kernel::endQuantum();
     K_SCHEDULER->run();
 }
 
-extern "C" void kmain(Word, Addr bootInfoAddr)
+extern "C" void kmain(Word, Addr deviceTree)
 {
-    init(bootInfoAddr);
+    init(deviceTree);
     loadBootPrograms();
     start();
 }

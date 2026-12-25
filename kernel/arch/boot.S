@@ -1,5 +1,5 @@
 // guest kernel entry: the simulator starts the hart here in M-mode
-// a0 = hart id, a1 = physical address of BootInfo
+// a0 = hart id, a1 = physical address of the device tree
 
     .section .text.init
     .globl _start
