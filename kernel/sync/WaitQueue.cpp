@@ -1,33 +1,52 @@
 #include "WaitQueue.hpp"
 #include "KernelAlias.hpp"
 #include "Process.hpp"
+#include "Scheduler.hpp"
 #include "Thread.hpp"
 
-bool WaitQueue::sleep(Word* value, Thread* before)
+bool WaitQueue::sleep(Spinlock& lock, Word* value)
 {
-    Thread* self = K_PROC_MANAGER->getCurrentThread();
-    if (self->getProcess()->isKilled()) return false;
-    self->setState(ThreadState::BLOCKED);
-    this->threads.push(self, before);
-    K_SCHEDULER->switchOut();
-    // a wake-up by the kill passes no value
-    if (self->getProcess()->isKilled()) return false;
-    if (value != nullptr) *value = self->getWakeValue();
-    return true;
+    Scheduler::lock.acquire();
+    lock.release();
+    bool woken = this->sleepScheduled(value);
+    lock.acquire();
+    return woken;
 }
 
-void WaitQueue::sleepUninterruptible()
+void WaitQueue::sleepUninterruptible(Spinlock& lock)
 {
     Thread* self = K_PROC_MANAGER->getCurrentThread();
+    Scheduler::lock.acquire();
     self->setInterruptible(false);
     self->setState(ThreadState::BLOCKED);
     this->threads.push(self);
+    lock.release();
     K_SCHEDULER->switchOut();
     self->setInterruptible(true);
+    Scheduler::lock.release();
+    lock.acquire();
+}
+
+bool WaitQueue::sleepScheduled(Word* value, Thread* before)
+{
+    Thread* self = K_PROC_MANAGER->getCurrentThread();
+    bool woken = !self->getProcess()->isKilled();
+    if (woken)
+    {
+        self->setState(ThreadState::BLOCKED);
+        this->threads.push(self, before);
+        K_SCHEDULER->switchOut();
+        // a wake-up by the kill passes no value
+        woken = !self->getProcess()->isKilled();
+        if (woken && value != nullptr) *value = self->getWakeValue();
+    }
+    Scheduler::lock.release();
+    return woken;
 }
 
 void WaitQueue::wakeOne(Word value)
 {
+    SpinGuard guard(Scheduler::lock);
     Thread* thread = this->threads.front();
     if (thread != nullptr) this->wake(thread, value);
 }
@@ -41,5 +60,6 @@ void WaitQueue::wake(Thread* thread, Word value)
 
 void WaitQueue::wakeAll(Word value)
 {
-    while (!this->threads.empty()) this->wakeOne(value);
+    SpinGuard guard(Scheduler::lock);
+    while (!this->threads.empty()) this->wake(this->threads.front(), value);
 }

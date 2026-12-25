@@ -6,12 +6,10 @@ SwapManager::SwapManager(BlockDriver* disk, size_t diskNumBlocks, size_t swapNum
     this->allocationMap.resize(this->swapSize, false);
 }
 
-int SwapManager::swapOut(Addr paddr)
+void SwapManager::writeSlot(int slot, Addr paddr)
 {
-    int slot = this->takeSlot();
     // outside the lock: the write sleeps
-    if (slot != -1) this->disk->writeBlockFromPhys(this->swapStartBlock + static_cast<size_t>(slot), paddr);
-    return slot;
+    this->disk->writeBlockFromPhys(this->swapStartBlock + static_cast<size_t>(slot), paddr);
 }
 
 int SwapManager::takeSlot()

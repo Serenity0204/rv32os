@@ -20,9 +20,13 @@ public:
 
 private:
     explicit Pipe(Byte* buffer) : buffer(buffer) {}
-    void destroyIfClosed();
+    // the last end to close destroys the pipe
+    void close(bool& end, WaitQueue& others);
 
     static size_t pipes;
+    static Spinlock countLock;
+    // guards the ring and the ends
+    Spinlock lock{LOCK_RANK_LEAF};
     Byte* buffer;
     // the oldest byte, and how many there are
     size_t head = 0;

@@ -1,4 +1,5 @@
 #pragma once
+#include "Spinlock.hpp"
 #include "WaitQueue.hpp"
 
 class Thread;
@@ -14,9 +15,13 @@ public:
     bool heldByCurrent() const;
 
 private:
+    // guards the fields below
+    Spinlock inner{LOCK_RANK_LEAF};
     bool held = false;
     Thread* owner = nullptr;
     WaitQueue waiters;
+
+    bool takeIfFree();
 };
 
 // holds the lock for the rest of the scope

@@ -3,9 +3,11 @@
 #include "Utility.hpp"
 
 size_t Pipe::pipes = 0;
+Spinlock Pipe::countLock(LOCK_RANK_LEAF);
 
 Pipe* Pipe::create()
 {
+    SpinGuard guard(Pipe::countLock);
     if (Pipe::pipes == MAX_PIPES) return nullptr;
     // not new: a full heap fails the call instead of the kernel
     Byte* buffer = static_cast<Byte*>(KernelHeap::allocate(PIPE_SIZE));
@@ -16,9 +18,10 @@ Pipe* Pipe::create()
 
 int Pipe::read(Byte* data, size_t size)
 {
+    SpinGuard guard(this->lock);
     while (this->count == 0)
     {
-        if (!this->writerOpen || !this->readers.sleep()) return 0;
+        if (!this->writerOpen || !this->readers.sleep(this->lock)) return 0;
     }
     size_t n = klib::min(size, this->count);
     for (size_t i = 0; i < n; ++i) data[i] = this->buffer[(this->head + i) % PIPE_SIZE];
@@ -30,9 +33,10 @@ int Pipe::read(Byte* data, size_t size)
 
 int Pipe::write(const Byte* data, size_t size)
 {
+    SpinGuard guard(this->lock);
     while (this->readerOpen && PIPE_SIZE - this->count < size)
     {
-        if (!this->writers.sleep()) return -1;
+        if (!this->writers.sleep(this->lock)) return -1;
     }
     if (!this->readerOpen) return -1;
     for (size_t i = 0; i < size; ++i) this->buffer[(this->head + this->count + i) % PIPE_SIZE] = data[i];
@@ -43,23 +47,27 @@ int Pipe::write(const Byte* data, size_t size)
 
 void Pipe::closeReader()
 {
-    this->readerOpen = false;
-    this->writers.wakeAll(0);
-    this->destroyIfClosed();
+    this->close(this->readerOpen, this->writers);
 }
 
 void Pipe::closeWriter()
 {
-    this->writerOpen = false;
-    this->readers.wakeAll(0);
-    this->destroyIfClosed();
+    this->close(this->writerOpen, this->readers);
 }
 
-void Pipe::destroyIfClosed()
+void Pipe::close(bool& end, WaitQueue& others)
 {
+    this->lock.acquire();
+    end = false;
+    others.wakeAll(0);
+    bool last = !this->readerOpen && !this->writerOpen;
+    this->lock.release();
     // nobody sleeps in it: a sleeper holds a reference to its end
-    if (this->readerOpen || this->writerOpen) return;
+    if (!last) return;
     KernelHeap::free(this->buffer);
-    Pipe::pipes--;
+    {
+        SpinGuard guard(Pipe::countLock);
+        Pipe::pipes--;
+    }
     delete this;
 }

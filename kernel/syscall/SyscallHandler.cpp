@@ -88,6 +88,7 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     int targetThreadTID = ctx.arg0;
     Thread* current = K_PROC_MANAGER->getCurrentThread();
     Process* process = current->getProcess();
+    SpinGuard guard(ProcessManager::lock);
 
     Thread* targetThread = nullptr;
 
@@ -141,7 +142,7 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
 
     // the target wakes us with its exit code
     Word exitCode = 0;
-    if (targetThread->getJoinWaiters().sleep(&exitCode)) result.returnValue = exitCode;
+    if (targetThread->getJoinWaiters().sleep(ProcessManager::lock, &exitCode)) result.returnValue = exitCode;
     return result;
 }
 
@@ -174,11 +175,16 @@ SyscallResult SyscallHandler::handleThreadCreate(const SyscallContext& ctx)
         result.returnValue = -1;
         return result;
     }
-    K_SCHEDULER->makeReady(newThread);
+    // read before it can run, end and have its slot reused
+    int tid = newThread->getTID();
+    {
+        SpinGuard guard(Scheduler::lock);
+        K_SCHEDULER->makeReady(newThread);
+    }
 
-    LOG(SYSCALL, INFO, "Created Thread " + klib::toString(newThread->getTID()) + " (PID " + klib::toString(proc->getPID()) + ")");
+    LOG(SYSCALL, INFO, "Created Thread " + klib::toString(tid) + " (PID " + klib::toString(proc->getPID()) + ")");
 
-    result.returnValue = newThread->getTID();
+    result.returnValue = tid;
     return result;
 }
 
@@ -196,7 +202,8 @@ SyscallResult SyscallHandler::handleWrite(const SyscallContext& ctx)
 
     // get file handle
     int fd = static_cast<int>(rawFD);
-    FileHandleInterface* handle = current->getFileHandle(fd);
+    FileRef ref(current->getFileHandle(fd));
+    FileHandleInterface* handle = ref.get();
     // if not valid
     if (handle == nullptr)
     {
@@ -204,7 +211,6 @@ SyscallResult SyscallHandler::handleWrite(const SyscallContext& ctx)
         return result;
     }
 
-    FileRef ref(handle);
     klib::Vector<Byte> buffer;
     Word total = 0;
     while (total < count)
@@ -250,25 +256,15 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
 
     // get file handle
     int fd = static_cast<int>(rawFD);
-    FileHandleInterface* handle = nullptr;
-    while (true)
+    FileRef ref(current->getFileHandle(fd));
+    FileHandleInterface* handle = ref.get();
+    // if not valid
+    if (handle == nullptr)
     {
-        // looked up again after a sleep: another thread may have closed the fd
-        handle = current->getFileHandle(fd);
-        // if not valid
-        if (handle == nullptr)
-        {
-            result.returnValue = -1;
-            return result;
-        }
-        if (count == 0 || !handle->wouldBlock()) break;
-
-        // nothing buffered on the console yet: the thread sleeps until the UART interrupt
-        LOG(SYSCALL, DEBUG, "Read: PID " + klib::toString(current->getPID()) + " waits for console input");
-        if (!Kernel::waitForConsole()) return result;
+        result.returnValue = -1;
+        return result;
     }
 
-    FileRef ref(handle);
     klib::Vector<Byte> buffer;
     Word total = 0;
     while (total < count)
@@ -295,8 +291,8 @@ SyscallResult SyscallHandler::handleRead(const SyscallContext& ctx)
         }
         total += static_cast<Word>(bytesRead);
 
-        // a pipe gives what it has: asking again could sleep with data already here
-        if (static_cast<size_t>(bytesRead) < chunk || handle->type() == FileHandleInterface::Type::Pipe) break;
+        // a pipe and the console give what they have: asking again could sleep with data already here
+        if (static_cast<size_t>(bytesRead) < chunk || handle->type() != FileHandleInterface::Type::DiskFile) break;
     }
     result.returnValue = total;
 
@@ -360,14 +356,14 @@ SyscallResult SyscallHandler::handleSeek(const SyscallContext& ctx)
     int whence = static_cast<int>(ctx.arg2);
 
     Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
-    FileHandleInterface* handle = current->getFileHandle(fd);
+    FileRef ref(current->getFileHandle(fd));
+    FileHandleInterface* handle = ref.get();
     if (handle == nullptr || (whence != 0 && whence != 1 && whence != 2))
     {
         result.returnValue = static_cast<Word>(-1);
         return result;
     }
 
-    FileRef ref(handle);
     result.returnValue = static_cast<Word>(handle->seekTo(offset, whence));
     return result;
 }
@@ -379,14 +375,14 @@ SyscallResult SyscallHandler::handleTell(const SyscallContext& ctx)
     int fd = static_cast<int>(ctx.arg0);
 
     Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
-    FileHandleInterface* handle = current->getFileHandle(fd);
+    FileRef ref(current->getFileHandle(fd));
+    FileHandleInterface* handle = ref.get();
     if (handle == nullptr)
     {
         result.returnValue = static_cast<Word>(-1);
         return result;
     }
 
-    FileRef ref(handle);
     result.returnValue = static_cast<Word>(handle->tell());
     return result;
 }
@@ -540,18 +536,22 @@ SyscallResult SyscallHandler::handleFutexWait(const SyscallContext& ctx)
     Word value = 0;
     // an unmapped address kills the process like any bad pointer
     bool mapped = Kernel::translateCurrentRead(addr, paddr);
-    if (mapped) PhysMem::copyOut(paddr, &value, sizeof(value));
+    // whoever changes the word wakes after that, and needs the futex lock: held from the read until we sleep
+    if (mapped)
+    {
+        Futex::lock.acquire();
+        PhysMem::copyOut(paddr, &value, sizeof(value));
+    }
     current->unlockSpace();
-    // whoever changes the word wakes after that, and needs the big kernel lock: no wake-up is lost
-    // (nothing sleeps between the read and Futex::wait)
-    if (!mapped || value != expected)
+    if (!mapped)
     {
         result.returnValue = static_cast<Word>(-1);
         return result;
     }
 
-    if (!Futex::wait(Futex::key(current, addr))) return result;
-    result.returnValue = 0;
+    if (value != expected) result.returnValue = static_cast<Word>(-1);
+    else if (Futex::wait(Futex::key(current, addr))) result.returnValue = 0;
+    Futex::lock.release();
     return result;
 }
 
@@ -637,13 +637,13 @@ SyscallResult SyscallHandler::handleCreateProcessIO(const SyscallContext& ctx)
     int inFd = static_cast<int>(ctx.arg1);
     int outFd = static_cast<int>(ctx.arg2);
     Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
-    FileHandleInterface* in = current->getFileHandle(inFd);
-    FileHandleInterface* out = current->getFileHandle(outFd);
+    // loading sleeps for the disk, another thread may close the fds meanwhile
+    FileRef inRef(current->getFileHandle(inFd));
+    FileRef outRef(current->getFileHandle(outFd));
+    FileHandleInterface* in = inRef.get();
+    FileHandleInterface* out = outRef.get();
     if ((inFd != -1 && in == nullptr) || (outFd != -1 && out == nullptr)) return result;
 
-    // loading sleeps for the disk, another thread may close the fds meanwhile
-    FileRef inRef(in);
-    FileRef outRef(out);
     int createdPID = Loader::loadELF(filename, in, out);
     if (createdPID == -1) LOG(SYSCALL, ERROR, "Create process failed for file: " + filename);
     result.returnValue = static_cast<Word>(createdPID);
@@ -665,35 +665,34 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
         return result;
     }
 
-    if (K_PROC_MANAGER->exitCodes.count(targetPID))
-    {
-        int exitCode = K_PROC_MANAGER->exitCodes[targetPID];
-        if (statusPtr != 0 && !Kernel::storeGuestWord(statusPtr, static_cast<Word>(exitCode)))
-        {
-            result.returnValue = static_cast<Word>(-1);
-            return result;
-        }
-
-        result.returnValue = 1;
-        LOG(SYSCALL, INFO, "Join instantly reaped cached Exit Code for PID " + klib::toString(targetPID));
-        return result;
-    }
-
-    bool validPID = (targetPID >= 0) && (targetPID < MAX_PROCESS) && K_PROC_MANAGER->processList[targetPID]->isActive();
-
-    // invalid PID
-    if (!validPID)
-    {
-        LOG(SYSCALL, ERROR, "Join failed: invalid or inactive PID " + klib::toString(targetPID));
-        result.returnValue = -1;
-        return result;
-    }
-
-    // if process still running
-    LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " BLOCKED waiting for PID " + klib::toString(targetPID));
-    // the exiting process wakes us with its exit code, so a recycled PID can never be joined by mistake
     Word exitCode = 0;
-    if (!K_PROC_MANAGER->processList[targetPID]->getExitWaiters().sleep(&exitCode)) return result;
+    bool cached = false;
+    {
+        SpinGuard guard(ProcessManager::lock);
+        cached = K_PROC_MANAGER->exitCodes.count(targetPID) > 0;
+        if (cached)
+        {
+            exitCode = static_cast<Word>(K_PROC_MANAGER->exitCodes[targetPID]);
+        }
+        else
+        {
+            bool validPID = (targetPID >= 0) && (targetPID < MAX_PROCESS) && K_PROC_MANAGER->processList[targetPID]->isActive();
+
+            // invalid PID
+            if (!validPID)
+            {
+                LOG(SYSCALL, ERROR, "Join failed: invalid or inactive PID " + klib::toString(targetPID));
+                result.returnValue = -1;
+                return result;
+            }
+
+            // if process still running
+            LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " BLOCKED waiting for PID " + klib::toString(targetPID));
+            // the exiting process wakes us with its exit code, so a recycled PID can never be joined by mistake
+            if (!K_PROC_MANAGER->processList[targetPID]->getExitWaiters().sleep(ProcessManager::lock, &exitCode)) return result;
+        }
+    }
+
     if (statusPtr != 0 && !Kernel::storeGuestWord(statusPtr, exitCode))
     {
         result.returnValue = static_cast<Word>(-1);
@@ -701,6 +700,7 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
     }
 
     result.returnValue = 1;
+    if (cached) LOG(SYSCALL, INFO, "Join instantly reaped cached Exit Code for PID " + klib::toString(targetPID));
     return result;
 }
 
@@ -722,6 +722,7 @@ SyscallResult SyscallHandler::handleKill(const SyscallContext& ctx)
     SyscallResult result;
 
     int pid = static_cast<int>(ctx.arg0);
+    SpinGuard guard(ProcessManager::lock);
     if (pid < 0 || pid >= MAX_PROCESS || !K_PROC_MANAGER->processList[pid]->isActive())
     {
         LOG(SYSCALL, ERROR, "Kill failed: invalid or inactive PID " + klib::toString(pid));
@@ -730,6 +731,6 @@ SyscallResult SyscallHandler::handleKill(const SyscallContext& ctx)
     }
 
     LOG(SYSCALL, INFO, "Kill PID " + klib::toString(pid));
-    K_PROC_MANAGER->endProcess(K_PROC_MANAGER->processList[pid], KILLED_EXIT_CODE, ProcessEnd::Kill);
+    K_PROC_MANAGER->endProcessLocked(K_PROC_MANAGER->processList[pid], KILLED_EXIT_CODE, ProcessEnd::Kill);
     return result;
 }

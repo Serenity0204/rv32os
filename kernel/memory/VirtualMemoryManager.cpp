@@ -30,7 +30,7 @@ static bool lockVictim(const FrameInfo& info)
     if (!owner->tryLockSpace()) return false;
     // the frame may have changed hands before the lock was taken
     if (info.allocated && info.ownerPID == pid && info.vpn == vpn) return true;
-    owner->unlockSpace();
+    owner->unlockSpaceQuietly();
     return false;
 }
 
@@ -61,7 +61,8 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     // if in swap
     bool resident = this->handleSwapIn(process, vpn);
     // no frame for it: the swapped page must not be taken for a new one below
-    if (!resident && isDying(process)) return false;
+    // (only that: a process killed while it is loaded still gets its arguments, and create_process its pid)
+    if (!resident && it != pageTable->end() && it->second.swapped) return false;
 
     // if it's under stack limit, allocate one physical page and set the page table entry
     if (!resident) resident = this->handleStackGrowth(process, faultAddr, vpn);
@@ -116,25 +117,31 @@ bool VirtualMemoryManager::handleStackGrowth(Process* proc, Addr faultAddr, Addr
     // not even a stack region
     if (faultAddr < STACK_REGION_BOTTOM || faultAddr >= STACK_TOP) return false;
 
-    for (Thread* t : proc->getThreads())
+    bool inStack = false;
     {
-        Addr stackTop = t->getStackTop();
-        size_t stackSize = (t->getTID() == 0) ? MAIN_STACK_SIZE : THREAD_STACK_SIZE;
-        Addr stackBottom = stackTop - stackSize;
-
-        if (faultAddr >= stackBottom && faultAddr < stackTop)
+        // another thread of the process may be adding one
+        SpinGuard guard(ProcessManager::lock);
+        for (Thread* t : proc->getThreads())
         {
-            Addr paddr = this->allocateFrame(proc->getPID(), vpn);
-            if (paddr == 0) return false;
-            PTE& pte = (*proc->getPageTable())[vpn];
-            pte.ppn = paddr >> 12;
-            pte.valid = true;
-            pte.canRead = true;
-            pte.canWrite = true;
-            pte.referenced = true;
-            LOG(MMU, DEBUG, "Stack Page Allocated: " + klib::toHex(faultAddr));
-            return true;
+            Addr stackTop = t->getStackTop();
+            size_t stackSize = (t->getTID() == 0) ? MAIN_STACK_SIZE : THREAD_STACK_SIZE;
+            Addr stackBottom = stackTop - stackSize;
+            if (faultAddr >= stackBottom && faultAddr < stackTop) inStack = true;
         }
+    }
+
+    if (inStack)
+    {
+        Addr paddr = this->allocateFrame(proc->getPID(), vpn);
+        if (paddr == 0) return false;
+        PTE& pte = (*proc->getPageTable())[vpn];
+        pte.ppn = paddr >> 12;
+        pte.valid = true;
+        pte.canRead = true;
+        pte.canWrite = true;
+        pte.referenced = true;
+        LOG(MMU, DEBUG, "Stack Page Allocated: " + klib::toHex(faultAddr));
+        return true;
     }
 
     LOG(MMU, WARNING, "Stack Overflow / Guard Page Hit at " + klib::toHex(faultAddr));
@@ -224,6 +231,8 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
     while (!info.status)
     {
         LOG(MMU, WARNING, "RAM Full. Evicting...");
+        // before the scan: a release during it is not slept over
+        Word releases = Process::spaceReleases();
         if (!this->evictPage(pid))
         {
             Process* process = K_PROC_MANAGER->processList[pid];
@@ -231,7 +240,7 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
             if (!isDying(process) && K_SWAP->isFull()) this->killLargestProcess();
             // it must not wait: the memory it would wait for may be its own
             if (isDying(process)) return 0;
-            Process::waitForSpaceRelease();
+            Process::waitForSpaceRelease(releases);
         }
         info = K_PMM->allocateFrame();
     }
@@ -243,6 +252,8 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
     K_PMM->registerFrameOwner(index, vpn, pid);
     K_PRP->onAllocate(index);
     STATS.incAllocatedFrames();
+    // a zeroed frame is a new page, a swapped in one was counted already
+    if (zero) K_PROC_MANAGER->processList[pid]->addPage();
     return info.paddr;
 }
 
@@ -257,13 +268,25 @@ bool VirtualMemoryManager::evictPage(int pid)
     size_t victimIndex = static_cast<size_t>(found);
     // the frame table entry is cleared by the eviction
     int owner = K_PMM->getFrameTable()[victimIndex].ownerPID;
-    this->evictFrame(victimIndex);
-    if (owner != pid) K_PROC_MANAGER->processList[owner]->unlockSpace();
-    return true;
+    // taken before the page is touched: another hart may have used the last one while the victim was picked
+    int slot = K_SWAP->takeSlot();
+    if (slot != -1) this->evictFrame(victimIndex, slot);
+    // it stays a candidate
+    else K_PRP->onAllocate(victimIndex);
+
+    if (owner != pid)
+    {
+        Process* process = K_PROC_MANAGER->processList[owner];
+        if (slot != -1) process->unlockSpace();
+        else process->unlockSpaceQuietly();
+    }
+    return slot != -1;
 }
 
 void VirtualMemoryManager::killLargestProcess()
 {
+    // one hart at a time picks: the next one finds the killed process
+    SpinGuard guard(ProcessManager::lock);
     Process* largest = nullptr;
     size_t most = 0;
     for (Process* process : K_PROC_MANAGER->processList)
@@ -272,10 +295,8 @@ void VirtualMemoryManager::killLargestProcess()
         // one is still on its way to release its memory
         if (process->isKilled()) return;
 
-        // resident pages and swap slots
-        size_t pages = 0;
-        for (auto const& [vpn, pte] : *process->getPageTable())
-            if (pte.valid || pte.swapped) pages++;
+        // resident pages and swap slots; its page table may be changing
+        size_t pages = process->getPages();
         if (pages > most)
         {
             largest = process;
@@ -285,10 +306,10 @@ void VirtualMemoryManager::killLargestProcess()
     if (largest == nullptr) PANIC("Out of memory and no process to kill!");
 
     klib::kprintf("[KERNEL] Out of memory: killed PID %d (%s), %u KB.\n", largest->getPID(), largest->getName().c_str(), static_cast<unsigned>(most * (KERNEL_PAGE_SIZE / 1024)));
-    K_PROC_MANAGER->endProcess(largest, KILLED_EXIT_CODE, ProcessEnd::Kill);
+    K_PROC_MANAGER->endProcessLocked(largest, KILLED_EXIT_CODE, ProcessEnd::Kill);
 }
 
-void VirtualMemoryManager::evictFrame(size_t victimIndex)
+void VirtualMemoryManager::evictFrame(size_t victimIndex, int slot)
 {
     const FrameInfo& info = K_PMM->getFrameTable()[victimIndex];
     Process* process = K_PROC_MANAGER->processList[info.ownerPID];
@@ -307,6 +328,8 @@ void VirtualMemoryManager::evictFrame(size_t victimIndex)
         pte.valid = false;
         pte.swapped = false;
         pte.ppn = 0;
+        process->removePage();
+        K_SWAP->freeSlot(slot);
         K_PRP->onFree(victimIndex);
         K_PMM->freeFrame(paddr);
         return;
@@ -315,10 +338,8 @@ void VirtualMemoryManager::evictFrame(size_t victimIndex)
     // data, stack
     LOG(MMU, INFO, "Evicting DATA page (Swapping) VPN " + klib::toHex(info.vpn));
 
-    int slot = K_SWAP->swapOut(paddr);
+    K_SWAP->writeSlot(slot, paddr);
     STATS.incSwapOuts();
-    // evictPage saw a free slot and nothing has slept since
-    if (slot == -1) PANIC("Swap Full!");
 
     pte.valid = false;
     pte.swapped = true;

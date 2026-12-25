@@ -3,7 +3,7 @@
 
 Features:
 * RV32IMA + Zicsr machine with M/U modes, traps and interrupts
-* Symmetric multiprocessing: up to 4 harts (`-cores N`), big kernel lock
+* Symmetric multiprocessing: up to 4 harts (`-cores N`), fine-grained kernel locking
 * Sv32 virtual memory: hardware page walk, hardware A/D bits, 64-entry ASID TLB, `sfence.vma`
 * Demand paging, page replacement and swap; with swap full the process that uses the most memory is killed
 * Preemptive round-robin scheduling on a timer interrupt
@@ -137,9 +137,9 @@ sequenceDiagram
 ### Multi-core
 * Boot: hart 0 boots the kernel; the others park in `boot.S` until released through their `mtimecmp`, then run user threads from their own scheduler loops on their 64 KB stacks.
 * Kernel threads: every thread has a 16 KB kernel stack from the kernel heap (canary at the bottom), and `switchContext` moves a hart between it and the scheduler loop.
-* Big kernel lock (`Spinlock`, a ticket lock) around every trap, so the kernel stays non-preemptive (`MIE` = 0) and single-threaded in effect.
-* What may wait for the disk has a `SleepLock`, kept while the thread sleeps: each process's address space, each file handle, the file system directory.
-* Each shared structure below them (frames, swap map, page table pages, disk queue, devices, log, heap) has its own leaf spinlock; `LOCK_CHECK=1 bash build.sh` panics on a wrong lock order.
+* No big lock. Spinlocks (ticket locks, `MIE` = 0) are taken in the order process table, futex, leaves (one per shared structure), scheduler, log/UART, kernel heap; `LOCK_CHECK=1 bash build.sh` panics on a violation.
+* What may wait for the disk has a `SleepLock`, taken with no spinlock held: each process's address space, then each file handle, the file system directory.
+* A sleeper holds the lock of its condition until the scheduler lock has it on its wait queue, so no wake-up is lost.
 * Idle: a hart with no work disarms its timer and sleeps in `wfi`; a thread becoming READY kicks idle harts by setting their `mtimecmp` to 0.
 * A thread only ends itself: one on another hart notices that its process was killed at its next trap (the timer at the latest), and the last one closes the fds and frees the memory and the pid.
 * `sfence.vma` is broadcast to every hart's TLB; the UART, disk and RTC interrupts go to hart 0 only.

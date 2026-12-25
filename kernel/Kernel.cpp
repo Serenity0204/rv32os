@@ -22,25 +22,22 @@ SwapManager* Kernel::swap = nullptr;
 PageReplacementPolicy* Kernel::pageReplacementPolicy = nullptr;
 VFSInterface* Kernel::vfs = nullptr;
 HAL* Kernel::hal = nullptr;
-Spinlock Kernel::bigLock(LOCK_RANK_KERNEL);
 Word Kernel::numHarts = 1;
 Word Kernel::idleMask = 0;
-Word Kernel::quantumEndedMask = 0;
+bool Kernel::quantumEnded[MAX_HARTS] = {};
+Spinlock Kernel::consoleLock(LOCK_RANK_LEAF);
 WaitQueue Kernel::consoleWaiters;
 
 extern "C" TrapFrame* trapHandler(uint64_t userExitInstret)
 {
-    Kernel::lock();
-    TrapFrame* frame = Kernel::handleTrap(userExitInstret);
-    Kernel::unlock();
-    return frame;
+    return Kernel::handleTrap(userExitInstret);
 }
 
 extern "C" void threadEntry()
 {
-    TrapFrame* frame = Kernel::enterUser();
-    Kernel::unlock();
-    trapReturn(frame);
+    // the switch that started this thread left the lock held
+    Scheduler::lock.release();
+    trapReturn(Kernel::enterUser());
 }
 
 extern "C" void kernelTrapHandler()
@@ -75,7 +72,10 @@ TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
     // CPU usage: instructions retired in U-mode since the last trap return
     uint64_t userInstructions = userExitInstret - userEntryInstret[CSRAccess::read<CSR_MHARTID>()];
     Thread* self = K_PROC_MANAGER->getCurrentThread();
-    self->getProcess()->addInstructions(userInstructions);
+    {
+        SpinGuard guard(ProcessManager::lock);
+        self->getProcess()->addInstructions(userInstructions);
+    }
     STATS.addInstructions(userInstructions);
 
     Word cause = CSRAccess::read<CSR_MCAUSE>();
@@ -133,10 +133,10 @@ TrapFrame* Kernel::enterUser()
     if (process->isKilled()) K_PROC_MANAGER->exitThread(process->getExitCode());
 
     // the next quantum starts as late as possible, or the trap return could already find the timer pending
-    Word bit = 1u << CSRAccess::read<CSR_MHARTID>();
-    if (Kernel::quantumEndedMask & bit)
+    Word hart = CSRAccess::read<CSR_MHARTID>();
+    if (Kernel::quantumEnded[hart])
     {
-        Kernel::quantumEndedMask &= ~bit;
+        Kernel::quantumEnded[hart] = false;
         Kernel::handleTimerInterrupt();
     }
     return &K_PROC_MANAGER->getCurrentThread()->getTrapFrame();
@@ -145,7 +145,7 @@ TrapFrame* Kernel::enterUser()
 void Kernel::endQuantum()
 {
     CLINT_HAL->disarmTimer();
-    Kernel::quantumEndedMask |= 1u << CSRAccess::read<CSR_MHARTID>();
+    Kernel::quantumEnded[CSRAccess::read<CSR_MHARTID>()] = true;
 }
 
 void Kernel::idle()
@@ -155,14 +155,15 @@ void Kernel::idle()
     if (console) LOG(KERNEL, INFO, "Idle: waiting for console input.");
     Kernel::idleMask |= 1u << self;
     CLINT_HAL->disarmTimer();
-    // hart 0 takes the external interrupts (disk, console, alarm); the console one is armed by waitForConsole only: end of input keeps it pending for ever
+    // hart 0 takes the external interrupts (disk, console, alarm); the console one is armed by readConsole only: end of input keeps it pending for ever
     Word wakeMask = self == 0 ? (MIP_MEIP | MIP_MTIP) : MIP_MTIP;
-    Kernel::unlock();
+    Scheduler::lock.release();
     // MIE stays 0: wfi wakes on mip & mie anyway, taking the interrupt as a trap would panic (mscratch is 0)
     while (!(CSRAccess::read<CSR_MIP>() & wakeMask)) asm volatile("wfi" ::: "memory");
-    Kernel::lock();
-    Kernel::idleMask &= ~(1u << self);
+    // the handlers take their own locks
     if (CSRAccess::read<CSR_MIP>() & MIP_MEIP) Kernel::handleExternalInterrupt();
+    Scheduler::lock.acquire();
+    Kernel::idleMask &= ~(1u << self);
     Kernel::endQuantum();
 }
 
@@ -206,21 +207,30 @@ void Kernel::handleTimerInterrupt()
     CLINT_HAL->armTimer(SCHED_QUANTUM_INSTRUCTIONS);
 }
 
-bool Kernel::waitForConsole()
+int Kernel::readConsole(Byte* buffer, size_t size)
 {
-    // input that arrived meanwhile raises the interrupt right away, no wake-up is lost
-    UART_HAL->setRxInterrupt(true);
-    return Kernel::consoleWaiters.sleep();
+    SpinGuard guard(Kernel::consoleLock);
+    while (!UART_HAL->readReady())
+    {
+        LOG(SYSCALL, DEBUG, "Read: PID " + klib::toString(K_PROC_MANAGER->getCurrentThread()->getProcess()->getPID()) + " waits for console input");
+        // input that arrived meanwhile raises the interrupt right away, no wake-up is lost
+        UART_HAL->setRxInterrupt(true);
+        if (!Kernel::consoleWaiters.sleep(Kernel::consoleLock)) return 0;
+    }
+    return static_cast<int>(UART_HAL->read(buffer, size));
 }
 
 void Kernel::handleExternalInterrupt()
 {
     // one line for all devices: each is asked for its own status
-    if (UART_HAL->rxInterruptPending())
     {
-        // level-triggered: mask it; woken readers sleep again (re-enabling it) if another reader took the input
-        UART_HAL->setRxInterrupt(false);
-        Kernel::consoleWaiters.wakeAll(0);
+        SpinGuard guard(Kernel::consoleLock);
+        if (UART_HAL->rxInterruptPending())
+        {
+            // level-triggered: mask it; woken readers sleep again (re-enabling it) if another reader took the input
+            UART_HAL->setRxInterrupt(false);
+            Kernel::consoleWaiters.wakeAll(0);
+        }
     }
     DISK_HAL->handleInterrupt();
     Alarm::handleInterrupt();

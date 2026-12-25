@@ -1,6 +1,7 @@
 #include "Alarm.hpp"
 #include "HAL.hpp"
 #include "KernelAlias.hpp"
+#include "Scheduler.hpp"
 #include "Thread.hpp"
 #include "Utility.hpp"
 
@@ -11,21 +12,26 @@ void Alarm::sleep(Word ms)
     Word wakeTime = RTC_HAL->nowMs() + klib::min(ms, MAX_SLEEP_MS);
     Thread* self = K_PROC_MANAGER->getCurrentThread();
     self->setWakeTime(wakeTime);
+    // the sleepers are under the scheduler lock
+    Scheduler::lock.acquire();
     // behind those that wake at the same time
     Thread* later = Alarm::sleepers.front();
     while (later != nullptr && !Alarm::isBefore(wakeTime, later->getWakeTime())) later = later->getQueueNext();
     // the alarm is set before the thread is in the queue: nothing runs in between
     if (later == Alarm::sleepers.front()) RTC_HAL->setAlarm(wakeTime);
     // a killed thread left the queue without the alarm knowing
-    if (!Alarm::sleepers.sleep(nullptr, later)) Alarm::arm();
+    if (Alarm::sleepers.sleepScheduled(nullptr, later)) return;
+    SpinGuard guard(Scheduler::lock);
+    Alarm::arm();
 }
 
 void Alarm::handleInterrupt()
 {
+    SpinGuard guard(Scheduler::lock);
     if (!RTC_HAL->alarmPending()) return;
     RTC_HAL->acknowledgeAlarm();
     Word now = RTC_HAL->nowMs();
-    while (!Alarm::sleepers.empty() && !Alarm::isBefore(now, Alarm::sleepers.front()->getWakeTime())) Alarm::sleepers.wakeOne(0);
+    while (!Alarm::sleepers.empty() && !Alarm::isBefore(now, Alarm::sleepers.front()->getWakeTime())) Alarm::sleepers.wake(Alarm::sleepers.front(), 0);
     Alarm::arm();
 }
 

@@ -17,5 +17,5 @@ public:
 
 private:
     Addr base;
-    Spinlock lock{LOCK_RANK_LOG};
+    Spinlock lock{LOCK_RANK_OUTPUT};
 };

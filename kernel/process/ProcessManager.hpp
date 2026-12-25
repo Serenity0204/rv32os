@@ -2,12 +2,16 @@
 #include "HashMap.hpp"
 #include "Platform.hpp"
 #include "Process.hpp"
+#include "Spinlock.hpp"
 #include "String.hpp"
 #include "Vector.hpp"
 
 class ProcessManager
 {
 public:
+    // process slots (active, killed, exit code), exit codes, thread lists, fd tables, the join conditions and process stats
+    static Spinlock lock;
+
     klib::HashMap<int, int> exitCodes;
     klib::Vector<Process*> processList;
     Thread* current[MAX_HARTS] = {};
@@ -23,11 +27,14 @@ public:
     bool createProcess(const klib::String& filename);
     // starts the end of an active process, the first caller's code wins; sleeping threads are woken to end
     void endProcess(Process* process, int exitCode, ProcessEnd end);
+    // the same with the lock held
+    void endProcessLocked(Process* process, int exitCode, ProcessEnd end);
     // ends the current thread, the last live one of its process also finishes the process
     [[noreturn]] void exitThread(int exitCode);
     bool hasLiveThread();
 
 private:
     static bool hasLiveThread(Process* process, const Thread* except = nullptr);
+    // returns with the lock held
     void finishProcess(Process* process);
 };

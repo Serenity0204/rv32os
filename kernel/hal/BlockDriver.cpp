@@ -26,7 +26,6 @@ Word BlockDriver::finish()
 
 void BlockDriver::enqueue(Request& request)
 {
-    SpinGuard guard(this->lock);
     request.next = nullptr;
     if (this->tail != nullptr) this->tail->next = &request;
     else this->head = &request;
@@ -34,35 +33,25 @@ void BlockDriver::enqueue(Request& request)
     if (this->head == &request) this->issue(request.cmd, request.block, request.paddr);
 }
 
-BlockDriver::Request* BlockDriver::dequeue()
+void BlockDriver::dequeue()
 {
-    Request* request = this->head;
-    this->head = request->next;
+    this->head = this->head->next;
     if (this->head == nullptr) this->tail = nullptr;
-    return request;
 }
 
 void BlockDriver::handleInterrupt()
 {
-    this->lock.acquire();
-    if (!(MMIO::read32(this->base + BLOCKDEV_ISR) & BLOCKDEV_INT_DONE))
-    {
-        this->lock.release();
-        return;
-    }
+    SpinGuard guard(this->lock);
+    if (!(MMIO::read32(this->base + BLOCKDEV_ISR) & BLOCKDEV_INT_DONE)) return;
 
     Word status = this->finish();
-    if (this->head == nullptr)
-    {
-        this->lock.release();
-        return;
-    }
-    Request* request = this->dequeue();
+    if (this->head == nullptr) return;
+    Request* request = this->head;
     request->status = status;
-    if (this->head != nullptr) this->issue(this->head->cmd, this->head->block, this->head->paddr);
-    this->lock.release();
-    // last: the request is gone once its thread runs
+    if (request->next != nullptr) this->issue(request->next->cmd, request->next->block, request->next->paddr);
     request->waiter.wakeOne(0);
+    // after the wake: a hart that finds the disk idle finds the thread ready; the request lasts while we hold the lock
+    this->dequeue();
 }
 
 void BlockDriver::transfer(Word cmd, size_t blockIndex, Addr paddr)
@@ -80,9 +69,10 @@ void BlockDriver::transfer(Word cmd, size_t blockIndex, Addr paddr)
     else
     {
         Request request = {cmd, blockIndex, paddr, BLOCKDEV_STATUS_OK, WaitQueue(), nullptr};
+        SpinGuard guard(this->lock);
         this->enqueue(request);
         // a kill must not end it: the device still owns the buffer
-        request.waiter.sleepUninterruptible();
+        request.waiter.sleepUninterruptible(this->lock);
         status = request.status;
     }
     if (status != BLOCKDEV_STATUS_OK) PANIC("Block device error on block " + klib::toString(blockIndex));

@@ -53,24 +53,19 @@ void Sv32PageTable::freeTablePage(Word* page)
     freeStack[freeCount++] = page;
 }
 
-Sv32PageTable::Sv32PageTable() : root(nullptr)
+// the root is there from the start: getSATP runs under the scheduler lock, the pool lock ranks below it
+Sv32PageTable::Sv32PageTable() : root(Sv32PageTable::allocTablePage())
 {
 }
 
 Sv32PageTable::~Sv32PageTable()
 {
     this->clear();
-    if (this->root != nullptr) Sv32PageTable::freeTablePage(this->root);
-}
-
-void Sv32PageTable::ensureRoot()
-{
-    if (this->root == nullptr) this->root = Sv32PageTable::allocTablePage();
+    Sv32PageTable::freeTablePage(this->root);
 }
 
 Word* Sv32PageTable::leafSlot(Addr vpn) const
 {
-    if (this->root == nullptr) return nullptr;
     Word rootPTE = this->root[vpn >> 10];
     if (!(rootPTE & PTE_V)) return nullptr;
     return &tableOf(rootPTE)[vpn & SV32_VPN_MASK];
@@ -78,7 +73,6 @@ Word* Sv32PageTable::leafSlot(Addr vpn) const
 
 Word Sv32PageTable::map(Addr vpn, Addr ppn, bool canRead, bool canWrite, bool canExecute)
 {
-    this->ensureRoot();
     Word& rootPTE = this->root[vpn >> 10];
     if (!(rootPTE & PTE_V)) rootPTE = tablePTE(Sv32PageTable::allocTablePage());
 
@@ -100,7 +94,6 @@ Word Sv32PageTable::unmap(Addr vpn)
 
 void Sv32PageTable::clear()
 {
-    if (this->root == nullptr) return;
     // map() never writes megapages: every valid root entry is a second level table
     for (Word i = 0; i < SV32_PTES_PER_TABLE; ++i)
     {
@@ -112,6 +105,5 @@ void Sv32PageTable::clear()
 
 Word Sv32PageTable::getSATP(Word asid)
 {
-    this->ensureRoot();
     return SATP_MODE_SV32 | ((asid & SATP_ASID_MASK) << SATP_ASID_SHIFT) | (reinterpret_cast<Addr>(this->root) / SV32_PAGE_SIZE);
 }

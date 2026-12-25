@@ -6,9 +6,9 @@
 // bit r: this hart holds a lock of rank r
 static Word heldRanks[MAX_HARTS];
 
-void checkNoSpinlockHeld(const char* reason)
+void checkSpinlocksHeld(Word allowed, const char* reason)
 {
-    if (heldRanks[CSRAccess::read<CSR_MHARTID>()] >> (LOCK_RANK_KERNEL + 1)) PANIC(reason);
+    if (heldRanks[CSRAccess::read<CSR_MHARTID>()] & ~allowed) PANIC(reason);
 }
 #endif
 

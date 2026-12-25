@@ -27,6 +27,7 @@ private:
     Addr allocateFrame(int pid, Addr vpn, bool zero = true);
     // false when no frame can be taken: locked address spaces, or swap is full; pid: the process the caller has locked
     bool evictPage(int pid);
-    void evictFrame(size_t victimIndex);
+    // into the slot, which is given back when the page is clean
+    void evictFrame(size_t victimIndex, int slot);
     void killLargestProcess();
 };

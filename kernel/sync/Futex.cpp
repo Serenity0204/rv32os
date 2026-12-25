@@ -1,9 +1,11 @@
 #include "Futex.hpp"
 #include "KernelAlias.hpp"
 #include "Process.hpp"
+#include "Scheduler.hpp"
 #include "Thread.hpp"
 
 WaitQueue Futex::queues[Futex::BUCKETS];
+Spinlock Futex::lock(LOCK_RANK_FUTEX);
 
 FutexKey Futex::key(const Process* process, Addr addr)
 {
@@ -19,11 +21,13 @@ WaitQueue& Futex::queueOf(const FutexKey& key)
 bool Futex::wait(const FutexKey& key)
 {
     K_PROC_MANAGER->getCurrentThread()->setFutexKey(key);
-    return Futex::queueOf(key).sleep();
+    return Futex::queueOf(key).sleep(Futex::lock);
 }
 
 int Futex::wake(const FutexKey& key, int count)
 {
+    SpinGuard guard(Futex::lock);
+    SpinGuard schedulerGuard(Scheduler::lock);
     WaitQueue& queue = Futex::queueOf(key);
     int woken = 0;
     Thread* next = nullptr;

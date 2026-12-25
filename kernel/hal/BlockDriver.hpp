@@ -51,5 +51,5 @@ private:
     // the status of the finished command, its interrupt acknowledged
     Word finish();
     void enqueue(Request& request);
-    Request* dequeue();
+    void dequeue();
 };

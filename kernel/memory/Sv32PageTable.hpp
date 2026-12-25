@@ -21,7 +21,6 @@ public:
 private:
     Word* root;
 
-    void ensureRoot();
     Word* leafSlot(Addr vpn) const;
 
     static Word* allocTablePage();

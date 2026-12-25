@@ -3,6 +3,8 @@
 #include "KernelAlias.hpp"
 #include "KernelHeap.hpp"
 
+Spinlock Process::releaseLock(LOCK_RANK_LEAF);
+Word Process::releases = 0;
 WaitQueue Process::spaceReleased;
 
 Process::Process(int id, klib::String name)
@@ -37,6 +39,7 @@ Thread* Process::createThread(Addr entryPC, Word arg0, Word arg1)
     }
     if (!isExecutable) return nullptr;
 
+    SpinGuard guard(ProcessManager::lock);
     int slot = this->findFreeThreadSlot();
     if (slot == -1) return nullptr;
 
@@ -54,7 +57,11 @@ Thread* Process::createThread(Addr entryPC, Word arg0, Word arg1)
         return thread;
     }
 
-    delete this->pcb->threads[slot];
+    {
+        // the old thread of the slot may still be leaving its kernel stack
+        SpinGuard schedulerGuard(Scheduler::lock);
+        delete this->pcb->threads[slot];
+    }
     this->pcb->threads[slot] = thread;
     return thread;
 }
@@ -64,6 +71,25 @@ void Process::unlockSpace()
     this->pcb->spaceLock.release();
     // eviction waits here when every frame belongs to a locked address space
     Process::wakeSpaceWaiters();
+}
+
+Word Process::spaceReleases()
+{
+    SpinGuard guard(Process::releaseLock);
+    return Process::releases;
+}
+
+void Process::waitForSpaceRelease(Word seen)
+{
+    SpinGuard guard(Process::releaseLock);
+    if (Process::releases == seen) Process::spaceReleased.sleepUninterruptible(Process::releaseLock);
+}
+
+void Process::wakeSpaceWaiters()
+{
+    SpinGuard guard(Process::releaseLock);
+    Process::releases++;
+    Process::spaceReleased.wakeAll(0);
 }
 
 int Process::findFreeThreadSlot()
@@ -97,6 +123,7 @@ int Process::addFileHandle(FileHandleInterface* handle)
 {
     if (handle == nullptr) return -1;
 
+    SpinGuard guard(ProcessManager::lock);
     // find the first ever fd slot
     int fd = -1;
     for (size_t i = 0; i < this->pcb->fdTable.size(); ++i)
@@ -117,15 +144,22 @@ int Process::addFileHandle(FileHandleInterface* handle)
 FileHandleInterface* Process::getFileHandle(int fd)
 {
     if (fd < 0 || fd >= static_cast<int>(this->pcb->fdTable.size())) return nullptr;
-    return this->pcb->fdTable[fd];
+    // looked up and retained in one step, another thread may close the fd
+    SpinGuard guard(ProcessManager::lock);
+    FileHandleInterface* handle = this->pcb->fdTable[fd];
+    if (handle != nullptr) handle->retain();
+    return handle;
 }
 
 bool Process::closeFileHandle(int fd)
 {
     if (fd < 0 || fd >= static_cast<int>(this->pcb->fdTable.size())) return false;
+    ProcessManager::lock.acquire();
     FileHandleInterface* h = this->pcb->fdTable[fd];
-    if (h == nullptr) return false;
     this->pcb->fdTable[fd] = nullptr;
+    ProcessManager::lock.release();
+    if (h == nullptr) return false;
+    // may sleep or wake
     h->release();
     return true;
 }
@@ -157,6 +191,7 @@ Addr Process::sbrk(int increment)
         auto it = this->pcb->pageTable->find(vpn);
         if (it == this->pcb->pageTable->end()) continue;
         K_VMM->unmapPage(this, vpn, it->second);
+        if (it->second.valid || it->second.swapped) this->removePage();
         Process::freePage(it->second);
         this->pcb->pageTable->erase(it);
     }
@@ -190,22 +225,27 @@ void Process::wipeMemory()
 
     // clear the page table so every frame and slot is freed only once
     this->pcb->pageTable->clear();
+    this->pcb->pages = 0;
     this->unlockSpace();
 }
 
-void Process::recycle(klib::String newName, FileHandleInterface* executable)
+void Process::claim(const klib::String& newName)
 {
-    // reserve the slot before anything that sleeps: from here on it can be killed and joined
     this->pcb->active = true;
     this->pcb->killed = false;
     this->pcb->name = newName;
-
-    // give back physical mem
-    this->wipeMemory();
     this->pcb->instructionsExecuted = 0;
 
+    // the last thread of the old process may still be leaving its kernel stack
+    SpinGuard guard(Scheduler::lock);
     for (Thread* thread : this->pcb->threads) delete thread;
     this->pcb->threads.clear();
+}
+
+void Process::recycle(FileHandleInterface* executable)
+{
+    // give back physical mem
+    this->wipeMemory();
 
     // clear old segments
     this->pcb->segments.clear();
@@ -225,7 +265,9 @@ void Process::discard()
     this->wipeMemory();
     if (this->pcb->executable != nullptr) this->pcb->executable->release();
     this->pcb->executable = nullptr;
+    SpinGuard guard(ProcessManager::lock);
     // who joined it while it was loading
     this->pcb->exitWaiters.wakeAll(static_cast<Word>(this->pcb->killed ? this->pcb->exitCode : -1));
     this->pcb->active = false;
+    Process::wakeSpaceWaiters();
 }

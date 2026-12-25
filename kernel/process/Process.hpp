@@ -5,6 +5,7 @@
 #include "PTE.hpp"
 #include "Segment.hpp"
 #include "SleepLock.hpp"
+#include "Spinlock.hpp"
 #include "String.hpp"
 #include "Sv32PageTable.hpp"
 #include "Thread.hpp"
@@ -49,10 +50,13 @@ private:
 
         // for stats
         uint64_t instructionsExecuted;
+        // resident pages and swap slots, changed under the space lock
+        size_t pages;
 
         PCB(int id, klib::String n) : pid(id), name(n)
         {
             this->instructionsExecuted = 0;
+            this->pages = 0;
             this->pageTable = new PageTable();
             this->hwPageTable = new Sv32PageTable();
             this->programBreak = HEAP_START;
@@ -113,7 +117,10 @@ public:
 
     // core memory and lifecycle management
     void wipeMemory();
-    void recycle(klib::String newName, FileHandleInterface* executable);
+    // takes a free slot, with ProcessManager::lock held: from here on it can be killed and joined
+    void claim(const klib::String& newName);
+    // fills a claimed slot
+    void recycle(FileHandleInterface* executable);
     // a failed load: gives back what recycle and the loader took, and frees the slot
     void discard();
 
@@ -123,9 +130,13 @@ public:
     inline bool tryLockSpace() { return this->pcb->spaceLock.tryAcquire(); }
     inline bool holdsSpace() const { return this->pcb->spaceLock.heldByCurrent(); }
     void unlockSpace();
-    // sleeps until the next unlockSpace of any process
-    static inline void waitForSpaceRelease() { Process::spaceReleased.sleepUninterruptible(); }
-    static inline void wakeSpaceWaiters() { Process::spaceReleased.wakeAll(0); }
+    // for a lock that was only tried, nothing freed: nobody who waits for memory is woken
+    inline void unlockSpaceQuietly() { this->pcb->spaceLock.release(); }
+    // counts the unlockSpace calls of all processes
+    static Word spaceReleases();
+    // sleeps until the next one, unless there was one since the count was seen
+    static void waitForSpaceRelease(Word seen);
+    static void wakeSpaceWaiters();
 
 public:
     // getters and setters
@@ -157,11 +168,14 @@ public:
     // for stats
     inline void addInstructions(uint64_t count) { this->pcb->instructionsExecuted += count; }
     inline uint64_t getTotalInstructions() const { return this->pcb->instructionsExecuted; }
+    inline size_t getPages() const { return this->pcb->pages; }
+    inline void addPage() { this->pcb->pages++; }
+    inline void removePage() { this->pcb->pages--; }
 
 public:
     // file related
     int addFileHandle(FileHandleInterface* handle);
-    // no reference is taken: hold a FileRef before anything that sleeps
+    // with a reference for the caller (FileRef)
     FileHandleInterface* getFileHandle(int fd);
     bool closeFileHandle(int fd);
     // puts a handle of someone else on a fd of the table, closing what was there
@@ -181,5 +195,7 @@ private:
 
 private:
     PCB* pcb;
+    static Spinlock releaseLock;
+    static Word releases;
     static WaitQueue spaceReleased;
 };

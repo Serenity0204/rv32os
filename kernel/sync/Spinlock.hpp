@@ -1,12 +1,14 @@
 #pragma once
 #include "Common.hpp"
 
-// lock order, a hart takes locks upwards only: 0 big kernel, 1 process table, 2 address space,
-// 3 file handle / directory / block write, 4 scheduler, 5 leaves, 6 log, 7 kernel heap (2 and 3 are SleepLocks)
-constexpr Word LOCK_RANK_KERNEL = 0;
-constexpr Word LOCK_RANK_LEAF = 5;
-constexpr Word LOCK_RANK_LOG = 6;
-constexpr Word LOCK_RANK_HEAP = 7;
+// lock order, a hart takes spinlocks upwards only: process table, futex, leaves, scheduler, output (log, UART), kernel heap
+// the SleepLocks (address space, then file handle / directory / block write) are taken with no spinlock held
+constexpr Word LOCK_RANK_PROCESS = 1;
+constexpr Word LOCK_RANK_FUTEX = 2;
+constexpr Word LOCK_RANK_LEAF = 3;
+constexpr Word LOCK_RANK_SCHEDULER = 4;
+constexpr Word LOCK_RANK_OUTPUT = 5;
+constexpr Word LOCK_RANK_HEAP = 6;
 
 // ticket lock: harts get it in the order they asked, zero initialised static needs no constructor call
 class Spinlock
@@ -37,9 +39,9 @@ private:
     Spinlock& lock;
 };
 
-// with LOCK_CHECK: panics if this hart holds a spinlock other than the big kernel lock
+// with LOCK_CHECK: panics if this hart holds a spinlock whose rank bit is not in allowed
 #ifdef LOCK_CHECK
-void checkNoSpinlockHeld(const char* reason);
+void checkSpinlocksHeld(Word allowed, const char* reason);
 #else
-inline void checkNoSpinlockHeld(const char*) {}
+inline void checkSpinlocksHeld(Word, const char*) {}
 #endif

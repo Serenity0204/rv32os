@@ -8,6 +8,8 @@
 #include "Logger.hpp"
 #include "Stats.hpp"
 
+Spinlock ProcessManager::lock(LOCK_RANK_PROCESS);
+
 Thread* ProcessManager::getCurrentThread()
 {
     Thread* thread = this->getCurrentThreadOrNull();
@@ -53,14 +55,23 @@ ProcessManager::~ProcessManager()
 
 void ProcessManager::endProcess(Process* process, int exitCode, ProcessEnd end)
 {
-    if (process->isKilled()) return;
-    process->setKilled(exitCode, end);
+    SpinGuard guard(ProcessManager::lock);
+    this->endProcessLocked(process, exitCode, end);
+}
 
-    for (Thread* thread : process->getThreads())
+void ProcessManager::endProcessLocked(Process* process, int exitCode, ProcessEnd end)
+{
+    if (process->isKilled()) return;
     {
-        if (thread->getState() != ThreadState::BLOCKED || !thread->isInterruptible()) continue;
-        thread->getQueue()->remove(thread);
-        K_SCHEDULER->makeReady(thread);
+        // killed is set and the sleepers are taken out in one step, or one could go to sleep in between
+        SpinGuard schedulerGuard(Scheduler::lock);
+        process->setKilled(exitCode, end);
+        for (Thread* thread : process->getThreads())
+        {
+            if (thread->getState() != ThreadState::BLOCKED || !thread->isInterruptible()) continue;
+            thread->getQueue()->remove(thread);
+            K_SCHEDULER->makeReady(thread);
+        }
     }
     // nor may one that waits for memory go on waiting
     Process::wakeSpaceWaiters();
@@ -71,24 +82,34 @@ void ProcessManager::exitThread(int exitCode)
     Thread* self = this->getCurrentThread();
     Process* process = self->getProcess();
 
+    ProcessManager::lock.acquire();
     self->setExitCode(exitCode);
 
-    Thread* joiner = self->getJoinWaiters().front();
+    Thread* joiner = nullptr;
+    {
+        // a joiner that has released our lock may still be on its way into the queue
+        SpinGuard guard(Scheduler::lock);
+        joiner = self->getJoinWaiters().front();
+    }
     if (joiner != nullptr)
     {
         LOG(SYSCALL, INFO, "Thread " + klib::toString(self->getTID()) + " waking up Joiner " + klib::toString(joiner->getTID()));
         self->getJoinWaiters().wakeAll(static_cast<Word>(exitCode));
     }
 
-    // nothing sleeps between this check and TERMINATED below unless we are the last: exactly one thread is
+    // the lock is kept from this check to TERMINATED unless we are the last: exactly one thread is
     if (!ProcessManager::hasLiveThread(process, self))
     {
         // the last thread left by itself: its code is the process's
-        this->endProcess(process, exitCode, ProcessEnd::Exit);
+        this->endProcessLocked(process, exitCode, ProcessEnd::Exit);
+        ProcessManager::lock.release();
         // still a thread while it cleans up: that may sleep
         this->finishProcess(process);
     }
+    // whoever sees TERMINATED and takes the scheduler lock finds this thread off its stack
+    Scheduler::lock.acquire();
     self->setState(ThreadState::TERMINATED);
+    ProcessManager::lock.release();
 
     // the scheduler loop frees the kernel stack
     K_SCHEDULER->switchOut();
@@ -103,12 +124,17 @@ void ProcessManager::finishProcess(Process* process)
 
     process->closeFileHandles();
     process->wipeMemory();
+
+    // the slot is free and the thread TERMINATED in one step, as claim needs it
+    ProcessManager::lock.acquire();
     STATS.recordProcessStats(pid, process->getName(), process->getTotalInstructions());
 
     this->exitCodes[pid] = exitCode;
     process->getExitWaiters().wakeAll(static_cast<Word>(exitCode));
     // return slot to pool
     process->setActive(false);
+    // who found no memory while this process was still on its way out looks again
+    Process::wakeSpaceWaiters();
 
     if (process->getEnd() == ProcessEnd::Crash) LOG(KERNEL, INFO, "Killing Process " + klib::toString(pid) + " (CRASHED)");
     else if (process->getEnd() == ProcessEnd::Kill) LOG(KERNEL, INFO, "Killing Process " + klib::toString(pid) + " (KILLED)");

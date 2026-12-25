@@ -35,13 +35,13 @@ private:
     // hardware abstraction
     static HAL* hal;
 
-    // big kernel lock: held by the hart that runs kernel code
-    static Spinlock bigLock;
     static Word numHarts;
-    // bit h: hart h waits in idle(); only touched under the big kernel lock
+    // bit h: hart h waits in idle(); under the scheduler lock
     static Word idleMask;
-    // bit h: the timer of hart h is disarmed, a new quantum starts on its way to U-mode
-    static Word quantumEndedMask;
+    // the timer of hart h is disarmed, a new quantum starts on its way to U-mode
+    static bool quantumEnded[MAX_HARTS];
+    // the UART interrupt mask and the readers
+    static Spinlock consoleLock;
     // threads in read() waiting for console input
     static WaitQueue consoleWaiters;
 
@@ -49,9 +49,6 @@ public:
     Kernel() = delete;
 
     static void initKernelSubsystem(HAL* hal, Addr ramSize);
-
-    static inline void lock() { Kernel::bigLock.acquire(); }
-    static inline void unlock() { Kernel::bigLock.release(); }
 
     static inline void setNumHarts(Word n) { Kernel::numHarts = n; }
     static inline Word getNumHarts() { return Kernel::numHarts; }
@@ -78,10 +75,10 @@ public:
     static void handlePageFault(Addr faultAddr, AccessType access);
     static void handleFatalTrap(Word cause, Word tval);
     static void handleTimerInterrupt();
-    // read(STDIN) with nothing buffered: the current thread sleeps until the console interrupt; false when killed
-    static bool waitForConsole();
+    // what is there, after sleeping until there is something; 0 at end of input or when killed
+    static int readConsole(Byte* buffer, size_t size);
     static inline bool hasConsoleWaiters() { return !Kernel::consoleWaiters.empty(); }
-    // wfi until a timer kick or console input, without the big kernel lock
+    // wfi until a timer kick or an external interrupt; called and returns with the scheduler lock held
     static void idle();
     static void wakeIdleHarts();
     static void handleExternalInterrupt();

@@ -27,14 +27,12 @@ public:
     virtual int seekTo(int, int) { return -1; }
     virtual int tell() { return -1; }
 
-    virtual bool wouldBlock() { return false; }
-
     // one reference for the fd (or whoever made the handle), one for each syscall that uses it
-    inline void retain() { this->refs++; }
-    // the last one closes and deletes the handle
+    inline void retain() { __atomic_add_fetch(&this->refs, 1, __ATOMIC_RELAXED); }
+    // the last one closes and deletes the handle: it may sleep, so with no spinlock held
     void release()
     {
-        if (--this->refs != 0) return;
+        if (__atomic_sub_fetch(&this->refs, 1, __ATOMIC_ACQ_REL) != 0) return;
         this->close();
         delete this;
     }
@@ -43,20 +41,19 @@ private:
     int refs = 1;
 };
 
-// keeps a handle, if any, alive for the rest of the scope, another thread may close its fd meanwhile
+// gives back a reference, if any, at the end of the scope: the handle outlives a close of its fd by another thread
 class FileRef
 {
 public:
-    explicit FileRef(FileHandleInterface* handle) : handle(handle)
-    {
-        if (this->handle != nullptr) this->handle->retain();
-    }
+    explicit FileRef(FileHandleInterface* handle) : handle(handle) {}
     ~FileRef()
     {
         if (this->handle != nullptr) this->handle->release();
     }
     FileRef(const FileRef&) = delete;
     FileRef& operator=(const FileRef&) = delete;
+
+    inline FileHandleInterface* get() const { return this->handle; }
 
 private:
     FileHandleInterface* handle;

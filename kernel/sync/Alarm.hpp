@@ -12,6 +12,7 @@ public:
     static void sleep(Word ms);
     // the external interrupt: wakes the sleepers that are due
     static void handleInterrupt();
+    // under the scheduler lock
     static inline bool hasSleepers() { return !Alarm::sleepers.empty(); }
 
 private:

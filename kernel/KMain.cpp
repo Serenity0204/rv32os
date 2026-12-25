@@ -109,7 +109,6 @@ static void loadBootPrograms()
 
 extern "C" void kmain(Word, Addr bootInfoAddr)
 {
-    Kernel::lock();
     init(bootInfoAddr);
     loadBootPrograms();
     start();
@@ -122,7 +121,6 @@ extern "C" void ksecondary(Word)
     // the UART interrupt goes to hart 0 only
     CSRAccess::write<CSR_MIE>(MIP_MTIP);
 
-    Kernel::lock();
     Kernel::endQuantum();
     K_SCHEDULER->run();
 }

@@ -26,8 +26,11 @@ static void reportDeadlock()
     }
 }
 
+Spinlock Scheduler::lock(LOCK_RANK_SCHEDULER);
+
 void Scheduler::run()
 {
+    Scheduler::lock.acquire();
     while (true)
     {
         Thread* next = this->ready.pop();
@@ -85,6 +88,7 @@ void Scheduler::makeReady(Thread* thread)
 
 void Scheduler::yield()
 {
+    SpinGuard guard(Scheduler::lock);
     if (this->ready.empty()) return;
     this->makeReady(K_PROC_MANAGER->getCurrentThread());
     this->switchOut();
@@ -92,7 +96,7 @@ void Scheduler::yield()
 
 void Scheduler::switchOut()
 {
-    checkNoSpinlockHeld("Thread switched out with a spinlock held");
+    checkSpinlocksHeld(1u << LOCK_RANK_SCHEDULER, "Thread switched out with a spinlock held");
     Thread* self = K_PROC_MANAGER->getCurrentThread();
     switchContext(&self->getContext(), &this->hartContexts[CSRAccess::read<CSR_MHARTID>()]);
 }

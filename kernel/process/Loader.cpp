@@ -118,18 +118,20 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
     }
 
     int newPID = -1;
-    for (size_t i = 0; i < K_PROC_MANAGER->processList.size(); ++i)
     {
-        Process* p = K_PROC_MANAGER->processList[i];
-        // slot holds a non active process
-        if (!p->isActive())
+        SpinGuard guard(ProcessManager::lock);
+        for (size_t i = 0; i < K_PROC_MANAGER->processList.size(); ++i)
         {
-            // before recycle: it can sleep, and a join of the new process must not see the old code
-            K_PROC_MANAGER->exitCodes.erase(static_cast<int>(i));
-            p->recycle(filename, file);
-            file = nullptr;
-            newPID = static_cast<int>(i);
-            break;
+            Process* p = K_PROC_MANAGER->processList[i];
+            // slot holds a non active process
+            if (!p->isActive())
+            {
+                // a join of the new process must not see the old code
+                K_PROC_MANAGER->exitCodes.erase(static_cast<int>(i));
+                p->claim(filename);
+                newPID = static_cast<int>(i);
+                break;
+            }
         }
     }
 
@@ -137,6 +139,8 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
     if (newPID == -1) return -1;
 
     Process* process = K_PROC_MANAGER->processList[newPID];
+    process->recycle(file);
+    file = nullptr;
     for (const Segment& seg : segments)
     {
         process->getSegments().push_back(seg);
@@ -163,7 +167,10 @@ int Loader::loadFromFile(const klib::String& filename, const klib::Vector<klib::
     }
     if (in != nullptr) process->shareFileHandle(FileDescriptor::STDIN, in);
     if (out != nullptr) process->shareFileHandle(FileDescriptor::STDOUT, out);
-    K_SCHEDULER->makeReady(mainThread);
+    {
+        SpinGuard guard(Scheduler::lock);
+        K_SCHEDULER->makeReady(mainThread);
+    }
 
     LOG(LOADER, INFO, "Created Process " + klib::toString(newPID) + ": " + filename);
     return newPID;
