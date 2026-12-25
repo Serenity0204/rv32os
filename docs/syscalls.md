@@ -160,7 +160,7 @@ Each process has 1024 file descriptors. 0, 1 and 2 start as the console. Each `o
 
 Creates a file of `sizeBytes` bytes, filled with zeros. It does not open it. Returns 0.
 
-Returns -1 when the name is empty or longer than 127 characters, the file exists, the directory is full, or there is no contiguous run of free blocks of that size. The wrapper also rejects `sizeBytes <= 0`. The kernel alone does not: a raw `ecall` with a size above `0xFFFFF000` makes the block count wrap to 0, and the call succeeds without reserving space. Sleeps: yes (disk).
+Returns -1 when the name is empty or longer than 127 characters, the file exists, the directory is full, or there is no contiguous run of free blocks of that size. The wrapper also rejects `sizeBytes <= 0`. Sleeps: yes (disk).
 
 ### 9 `open`
 `int open(const char* name)`

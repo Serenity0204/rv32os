@@ -59,7 +59,7 @@ FileHandleInterface* StubFileSystem::openImpl(const klib::String& filename)
 bool StubFileSystem::createFileImpl(const klib::String& filename, size_t sizeBytes)
 {
     if (this->fileTable.count(filename) > 0) return false;
-    if (filename.empty() || filename.size() >= MAX_FILE_NAME_LENGTH || sizeBytes > 0xFFFFFFFFu) return false;
+    if (filename.empty() || filename.size() >= MAX_FILE_NAME_LENGTH || sizeBytes > this->blockUsed.size() * BLOCK_SIZE) return false;
 
     uint32_t dirIndex = 0;
     while (dirIndex < this->dirUsed.size() && this->dirUsed[dirIndex]) dirIndex++;

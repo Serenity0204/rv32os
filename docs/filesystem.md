@@ -156,7 +156,6 @@ The guest only changes the copy in memory. With `-persist` the machine writes it
 ## Limits
 
 * At most 116 files, in one flat directory.
-* The kernel does not check for a very large size. `create` in the library takes an `int`, but a program that issues the system call itself with a size within 4 KB of 4 GB (such as -1) gets a file with no blocks of its own, whose reads and writes reach other parts of the disk.
 * Files cannot grow, and there is no system call to delete or list them (`removeFile` exists in the VFS but nothing calls it).
 * No permissions and no timestamps.
 * No journal: the data and the directory are written directly.
