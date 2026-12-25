@@ -6,11 +6,13 @@ Features:
 * Symmetric multiprocessing: up to 4 harts (`-cores N`), fine-grained kernel locking
 * Sv32 virtual memory: hardware page walk, hardware A/D bits, 64-entry ASID TLB, `sfence.vma`
 * Demand paging, copy-on-write, page replacement (Clock or FIFO) and swap; with swap full the process that uses the most memory is killed
+* Buddy allocator for physical pages, slab allocator for kernel objects
 * Preemptive scheduling on a timer interrupt: fair (CFS-like, with `nice`) or round-robin
 * Processes (`fork`, `exec` or load from disk), threads, join/exit, futexes (mutex, condition variable, semaphore, rwlock and barrier in the user library)
 * Private memory mappings (`mmap`, `munmap`) of zeroed memory or files, paged in on demand
 * Signals: `signal` and `kill`, handlers in user mode, interrupted calls start again
 * Pipes and `dup2` redirection, and shared memory between processes
+* Hardware described by a flattened device tree, device interrupts through a PLIC
 * On-disk filesystem behind a VFS layer, interrupt-driven disk: other threads run while one waits for it
 * Interrupt-driven console: a reader sleeps, the others keep running
 * Framebuffer (320x200) and keyboard devices; native SDL2 window and web canvas
@@ -60,8 +62,8 @@ What each part does, how it works and where its code is:
 | [Machine](docs/machine.md) | the emulator: CPU, MMU and TLB, harts, devices and their registers, options |
 | [Boot](docs/boot.md) | from loading `kernel.elf` to the first user instruction |
 | [Traps](docs/traps.md) | system calls, page faults and interrupts on their way through the kernel |
-| [Memory](docs/memory.md) | memory maps, demand paging, page replacement, swap, `mmap`, shared memory, kernel heap |
-| [Processes and threads](docs/processes.md) | ELF loading, scheduling, exit, kill and join |
+| [Memory](docs/memory.md) | memory maps, demand paging, page replacement, swap, copy-on-write, `mmap`, shared memory, buddy and slab allocators |
+| [Processes and threads](docs/processes.md) | ELF loading, `fork` and `exec`, scheduling, signals, exit and join |
 | [Synchronization](docs/synchronization.md) | kernel locks and their order, futexes, the user library on top of them |
 | [Files, pipes and disk](docs/filesystem.md) | VFS, disk format, file descriptors, console, pipes, disk driver |
 | [Web demo](docs/web.md) | how the machine runs in a browser |
@@ -185,6 +187,9 @@ Page Table Walks         :          7
 - [X] Swap and Page Eviction
 - [X] Virtual Disk
 - [X] More Syscalls
+- [X] fork, exec, signals, mmap
+- [X] Device tree and PLIC
+- [X] Buddy and slab allocators
 - [X] Filesystem
 - [X] Configurable Scheduling/Swap Policies
 - [X] Add SDL2 (framebuffer and keyboard, Doom)
