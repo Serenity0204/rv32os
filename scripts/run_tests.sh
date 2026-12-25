@@ -305,6 +305,16 @@ run_test test32 30 "" "programs/test32.elf" \
     "-FAILURE" \
     "+Process 0 (Group Exit) terminated with code 0"
 
+# with a larger RAM one program cannot fill memory and swap
+if [[ "$RUN_ARGS" != *-ram* ]]; then
+run_test test33 60 "" "programs/test33.elf" \
+    "+[Main] SUCCESS: running out of memory killed only the biggest program." \
+    "+[KERNEL] Out of memory: killed PID " \
+    "-Segmentation Fault" \
+    "-FAILURE" \
+    "+Process 0 (Group Exit) terminated with code 0"
+fi
+
 # test26 deadlocks on purpose, so it exits 1 and check_test does not apply; without -logs to check the console
 # not a plain run_test line: the web parity tests skip it
 run_deadlock_test() {

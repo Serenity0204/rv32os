@@ -23,8 +23,10 @@ private:
     bool handleHeapGrowth(Process* proc, Addr faultAddr, Addr vpn);
     bool handleLazyLoading(Process* proc, Addr faultAddr, Addr vpn);
 
+    // 0 when there is no memory and the process (or the running thread's) is killed, by this call or before
     Addr allocateFrame(int pid, Addr vpn, bool zero = true);
-    // false when every candidate belongs to a locked address space; pid: the process the caller has locked
+    // false when no frame can be taken: locked address spaces, or swap is full; pid: the process the caller has locked
     bool evictPage(int pid);
     void evictFrame(size_t victimIndex);
+    void killLargestProcess();
 };

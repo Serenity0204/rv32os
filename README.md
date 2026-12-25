@@ -5,7 +5,7 @@ Features:
 * RV32IMA + Zicsr machine with M/U modes, traps and interrupts
 * Symmetric multiprocessing: up to 4 harts (`-cores N`), big kernel lock
 * Sv32 virtual memory: hardware page walk, hardware A/D bits, 64-entry ASID TLB, `sfence.vma`
-* Demand paging, page replacement and swap
+* Demand paging, page replacement and swap; with swap full the process that uses the most memory is killed
 * Preemptive round-robin scheduling on a timer interrupt
 * Processes, threads, join/exit, futexes (mutex, condition variable, semaphore, rwlock and barrier in the user library)
 * On-disk filesystem behind a VFS layer

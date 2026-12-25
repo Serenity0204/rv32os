@@ -10,6 +10,13 @@
 #include "Utility.hpp"
 #include "Vector.hpp"
 
+// killed, or the thread that runs this is: it gets no more memory once there is none
+static bool isDying(const Process* process)
+{
+    Thread* current = K_PROC_MANAGER->getCurrentThreadOrNull();
+    return process->isKilled() || (current != nullptr && current->getProcess()->isKilled());
+}
+
 // locks the address space that owns the frame, unless this thread holds it already
 static bool lockVictim(const FrameInfo& info)
 {
@@ -53,6 +60,8 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
 
     // if in swap
     bool resident = this->handleSwapIn(process, vpn);
+    // no frame for it: the swapped page must not be taken for a new one below
+    if (!resident && isDying(process)) return false;
 
     // if it's under stack limit, allocate one physical page and set the page table entry
     if (!resident) resident = this->handleStackGrowth(process, faultAddr, vpn);
@@ -69,6 +78,9 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
         return true;
     }
 
+    // out of memory, not a bad access
+    if (isDying(process)) return false;
+
     // If it's not stack, it's a real crash (SegFault), return false to let the handler handle it
     LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTID()) + " (PID " + klib::toString(process->getPID()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
     return false;
@@ -84,6 +96,7 @@ bool VirtualMemoryManager::handleSwapIn(Process* proc, Addr vpn)
     {
         LOG(MMU, INFO, "Swap-In VPN " + klib::toHex(vpn));
         Addr newPAddr = this->allocateFrame(proc->getPID(), vpn, false);
+        if (newPAddr == 0) return false;
         int slot = static_cast<int>(pte.ppn);
         K_SWAP->swapIn(newPAddr, slot);
 
@@ -112,6 +125,7 @@ bool VirtualMemoryManager::handleStackGrowth(Process* proc, Addr faultAddr, Addr
         if (faultAddr >= stackBottom && faultAddr < stackTop)
         {
             Addr paddr = this->allocateFrame(proc->getPID(), vpn);
+            if (paddr == 0) return false;
             PTE& pte = (*proc->getPageTable())[vpn];
             pte.ppn = paddr >> 12;
             pte.valid = true;
@@ -132,6 +146,7 @@ bool VirtualMemoryManager::handleHeapGrowth(Process* proc, Addr faultAddr, Addr 
     if (faultAddr >= HEAP_START && faultAddr < proc->getProgramBreak())
     {
         Addr paddr = this->allocateFrame(proc->getPID(), vpn);
+        if (paddr == 0) return false;
         PTE& pte = (*proc->getPageTable())[vpn];
         pte.ppn = paddr >> 12;
         pte.valid = true;
@@ -158,6 +173,7 @@ bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr
     if (!inSegment) return false;
 
     Addr paddr = this->allocateFrame(proc->getPID(), vpn);
+    if (paddr == 0) return false;
     Addr pageStartVAddr = vpn * KERNEL_PAGE_SIZE;
     PTE& pte = (*proc->getPageTable())[vpn];
 
@@ -208,7 +224,15 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
     while (!info.status)
     {
         LOG(MMU, WARNING, "RAM Full. Evicting...");
-        if (!this->evictPage(pid)) Process::waitForSpaceRelease();
+        if (!this->evictPage(pid))
+        {
+            Process* process = K_PROC_MANAGER->processList[pid];
+            // with swap full, waiting alone frees nothing
+            if (!isDying(process) && K_SWAP->isFull()) this->killLargestProcess();
+            // it must not wait: the memory it would wait for may be its own
+            if (isDying(process)) return 0;
+            Process::waitForSpaceRelease();
+        }
         info = K_PMM->allocateFrame();
     }
 
@@ -224,6 +248,9 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
 
 bool VirtualMemoryManager::evictPage(int pid)
 {
+    // out of memory: dropping only clean pages could drop, for ever, the one the faulting instruction needs next
+    if (K_SWAP->isFull()) return false;
+
     int found = K_PRP->findVictim(K_PMM->getFrameTable(), K_PROC_MANAGER->processList, lockVictim);
     if (found == -1) return false;
 
@@ -233,6 +260,32 @@ bool VirtualMemoryManager::evictPage(int pid)
     this->evictFrame(victimIndex);
     if (owner != pid) K_PROC_MANAGER->processList[owner]->unlockSpace();
     return true;
+}
+
+void VirtualMemoryManager::killLargestProcess()
+{
+    Process* largest = nullptr;
+    size_t most = 0;
+    for (Process* process : K_PROC_MANAGER->processList)
+    {
+        if (!process->isActive()) continue;
+        // one is still on its way to release its memory
+        if (process->isKilled()) return;
+
+        // resident pages and swap slots
+        size_t pages = 0;
+        for (auto const& [vpn, pte] : *process->getPageTable())
+            if (pte.valid || pte.swapped) pages++;
+        if (pages > most)
+        {
+            largest = process;
+            most = pages;
+        }
+    }
+    if (largest == nullptr) PANIC("Out of memory and no process to kill!");
+
+    klib::kprintf("[KERNEL] Out of memory: killed PID %d (%s), %u KB.\n", largest->getPID(), largest->getName().c_str(), static_cast<unsigned>(most * (KERNEL_PAGE_SIZE / 1024)));
+    K_PROC_MANAGER->endProcess(largest, KILLED_EXIT_CODE, ProcessEnd::Kill);
 }
 
 void VirtualMemoryManager::evictFrame(size_t victimIndex)
@@ -264,6 +317,7 @@ void VirtualMemoryManager::evictFrame(size_t victimIndex)
 
     int slot = K_SWAP->swapOut(paddr);
     STATS.incSwapOuts();
+    // evictPage saw a free slot and nothing has slept since
     if (slot == -1) PANIC("Swap Full!");
 
     pte.valid = false;

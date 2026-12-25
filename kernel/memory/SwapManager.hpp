@@ -11,6 +11,7 @@ public:
     int swapOut(Addr paddr);
     void swapIn(Addr paddr, int slot);
     void freeSlot(int slot);
+    inline bool isFull() const { return this->usedSlots == this->swapSize; }
 
 private:
     BlockDriver* disk;
@@ -18,6 +19,7 @@ private:
     size_t swapSize;
     klib::Vector<bool> allocationMap;
     size_t nextFree = 0;
+    size_t usedSlots = 0;
     Spinlock lock{LOCK_RANK_LEAF};
 
     // marks a free slot as used, -1 when there is none

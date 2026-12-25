@@ -25,6 +25,7 @@ int SwapManager::takeSlot()
         if (!this->allocationMap[i])
         {
             this->allocationMap[i] = true;
+            this->usedSlots++;
             this->nextFree = i + 1 < size ? i + 1 : 0;
             return static_cast<int>(i);
         }
@@ -45,5 +46,6 @@ void SwapManager::freeSlot(int slot)
     if (slot < 0 || static_cast<size_t>(slot) >= this->swapSize) return;
     SpinGuard guard(this->lock);
     this->allocationMap[slot] = false;
+    this->usedSlots--;
     if (static_cast<size_t>(slot) < this->nextFree) this->nextFree = static_cast<size_t>(slot);
 }

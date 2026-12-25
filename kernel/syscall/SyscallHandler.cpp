@@ -12,9 +12,6 @@
 #include "Utility.hpp"
 #include "Vector.hpp"
 
-// what join_process sees for a killed process
-static const int KILLED_EXIT_CODE = 137;
-
 SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
 {
     STATS.incSyscalls();

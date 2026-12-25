@@ -125,6 +125,7 @@ public:
     void unlockSpace();
     // sleeps until the next unlockSpace of any process
     static inline void waitForSpaceRelease() { Process::spaceReleased.sleepUninterruptible(); }
+    static inline void wakeSpaceWaiters() { Process::spaceReleased.wakeAll(0); }
 
 public:
     // getters and setters

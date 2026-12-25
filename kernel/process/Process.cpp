@@ -63,7 +63,7 @@ void Process::unlockSpace()
 {
     this->pcb->spaceLock.release();
     // eviction waits here when every frame belongs to a locked address space
-    Process::spaceReleased.wakeAll(0);
+    Process::wakeSpaceWaiters();
 }
 
 int Process::findFreeThreadSlot()

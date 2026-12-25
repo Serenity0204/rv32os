@@ -62,6 +62,8 @@ void ProcessManager::endProcess(Process* process, int exitCode, ProcessEnd end)
         thread->getQueue()->remove(thread);
         K_SCHEDULER->makeReady(thread);
     }
+    // nor may one that waits for memory go on waiting
+    Process::wakeSpaceWaiters();
 }
 
 void ProcessManager::exitThread(int exitCode)
