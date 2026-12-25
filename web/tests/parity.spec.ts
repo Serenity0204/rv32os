@@ -31,7 +31,7 @@ function parityCases(cores: number, tests: TestCase[], suffix: string)
         it(test.name + suffix, async () =>
         {
             const args = cores > 1 ? ["-cores", String(cores)] : [];
-            const native = spawnSync(join(ROOT, "rv32os"), [...test.programs, "-logs", ...args], {
+            const native = spawnSync(join(ROOT, "rv32os"), [...test.programs, "-logs", "-ram", "8", ...args], {
                 cwd,
                 input: test.input ?? "",
                 encoding: "utf8",

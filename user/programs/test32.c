@@ -1,5 +1,6 @@
 // The disk is asynchronous: another thread runs while one waits for it. Then threads and processes
 // read and write files of their own while their memory goes through swap.
+// ram: 8
 #include "stdio.h"
 #include "stdlib.h"
 #include "syscall.h"

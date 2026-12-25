@@ -55,7 +55,7 @@ struct Board
 static Board* board = nullptr;
 static std::vector<Byte> diskBytes;
 static std::size_t numCores = 1;
-static Addr ramSize = MEMORY_SIZE;
+static Addr ramSize = MEMORY_DEFAULT_SIZE;
 static bool printLogs = false;
 static bool kernelBooted = false;
 static bool failed = false;
@@ -187,7 +187,7 @@ EMSCRIPTEN_KEEPALIVE int web_boot(const uint8_t* kernel, uint32_t kernelLen, con
 
     const int minMB = static_cast<int>(MEMORY_SIZE / (1024 * 1024));
     const int maxMB = static_cast<int>(MEMORY_MAX_SIZE / (1024 * 1024));
-    ramSize = static_cast<Addr>(ramMB == 0 ? minMB : std::min(std::max(ramMB, minMB), maxMB)) * 1024 * 1024;
+    ramSize = ramMB == 0 ? MEMORY_DEFAULT_SIZE : static_cast<Addr>(std::min(std::max(ramMB, minMB), maxMB)) * 1024 * 1024;
 
     std::vector<std::string> filenames;
     std::string list = names ? names : "";

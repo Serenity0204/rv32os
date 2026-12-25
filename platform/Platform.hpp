@@ -8,9 +8,10 @@ using Half = uint16_t;
 using Word = uint32_t;
 using Addr = uint32_t;
 
-// machine RAM on the bus at 0x8000_0000 (reset pc is the RAM base): 8 MB by default, up to 64 MB (-ram)
+// machine RAM on the bus at 0x8000_0000 (reset pc is the RAM base): 32 MB by default, 8 MB (the kernel layout needs it) to 64 MB (-ram)
 const size_t PHYSICAL_RAM_KB = 8192;
 const Addr MEMORY_SIZE = PHYSICAL_RAM_KB * 1024;
+const Addr MEMORY_DEFAULT_SIZE = 32 * 1024 * 1024;
 const Addr MEMORY_MAX_SIZE = 64 * 1024 * 1024;
 const Addr MEMORY_BASE = 0x80000000;
 

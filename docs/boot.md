@@ -75,7 +75,7 @@ From [kernel.ld](../kernel/arch/kernel.ld):
 | `0x80000000` | `.text` (`_start` first), `.rodata`, `.init_array`, `.data`, `.bss` |
 | next, page aligned, up to `0x803C0000` | kernel zone of the buddy allocator: page tables and the kernel heap |
 | `0x803C0000` - `0x80400000` | four 64 KB hart stacks |
-| `0x80400000` - end of RAM | user frame pool (4 MB at the default 8 MB), device tree at the top at boot |
+| `0x80400000` - end of RAM | user frame pool (28 MB at the default 32 MB), device tree at the top at boot |
 
 The linker script fails the build if less than 1 MB is left for the kernel zone.
 

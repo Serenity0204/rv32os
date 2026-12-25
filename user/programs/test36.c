@@ -1,4 +1,5 @@
 // shared memory: counting and passing data between processes, limits, and objects that go away with their last user.
+// ram: 8
 #include "stdio.h"
 #include "stdlib.h"
 #include "sync.h"

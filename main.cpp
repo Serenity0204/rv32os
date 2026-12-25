@@ -62,7 +62,7 @@ static std::string fbDumpPath;
 static bool useGui = true;
 static Display* display = nullptr;
 static std::size_t numCores = 1;
-static Addr ramSize = MEMORY_SIZE;
+static Addr ramSize = MEMORY_DEFAULT_SIZE;
 static uint32_t shuffleSeed = 0;
 
 static void buildBoard(std::vector<Byte> diskImage)

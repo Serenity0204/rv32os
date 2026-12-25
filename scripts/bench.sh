@@ -67,6 +67,6 @@ bench() {
 }
 
 [ -f programs/doom.elf ] && bench doom -ram 32 "programs/doom.elf -timedemo demo1 -exitafter 300"
-bench test16 programs/test16.elf
+bench test16 programs/test16.elf -ram 8
 bench test2 programs/test2.elf
 bench test20_cores4 programs/test20.elf -cores 4

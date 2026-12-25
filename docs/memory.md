@@ -18,14 +18,14 @@ This part gives every process its own address space on top of a small amount of 
 
 ## Physical memory
 
-RAM starts at `0x8000_0000`. It is 8 MB by default and up to 64 MB with `-ram`. The kernel runs in M-mode, which is never translated, so it reads and writes physical addresses directly.
+RAM starts at `0x8000_0000`. It is 32 MB by default and 8 to 64 MB with `-ram`. The kernel runs in M-mode, which is never translated, so it reads and writes physical addresses directly.
 
 | Range | Content |
 |---|---|
 | from `0x8000_0000` | kernel image: `.text`, `.rodata`, `.init_array`, `.data`, `.bss` |
 | from the next 4 KB boundary up to `0x803C_0000` | kernel zone: page tables and the kernel heap |
 | `0x803C_0000` to `0x8040_0000` | boot stacks of the harts, 64 KB each. Hart 0 has the highest one, hart 3 the lowest |
-| `0x8040_0000` to the end of RAM | frame pool for user pages: 1024 frames with 8 MB, 15360 with 64 MB |
+| `0x8040_0000` to the end of RAM | frame pool for user pages: 7168 frames with 32 MB, 1024 with 8 MB, 15360 with 64 MB |
 | last pages of RAM | device tree, written by the machine. The kernel reads it before it hands out any frame |
 
 The kernel zone starts right after the image, so its size changes with the size of the build (about 3.6 MB at present). The linker script fails the build when less than 1 MB is left for it.
@@ -247,7 +247,7 @@ There are at most 64 areas per process. Neighbouring areas are not merged.
 | size | 0, or more than 1 MB |
 | existing object | its size in pages differs |
 | number of objects | 16 |
-| total pages of all objects | a quarter of the frame pool: 256 pages (1 MB) with 8 MB of RAM |
+| total pages of all objects | a quarter of the frame pool: 1792 pages (7 MB) with 32 MB of RAM |
 | memory | no frame could be had |
 
 ## Kernel heap

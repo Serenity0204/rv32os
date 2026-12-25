@@ -134,5 +134,5 @@ Cases written differently in the script (framebuffer test, deadlock, sleep, Doom
 ## Limits
 
 * No `-persist`, `-shuffle`, `-keys`, `-fbdump` or `-raw` in the browser.
-* RAM is chosen from the queued programs' `ram` hints (8 MB otherwise).
+* RAM is chosen from the queued programs' `ram` hints (32 MB for a program without one).
 * A program reaches the page only after `bash build.sh` and `npm run assets`.

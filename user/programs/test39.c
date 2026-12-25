@@ -1,11 +1,12 @@
 // copy-on-write under memory pressure: a parent and its forked children rewrite shared pages; with "oom" one child runs out.
+// ram: 8
 #include "stdio.h"
 #include "sync.h"
 #include "syscall.h"
 
 #define PAGE 4096
 #define WORDS (PAGE / (int)sizeof(int))
-// more than half of the frame pool of the default 8 MB; four copies still fit in RAM and swap
+// more than half of the frame pool with 8 MB of RAM; four copies still fit in RAM and swap
 #define DATA_PAGES 600
 #define CHILDREN 3
 #define ROUNDS 3

@@ -49,7 +49,7 @@ export class Runner
     {
         switch (message.type)
         {
-            case "run": return this.run(message.names, message.logs, message.cores, message.ram ?? 8);
+            case "run": return this.run(message.names, message.logs, message.cores, message.ram ?? 32);
             case "input": return this.feed(() => this.driver.pushInput(message.bytes));
             case "eof": return this.feed(() => this.driver.eof());
             case "key": return this.feed(() => this.driver.pushKey(message.code, message.pressed));

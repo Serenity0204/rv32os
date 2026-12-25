@@ -203,7 +203,7 @@ Quote a program together with its arguments:
 ```bash
 bash scripts/fetch_doom.sh        # pinned sources into third_party/, doom1.wad into build/
 bash build.sh                     # builds programs/doom.elf and puts the WAD on the disk
-./rv32os programs/doom.elf -ram 32
+./rv32os programs/doom.elf        # needs 32 MB of RAM, the default
 ```
 
 * [fetch_doom.sh](../scripts/fetch_doom.sh) downloads a fixed commit and checks the hash of the shareware WAD. `DOOM_WAD=/path` uses a local file.
@@ -232,7 +232,7 @@ bash build.sh                     # builds programs/doom.elf and puts the WAD on
 | [test13](../user/programs/test13.c) | `malloc` of small and 200 KB blocks, contents verified |
 | [test14](../user/programs/test14.c) | a small child program (exit code 99) used by others |
 | [test15](../user/programs/test15.c) | `create_process` and `join_process` |
-| [test16](../user/programs/test16.c) | 6 MB of bss, more than the default frame pool: swap out and in |
+| [test16](../user/programs/test16.c) | 6 MB of bss, more than the frame pool with 8 MB of RAM: swap out and in |
 | [test17](../user/programs/test17.c) | 12 spawns in a row: process slots and frames are reused, a second join still works |
 | [test18](../user/programs/test18.c) | thread slot and kernel stack reuse, `realloc`, `free` reuse and merging, `calloc` overflow |
 | [test19](../user/programs/test19.c) | a mutex held by an exiting thread is released |
@@ -260,4 +260,4 @@ bash build.sh                     # builds programs/doom.elf and puts the WAD on
 | [test41](../user/programs/test41.c) | signals: handlers and registers, default actions, blocked calls that start again, handlers and `fork`/`exec`, many signals under locks; with `console`, an interrupted console read |
 | [test42](../user/programs/test42.c) | `mmap` and `munmap`: anonymous and file mappings, refusals, partial unmapping, permissions, code in mappings, `fork`, `exec`, swapping, the area limit |
 
-The runner also has `test39_oom` (test39 with `oom`), `test4_eof` (test4 with no input), `smp` (test20 and test10 on four harts), `stdin_idle` (others finish while test4 waits for input), `test41_console` (test41 with `console`) and, when `programs/doom.elf` exists, `doom` (50 timedemo frames).
+The runner also has `test39_oom` (test39 with `oom`), `test4_eof` (test4 with no input), `smp` (test20 and test10 on four harts), `stdin_idle` (others finish while test4 waits for input), `test41_console` (test41 with `console`) and, when `programs/doom.elf` exists, `doom` (50 timedemo frames). It runs with `-ram 8` (`doom` with 32), so that the memory tests swap and run out.

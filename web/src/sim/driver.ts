@@ -114,7 +114,7 @@ export class SimDriver
     }
 
     // names are the disk paths of the programs, e.g. programs/test4.elf
-    boot(kernel: Uint8Array, names: string[], logs: boolean, cores = 1, ramMB = 8): void
+    boot(kernel: Uint8Array, names: string[], logs: boolean, cores = 1, ramMB = 32): void
     {
         const list = encoder.encode(names.join("\n") + "\0");
         const rc = this.withBytes(kernel, (kernelPtr) =>

@@ -89,7 +89,7 @@ bash clean.sh
 ```
 * `-logs`: print the kernel log · `-persist`: write the disk back to `build/disk.img`
 * `-cores N`: number of harts, 1..4 (default 1)
-* `-ram MB`: guest RAM, 8..64 (default 8)
+* `-ram MB`: guest RAM, 8..64 (default 32)
 * `-shuffle SEED`: with several harts, stall and reorder them pseudo-randomly to find races (0, the default, is off; a seed repeats its run)
 * `-nogui`: no SDL2 window · `-fbdump PATH`: write the last presented frame as a P6 PPM · `-keys STR`: type STR into the keyboard FIFO at start
 * `-dumpdtb PATH`: write the device tree of the machine the other options describe to PATH and exit (`dtc -I dtb -O dts PATH` prints it)
@@ -103,9 +103,9 @@ Doom runs through [doomgeneric](https://github.com/ozkl/doomgeneric) (`user/doom
 sudo apt install libsdl2-dev     # optional: without SDL2 the build is headless (use -fbdump)
 bash scripts/fetch_doom.sh       # doomgeneric + doom1.wad (DOOM_WAD=/path uses a local WAD)
 bash build.sh                    # builds programs/doom.elf and packs it and the WAD into the disk
-./rv32os programs/doom.elf -ram 32
+./rv32os programs/doom.elf
 ```
-* Needs `-ram 32`. Headless: add `-nogui -fbdump out.ppm`; `-exitafter N` (a Doom argument) quits after N frames: `./rv32os "programs/doom.elf -timedemo demo1 -exitafter 50" -ram 32 -nogui -fbdump out.ppm`.
+* Needs 32 MB of RAM (the default). Headless: add `-nogui -fbdump out.ppm`; `-exitafter N` (a Doom argument) quits after N frames: `./rv32os "programs/doom.elf -timedemo demo1 -exitafter 50" -nogui -fbdump out.ppm`.
 * Controls: arrows move, Ctrl fires, Space uses/opens, Shift runs, Alt strafes, Enter and Esc for the menu, F1..F12 as in Doom.
 * `scripts/run_tests.sh` runs this timedemo as a smoke test when `programs/doom.elf` exists.
 
@@ -116,7 +116,7 @@ bash build.sh                                    # kernel, programs, disk
 bash web/wasm/build.sh                           # web/src/generated/rv32os.{mjs,wasm}, needs Emscripten (web/wasm/EMSDK_VERSION)
 cd web && npm ci && npm run assets && npm run dev
 ```
-* The page has a Display card (canvas) for the framebuffer; click it to send keys to the guest. Doom is in the program list when `bash scripts/fetch_doom.sh` ran before `bash build.sh` and `npm run assets` (the Pages build does this), with 32 MB RAM.
+* The page has a Display card (canvas) for the framebuffer; click it to send keys to the guest. Doom is in the program list when `bash scripts/fetch_doom.sh` ran before `bash build.sh` and `npm run assets` (the Pages build does this).
 * It starts with 1 core; pick 2 to 4 under Cores to see the harts at work.
 * Touch devices get on-screen controls under the Display (beside it on a phone in landscape).
 * A new `user/programs/*.c` appears in the page after `bash build.sh` and `npm run assets`. Put a `// description` comment on its first line to label it.
@@ -129,6 +129,7 @@ CORES=4 RUN_ARGS="-shuffle 1" bash scripts/run_tests.sh   # other interleavings 
 bash scripts/run_isa_tests.sh [names]    # bare-metal ISA tests in tests/isa (optional <name>.cores)
 bash scripts/compile_kernel.sh --check   # kernel compiles freestanding, no warnings
 ```
+The test scripts run with `-ram 8`, so that the memory tests swap and run out; `RUN_ARGS="-ram N"` overrides it in `run_tests.sh`.
 
 ## Licences
 doomgeneric is GPLv2 and Doom's id Software code is GPL; both are fetched by `scripts/fetch_doom.sh` into `third_party/` (git-ignored), not vendored. The shareware `doom1.wad` is downloaded into `build/` and is not committed or covered by this repository's licence.

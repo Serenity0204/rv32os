@@ -1,4 +1,5 @@
 // mmap and munmap: anonymous and file mappings, partial unmapping, protection, code in mappings, fork, exec, swap and limits.
+// ram: 8
 #include "stdio.h"
 #include "stdlib.h"
 #include "string.h"

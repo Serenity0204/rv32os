@@ -19,6 +19,8 @@ if [ ! -x "$BIN" ]; then
     echo "Error: $BIN not found, run bash build.sh first"
     exit 1
 fi
+# the tests are written for 8 MB of RAM; a -ram in RUN_ARGS comes later and wins
+BIN="$BIN -ram 8"
 
 GLOBAL_SPECS=("-KERNEL PANIC" "-Deadlock" "-Unknown Opcode" "-Illegal instruction")
 

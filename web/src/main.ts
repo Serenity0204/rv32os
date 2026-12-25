@@ -64,7 +64,7 @@ const controls = new Controls(
             emptyState.classList.add("hidden");
             document.body.classList.remove("drawer-open");
             setState("booting");
-            const ram = Math.max(8, ...names.map((n) => programs.get(n)?.ram ?? 8));
+            const ram = Math.max(8, ...names.map((n) => programs.get(n)?.ram ?? 32));
             client.send({ type: "run", names: paths, logs, cores, ram });
             term.focus();
         },

@@ -82,7 +82,7 @@ describe("runner", () =>
     it("stop halts a long run", async () =>
     {
         const h = await harness();
-        h.send({ type: "run", names: ["programs/test16.elf"], logs: false, cores: 1 });
+        h.send({ type: "run", names: ["programs/test16.elf"], logs: false, cores: 1, ram: 8 });
         await h.waitFor(() => h.states().includes("running"));
         await sleep(20);
         h.send({ type: "stop" });
@@ -97,7 +97,7 @@ describe("runner", () =>
     it("reset allows a fresh run", async () =>
     {
         const h = await harness();
-        h.send({ type: "run", names: ["programs/test16.elf"], logs: false, cores: 1 });
+        h.send({ type: "run", names: ["programs/test16.elf"], logs: false, cores: 1, ram: 8 });
         await sleep(20);
         h.send({ type: "reset" });
         expect(h.states().at(-1)).toBe("ready");

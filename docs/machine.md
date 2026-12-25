@@ -314,7 +314,7 @@ At start the machine loads `build/disk.img` into memory, or starts with an empty
 | `-logs` | enable and print the kernel log |
 | `-persist` | write the disk back to `build/disk.img` at exit |
 | `-cores N` | harts, 1 to 4 (default 1) |
-| `-ram MB` | RAM, 8 to 64 (default 8) |
+| `-ram MB` | RAM, 8 to 64 (default 32) |
 | `-shuffle SEED` | pseudo-random hart order and stalls; 0 (default) is off |
 | `-nogui` | no SDL2 window |
 | `-fbdump PATH` | at exit write the framebuffer as a P6 PPM, if a frame was presented |
@@ -327,7 +327,7 @@ The kernel starts at most 8 programs, and each entry (path plus arguments) is at
 
 `-raw` must be the first argument. It runs an ELF without the kernel: segments are loaded at their physical addresses, every hart starts in M-mode at the entry, and the exit code is what the program writes to SysCon. No device tree is written. If nothing powers off within 50 million rounds, the run fails with code 1.
 
-[scripts/run_isa_tests.sh](../scripts/run_isa_tests.sh) assembles each file in [tests/isa/](../tests/isa/) and runs it this way. Exit code 0 passes; another code names the failed check.
+[scripts/run_isa_tests.sh](../scripts/run_isa_tests.sh) assembles each file in [tests/isa/](../tests/isa/) and runs it this way, with `-ram 8`. Exit code 0 passes; another code names the failed check.
 
 | Test | Checks |
 |---|---|

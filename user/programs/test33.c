@@ -1,4 +1,5 @@
 // Running out of RAM and swap kills the program that uses the most memory, everyone else goes on.
+// ram: 8
 #include "stdio.h"
 #include "syscall.h"
 

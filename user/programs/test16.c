@@ -1,4 +1,5 @@
 // Touches 6MB of bss, more than the frame pool, to force heavy swap in and out.
+// ram: 8
 #include "stdio.h"
 #include "stdlib.h"
 #include "syscall.h"

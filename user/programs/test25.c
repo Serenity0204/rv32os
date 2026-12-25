@@ -1,4 +1,5 @@
 // Shrinking the heap with sbrk gives the memory back, and the pages above the break are gone.
+// ram: 8
 #include "stdio.h"
 #include "syscall.h"
 
