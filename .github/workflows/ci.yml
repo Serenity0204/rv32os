@@ -55,5 +55,15 @@ jobs:
     - name: Regression tests
       run: bash scripts/run_tests.sh < /dev/null
 
+    - name: Regression tests on 4 harts
+      run: CORES=4 bash scripts/run_tests.sh < /dev/null
+
+    # the tests of locks, sleeping and IPC under other interleavings of the harts; the rest gets too slow for its time limits
+    - name: Race tests on 4 harts with -shuffle
+      run: |
+        for seed in 1 2 3; do
+          CORES=4 RUN_ARGS="-shuffle $seed" bash scripts/run_tests.sh test27 test28 test29 test30 test31 test32 test35 test36 < /dev/null || exit 1
+        done
+
     - name: ISA tests
       run: bash scripts/run_isa_tests.sh < /dev/null

@@ -5,10 +5,11 @@ Features:
 * RV32IMA + Zicsr machine with M/U modes, traps and interrupts
 * Symmetric multiprocessing: up to 4 harts (`-cores N`), fine-grained kernel locking
 * Sv32 virtual memory: hardware page walk, hardware A/D bits, 64-entry ASID TLB, `sfence.vma`
-* Demand paging, page replacement and swap; with swap full the process that uses the most memory is killed
+* Demand paging, page replacement (Clock or FIFO) and swap; with swap full the process that uses the most memory is killed
 * Preemptive scheduling on a timer interrupt: fair (CFS-like, with `nice`) or round-robin
 * Processes, threads, join/exit, futexes (mutex, condition variable, semaphore, rwlock and barrier in the user library)
-* On-disk filesystem behind a VFS layer
+* Pipes, and shared memory between processes
+* On-disk filesystem behind a VFS layer, interrupt-driven disk: other threads run while one waits for it
 * Interrupt-driven console: a reader sleeps, the others keep running
 * Framebuffer (320x200) and keyboard devices; native SDL2 window and web canvas
 * Runs Doom (doomgeneric, fetched) on top of the kernel
@@ -80,13 +81,13 @@ rv32os/
 │   ├── process/        Process, ProcessManager, ELF Loader                         (kernel)
 │   ├── thread/         Thread, TrapFrame                                           (kernel)
 │   ├── scheduler/      Scheduler and its policies (fair, round-robin)              (kernel)
-│   ├── memory/         VMM, PMM, Swap, Clock replacement, Sv32PageTable             (kernel)
-│   ├── sync/           Futex, WaitQueue, locks                                     (kernel)
+│   ├── memory/         VMM, PMM, Swap, page replacement, Sv32PageTable              (kernel)
+│   ├── sync/           Futex, WaitQueue, locks, Alarm                              (kernel)
 │   ├── syscall/        syscall IDs and handlers                                    (kernel)
-│   └── filesystem/     VFS, on-disk filesystem, console / disk file handles        (kernel)
+│   └── filesystem/     VFS, on-disk filesystem, console / disk file / pipe handles (kernel)
 ├── user/
 │   ├── lib/            start.S, syscall wrappers, minimal libc                     (user)
-│   └── programs/       test1–20.c → programs/*.elf                                 (user)
+│   └── programs/       test programs → programs/*.elf                              (user)
 ├── tests/isa/          bare-metal assembly tests for the machine (-raw)            (tests)
 └── scripts/            cross-compile, kernel check, test runners, user linker.ld   (build)
 ```
@@ -247,7 +248,8 @@ cd web && npm ci && npm run assets && npm run dev
 ## Testing
 ```bash
 CORES=N bash scripts/run_tests.sh       # same with N harts (smp always uses 4)
-bash scripts/run_tests.sh [names]        # 20 programs + test4_eof + stdin_idle + smp
+bash scripts/run_tests.sh [names]        # every test program + test4_eof, doom, smp, stdin_idle
+CORES=4 RUN_ARGS="-shuffle 1" bash scripts/run_tests.sh   # other interleavings of the harts, slower
 bash scripts/run_isa_tests.sh [names]    # bare-metal ISA tests in tests/isa (optional <name>.cores)
 bash scripts/compile_kernel.sh --check   # kernel compiles freestanding, no warnings
 ```
@@ -259,16 +261,19 @@ doomgeneric is GPLv2 and Doom's id Software code is GPL; both are fetched by `sc
 `./rv32os programs/test3.elf -logs`
 ```
 Logs:=======================================
-[LOADER   ] Segment: 0x1000 Size: 28888 Flags: 5
-[LOADER   ] Segment: 0x9000 Size: 4112 Flags: 6
+[LOADER   ] Segment: 0x1000 Size: 32424 Flags: 5
+[LOADER   ] Segment: 0x9000 Size: 4124 Flags: 6
+[MMU      ] Stack Page Allocated: 0x3ffffed
 [LOADER   ] Created Process 0: programs/test3.elf
 [KERNEL   ] rv32os Booting...
 [KERNEL   ] Simulation started...
 [SCHEDULER] Switching to Thread 0 (PID 0)
+[SCHEDULER] Switching to Thread 0 (PID 0)
 [MMU      ] Segment Page Loaded: 0x1000
-[MMU      ] Segment Page Loaded: 0x5000
-[MMU      ] Stack Page Allocated: 0x3fffffc
-[MMU      ] Segment Page Loaded: 0x7000
+[SCHEDULER] Switching to Thread 0 (PID 0)
+[MMU      ] Segment Page Loaded: 0x6000
+[SCHEDULER] Switching to Thread 0 (PID 0)
+[MMU      ] Segment Page Loaded: 0x8000
 [SYSCALL  ] Write called by PID 0
 [SYSCALL  ] Write called by PID 0
 [SYSCALL  ] Write called by PID 0
@@ -279,22 +284,22 @@ Logs:=======================================
 ============================================
             MACHINE STATISTICS              
 ============================================
-User Instructions        :      15584
+User Instructions        :      15586
 Total Syscalls           :          5
 Total Page Faults        :          4
 Total Page Swap Ins      :          0
 Total Page Swap Outs     :          0
-Context Switches         :          1
+Context Switches         :          4
 Disk Reads (4KB)         :         11
 Disk Writes (4KB)        :          0
 Physical Frames Used     :          4
 --------------------------------------------
  Paging Rate: 0.0257% (Faults/Instr)
 ============================================
-Total Instructions       :     365018
-Kernel Instructions      :     349434
- Kernel Share: 95.73% (Kernel/Total)
-Page Table Walks         :          8
+Total Instructions       :     432364
+Kernel Instructions      :     416778
+ Kernel Share: 96.40% (Kernel/Total)
+Page Table Walks         :          7
 ============================================
 ```
 
