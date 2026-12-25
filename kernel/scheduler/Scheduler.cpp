@@ -94,6 +94,8 @@ void Scheduler::charge(Thread* thread)
 
 void Scheduler::makeReady(Thread* thread)
 {
+    // not the uninterruptible waits, one per disk request or busy address space
+    if (thread->getState() == ThreadState::BLOCKED && thread->isInterruptible()) LOG(SCHEDULER, INFO, "Thread " + klib::toString(thread->getTID()) + " (PID " + klib::toString(thread->getProcess()->getPID()) + ") woken");
     this->policy->onReady(thread);
     thread->setState(ThreadState::READY);
     // a hart without a thread (an interrupt in idle) takes the first one itself
@@ -128,5 +130,6 @@ void Scheduler::switchOut()
 {
     checkSpinlocksHeld(1u << LOCK_RANK_SCHEDULER, "Thread switched out with a spinlock held");
     Thread* self = K_PROC_MANAGER->getCurrentThread();
+    if (self->getState() == ThreadState::BLOCKED && self->isInterruptible()) LOG(SCHEDULER, INFO, "Thread " + klib::toString(self->getTID()) + " (PID " + klib::toString(self->getProcess()->getPID()) + ") blocked");
     switchContext(&self->getContext(), &this->hartContexts[CSRAccess::read<CSR_MHARTID>()]);
 }

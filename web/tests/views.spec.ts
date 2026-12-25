@@ -64,7 +64,7 @@ describe("views data layer", () =>
         const log = parseResult(r).log;
         const counts = countSources(log);
         expect(counts.get("LOADER")).toBeGreaterThan(0);
-        expect(counts.has("MMU")).toBe(true);
+        expect(counts.has("VMM")).toBe(true);
         const only = filterLog(log, new Set(["LOADER"]), "");
         expect(only).toHaveLength(counts.get("LOADER")!);
         expect(filterLog(log, new Set(counts.keys()), "created process").every((e) => /created process/i.test(e.raw))).toBe(true);

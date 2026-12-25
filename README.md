@@ -138,24 +138,33 @@ doomgeneric is GPLv2 and Doom's id Software code is GPL; both are fetched by `sc
 `./rv32os programs/test3.elf -logs`
 ```
 Logs:=======================================
-[LOADER   ] Segment: 0x1000 Size: 32424 Flags: 5
-[LOADER   ] Segment: 0x9000 Size: 4124 Flags: 6
-[MMU      ] Stack Page Allocated: 0x3ffffed
-[LOADER   ] Created Process 0: programs/test3.elf
 [KERNEL   ] rv32os Booting...
+[KERNEL   ] Device tree: 32 MB of RAM, 1 hart(s)
+[KERNEL   ] Memory: 7168 frames in the user pool, 884 pages free in the kernel zone
+[KERNEL   ] Filesystem mounted
+[KERNEL   ] Swap: 2048 slots
+[LOADER   ] Segment: 0x1000 Size: 32864 Flags: 5
+[LOADER   ] Segment: 0xa000 Size: 4124 Flags: 6
+[VMM      ] Stack Page Allocated: 0x3ffffed (PID 0)
+[LOADER   ] Created Process 0: programs/test3.elf
+[KERNEL   ] Interrupt 1 (disk) routed to hart 0
+[KERNEL   ] Interrupt 10 (UART) routed to hart 0
+[KERNEL   ] Interrupt 11 (RTC) routed to hart 0
+[KERNEL   ] Hart 0 enters the scheduler
 [SCHEDULER] Switching to Thread 0 (PID 0)
 [SCHEDULER] Switching to Thread 0 (PID 0)
-[MMU      ] Segment Page Loaded: 0x1000
+[VMM      ] Segment Page Loaded: 0x1000 (PID 0)
 [SCHEDULER] Switching to Thread 0 (PID 0)
-[MMU      ] Segment Page Loaded: 0x6000
+[VMM      ] Segment Page Loaded: 0x6000 (PID 0)
 [SCHEDULER] Switching to Thread 0 (PID 0)
-[MMU      ] Segment Page Loaded: 0x8000
+[VMM      ] Segment Page Loaded: 0x8000 (PID 0)
 [SYSCALL  ] Write called by PID 0
 [SYSCALL  ] Write called by PID 0
 [SYSCALL  ] Write called by PID 0
 [SYSCALL  ] Write called by PID 0
 [KERNEL   ] Process 0 (Group Exit) terminated with code 67
 [SCHEDULER] All threads terminated.
+[KERNEL   ] Shutting down with exit code 0
 
 ============================================
             MACHINE STATISTICS              
@@ -172,9 +181,9 @@ Physical Frames Used     :          4
 --------------------------------------------
  Paging Rate: 0.0257% (Faults/Instr)
 ============================================
-Total Instructions       :     432364
-Kernel Instructions      :     416778
- Kernel Share: 96.40% (Kernel/Total)
+Total Instructions       :     720896
+Kernel Instructions      :     705310
+ Kernel Share: 97.84% (Kernel/Total)
 Page Table Walks         :          7
 ============================================
 ```

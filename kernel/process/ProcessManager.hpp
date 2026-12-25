@@ -47,6 +47,8 @@ private:
     static bool hasLiveThread(Process* process, const Thread* except = nullptr);
     // to the first live thread, waking it from an interruptible sleep; the lock held
     static void postSignals(Process* process, Word signals, const Thread* except = nullptr);
+    // the default action of a signal, the lock held
+    void endBySignal(Process* process, int signum);
     // returns with the lock held
     void finishProcess(Process* process);
 };

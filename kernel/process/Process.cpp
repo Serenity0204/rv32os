@@ -1,7 +1,9 @@
 #include "Process.hpp"
 #include "CSRAccess.hpp"
+#include "Format.hpp"
 #include "KernelAlias.hpp"
 #include "KernelHeap.hpp"
+#include "Logger.hpp"
 #include "SharedMemory.hpp"
 
 Spinlock Process::releaseLock(LOCK_RANK_LEAF);
@@ -253,7 +255,11 @@ Addr Process::mmap(Word length, Word prot, Word flags, int fd, int offset)
     if (room) this->pcb->areas.push_back({start, start + size, prot, file, file == nullptr ? 0 : static_cast<size_t>(offset)});
     this->unlockSpace();
 
-    if (room) return start;
+    if (room)
+    {
+        LOG(VMM, INFO, "PID " + klib::toString(this->getPID()) + " mmap " + klib::toHex(start) + ", " + klib::toString(size) + " bytes" + (file == nullptr ? " (anonymous)" : " (file)"));
+        return start;
+    }
     if (file != nullptr) file->release();
     return MAP_FAILED;
 }
@@ -314,6 +320,7 @@ bool Process::munmap(Addr addr, Word length)
     this->freePages(addr / KERNEL_PAGE_SIZE, end / KERNEL_PAGE_SIZE);
     this->unlockSpace();
 
+    LOG(VMM, INFO, "PID " + klib::toString(this->getPID()) + " munmap " + klib::toHex(addr) + ", " + klib::toString(end - addr) + " bytes");
     // closing may sleep
     for (FileHandleInterface* file : dropped) file->release();
     return true;

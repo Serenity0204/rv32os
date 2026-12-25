@@ -15,10 +15,8 @@ enum class LogSource
     KERNEL,
     SCHEDULER,
     SYSCALL,
-    MMU,
-    LOADER,
-    CPU,
-    INTERRUPT
+    VMM,
+    LOADER
 };
 
 class Logger
@@ -46,17 +44,11 @@ public:
         case LogSource::SYSCALL:
             sourceStr = "[SYSCALL  ]";
             break;
-        case LogSource::MMU:
-            sourceStr = "[MMU      ]";
+        case LogSource::VMM:
+            sourceStr = "[VMM      ]";
             break;
         case LogSource::LOADER:
             sourceStr = "[LOADER   ]";
-            break;
-        case LogSource::CPU:
-            sourceStr = "[CPU      ]";
-            break;
-        case LogSource::INTERRUPT:
-            sourceStr = "[INTERRUPT]";
             break;
         }
 

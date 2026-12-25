@@ -142,7 +142,7 @@ int ProcessManager::fork()
         K_SCHEDULER->makeReady(thread);
     }
 
-    LOG(LOADER, INFO, "Forked Process " + klib::toString(pid) + " from " + klib::toString(parent->getPID()));
+    LOG(SYSCALL, INFO, "Process " + klib::toString(parent->getPID()) + " forked Process " + klib::toString(pid));
     return pid;
 }
 
@@ -175,8 +175,15 @@ void ProcessManager::sendSignal(Process* process, int signum)
     Addr handler = process->getSignalHandler(signum);
     if (handler == SIGNAL_IGNORE) return;
     // SIGKILL never has another disposition
-    if (handler == SIGNAL_DEFAULT) this->endProcessLocked(process, 128 + signum, ProcessEnd::Kill);
+    if (handler == SIGNAL_DEFAULT) this->endBySignal(process, signum);
     else ProcessManager::postSignals(process, 1u << signum);
+}
+
+void ProcessManager::endBySignal(Process* process, int signum)
+{
+    // SIGKILL says it itself; and another line would make kill outlast a quantum
+    if (signum != SIGNAL_KILL) LOG(KERNEL, INFO, "Signal " + klib::toString(signum) + " ends Process " + klib::toString(process->getPID()) + " (default action)");
+    this->endProcessLocked(process, 128 + signum, ProcessEnd::Kill);
 }
 
 void ProcessManager::postSignals(Process* process, Word signals, const Thread* except)
@@ -219,8 +226,12 @@ void ProcessManager::deliverSignal()
         // may have changed since the signal was sent
         Addr handler = process->getSignalHandler(signum);
         if (handler == SIGNAL_IGNORE) continue;
-        if (handler == SIGNAL_DEFAULT) this->endProcessLocked(process, 128 + signum, ProcessEnd::Kill);
-        else self->enterHandler(signum, handler, process->getSignalTrampoline());
+        if (handler == SIGNAL_DEFAULT) this->endBySignal(process, signum);
+        else
+        {
+            self->enterHandler(signum, handler, process->getSignalTrampoline());
+            LOG(KERNEL, INFO, "Thread " + klib::toString(self->getTID()) + " (PID " + klib::toString(process->getPID()) + ") enters its handler for signal " + klib::toString(signum));
+        }
         return;
     }
 }
@@ -241,7 +252,6 @@ void ProcessManager::exitThread(int exitCode)
     }
     if (joiner != nullptr)
     {
-        LOG(SYSCALL, INFO, "Thread " + klib::toString(self->getTID()) + " waking up Joiner " + klib::toString(joiner->getTID()));
         self->getJoinWaiters().wakeAll(static_cast<Word>(exitCode));
         self->setHasBeenJoined(true);
     }

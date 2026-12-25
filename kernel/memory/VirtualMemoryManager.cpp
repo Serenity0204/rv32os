@@ -22,6 +22,19 @@ static bool isOwner(Word owners, int pid)
     return (owners & (1u << pid)) != 0;
 }
 
+// for the log
+static klib::String ownerList(Word owners)
+{
+    klib::String list;
+    for (int pid = 0; pid < MAX_PROCESS; ++pid)
+    {
+        if (!isOwner(owners, pid)) continue;
+        if (!list.empty()) list += ",";
+        list += klib::toString(pid);
+    }
+    return list;
+}
+
 // reads and clears the A bit of every owner
 static bool wasAccessed(Word owners, Addr vpn)
 {
@@ -99,7 +112,7 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     // beyond what is paged in on demand: shared memory is always resident, so a fault there is never served
     if (SharedMemory::contains(faultAddr) || faultAddr >= VIRTUAL_MEMORY_SIZE)
     {
-        LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTID()) + " (PID " + klib::toString(process->getPID()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
+        LOG(VMM, ERROR, "Thread " + klib::toString(currentThread->getTID()) + " (PID " + klib::toString(process->getPID()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
         return false;
     }
 
@@ -109,7 +122,7 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     // faulting when the pte clearly still exists, it's a permission error
     if (it != pageTable->end() && it->second.valid)
     {
-        LOG(KERNEL, ERROR, "Protection Fault: Thread " + klib::toString(currentThread->getTID()) + " tried to access protected " + klib::toHex(faultAddr));
+        LOG(VMM, ERROR, "Protection Fault: Thread " + klib::toString(currentThread->getTID()) + " tried to access protected " + klib::toHex(faultAddr));
         return false;
     }
 
@@ -140,7 +153,7 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     if (fault == Fault::NoFrame) return true;
 
     // If it's not stack, it's a real crash (SegFault), return false to let the handler handle it
-    LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTID()) + " (PID " + klib::toString(process->getPID()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
+    LOG(VMM, ERROR, "Thread " + klib::toString(currentThread->getTID()) + " (PID " + klib::toString(process->getPID()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
     return false;
 }
 
@@ -150,7 +163,7 @@ VirtualMemoryManager::Fault VirtualMemoryManager::handleSwapIn(Process* proc, Ad
     if (it == proc->getPageTable()->end()) return Fault::NotMine;
     if (it->second.swapped && !it->second.valid)
     {
-        LOG(MMU, INFO, "Swap-In VPN " + klib::toHex(vpn));
+        LOG(VMM, INFO, "Swap-In VPN " + klib::toHex(vpn) + " (PID " + klib::toString(proc->getPID()) + ")");
         Addr newPAddr = this->allocateFrame(proc->getPID(), vpn, false);
         if (newPAddr == 0) return Fault::NoFrame;
         // the eviction for the frame may have moved the entry
@@ -195,11 +208,11 @@ VirtualMemoryManager::Fault VirtualMemoryManager::handleStackGrowth(Process* pro
         pte.valid = true;
         pte.canRead = true;
         pte.canWrite = true;
-        LOG(MMU, DEBUG, "Stack Page Allocated: " + klib::toHex(faultAddr));
+        LOG(VMM, DEBUG, "Stack Page Allocated: " + klib::toHex(faultAddr) + " (PID " + klib::toString(proc->getPID()) + ")");
         return Fault::Done;
     }
 
-    LOG(MMU, WARNING, "Stack Overflow / Guard Page Hit at " + klib::toHex(faultAddr));
+    LOG(VMM, WARNING, "Stack Overflow / Guard Page Hit at " + klib::toHex(faultAddr) + " (PID " + klib::toString(proc->getPID()) + ")");
     return Fault::NotMine;
 }
 
@@ -214,7 +227,7 @@ VirtualMemoryManager::Fault VirtualMemoryManager::handleHeapGrowth(Process* proc
         pte.valid = true;
         pte.canRead = true;
         pte.canWrite = true;
-        LOG(MMU, DEBUG, "Heap Page Allocated: " + klib::toHex(faultAddr));
+        LOG(VMM, DEBUG, "Heap Page Allocated: " + klib::toHex(faultAddr) + " (PID " + klib::toString(proc->getPID()) + ")");
         return Fault::Done;
     }
     return Fault::NotMine;
@@ -266,7 +279,7 @@ VirtualMemoryManager::Fault VirtualMemoryManager::handleLazyLoading(Process* pro
         buffer.resize(count);
         if (file == nullptr || file->readAt(filePos, buffer.data(), count) != static_cast<int>(count))
         {
-            LOG(MMU, ERROR, "Lazy load failed to read " + proc->getName() + " at offset " + klib::toString(filePos));
+            LOG(VMM, ERROR, "Lazy load failed to read " + proc->getName() + " at offset " + klib::toString(filePos));
             continue;
         }
         PhysMem::copyIn(paddr + static_cast<Addr>(from - pageStart), buffer.data(), count);
@@ -276,7 +289,7 @@ VirtualMemoryManager::Fault VirtualMemoryManager::handleLazyLoading(Process* pro
     pte.ppn = paddr >> 12;
     pte.valid = true;
 
-    LOG(MMU, DEBUG, "Segment Page Loaded: " + klib::toHex(pageStartVAddr));
+    LOG(VMM, DEBUG, "Segment Page Loaded: " + klib::toHex(pageStartVAddr) + " (PID " + klib::toString(proc->getPID()) + ")");
     return Fault::Done;
 }
 
@@ -302,7 +315,7 @@ VirtualMemoryManager::Fault VirtualMemoryManager::handleMapping(Process* proc, A
     pte.canRead = (area->prot & (PROT_READ | PROT_WRITE)) != 0;
     pte.canWrite = (area->prot & PROT_WRITE) != 0;
     pte.canExecute = (area->prot & PROT_EXEC) != 0;
-    LOG(MMU, DEBUG, "Mapped Page Loaded: " + klib::toHex(faultAddr));
+    LOG(VMM, DEBUG, "Mapped Page Loaded: " + klib::toHex(faultAddr) + " (PID " + klib::toString(proc->getPID()) + ")");
     return Fault::Done;
 }
 
@@ -325,7 +338,7 @@ Addr VirtualMemoryManager::takeFrame(int pid, bool zero)
     // full, must evict and try again: another thread may take a freed frame first
     while (!info.status)
     {
-        LOG(MMU, WARNING, "RAM Full. Evicting...");
+        LOG(VMM, WARNING, "No free frame for PID " + klib::toString(pid) + ", evicting");
         if (!this->evictPage())
         {
             Process* process = K_PROC_MANAGER->processList[pid];
@@ -399,6 +412,7 @@ bool VirtualMemoryManager::breakSharing(Process* process, Addr vpn)
         K_PRP->onFree(old);
         K_PMM->freeFrame(shared);
     }
+    LOG(VMM, INFO, "Copy-on-write: PID " + klib::toString(pid) + " got its own copy of VPN " + klib::toHex(vpn));
     return true;
 }
 
@@ -452,6 +466,7 @@ void VirtualMemoryManager::killLargestProcess()
     }
     if (largest == nullptr) PANIC("Out of memory and no process to kill!");
 
+    LOG(VMM, WARNING, "Out of memory: killing PID " + klib::toString(largest->getPID()) + " (" + largest->getName() + ")");
     klib::kprintf("[KERNEL] Out of memory: killed PID %d (%s), %u KB.\n", largest->getPID(), largest->getName().c_str(), static_cast<unsigned>(most * (KERNEL_PAGE_SIZE / 1024)));
     K_PROC_MANAGER->endProcessLocked(largest, KILLED_EXIT_CODE, ProcessEnd::Kill);
 }
@@ -479,13 +494,13 @@ void VirtualMemoryManager::evictFrame(size_t victimIndex, int slot)
     if (drop)
     {
         // read only section or clean page
-        LOG(MMU, INFO, "Evicting CLEAN(CODE) page (Dropping) VPN " + klib::toHex(vpn));
+        LOG(VMM, INFO, "Evicting clean page (dropping) VPN " + klib::toHex(vpn) + " (PID " + ownerList(owners) + ")");
         K_SWAP->freeSlot(slot);
     }
     else
     {
         // data, stack
-        LOG(MMU, INFO, "Evicting DATA page (Swapping) VPN " + klib::toHex(vpn));
+        LOG(VMM, INFO, "Evicting dirty page (swapping out) VPN " + klib::toHex(vpn) + " (PID " + ownerList(owners) + ")");
         K_SWAP->shareSlot(slot, users - 1);
         K_SWAP->writeSlot(slot, paddr);
         STATS.incSwapOuts();
@@ -518,6 +533,9 @@ void VirtualMemoryManager::mapPage(Process* process, Addr vpn, PTE& pte)
     Word old = hwPageTable->map(vpn, pte.ppn, pte.canRead, pte.canWrite && !this->isShared(pte), pte.canExecute);
     if ((old & PTE_V) && (old & PTE_D)) pte.dirty = true;
     CSRAccess::sfenceVMA(vpn << 12, static_cast<Word>(process->getPID()));
+    // the same frame as before, no longer read-only: nobody shares it any more
+    if ((old & PTE_V) && !(old & PTE_W) && (old >> PTE_PPN_SHIFT) == pte.ppn && pte.canWrite && !this->isShared(pte))
+        LOG(VMM, DEBUG, "Page writable again: VPN " + klib::toHex(vpn) + " (PID " + klib::toString(process->getPID()) + ")");
 }
 
 void VirtualMemoryManager::unmapPage(Process* process, Addr vpn, PTE& pte)

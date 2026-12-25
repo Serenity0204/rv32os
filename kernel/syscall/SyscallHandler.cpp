@@ -164,7 +164,7 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     }
 
     // target still running, block the current thread
-    LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " blocking for Thread " + klib::toString(targetThreadTID));
+    LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(process->getPID()) + ") waits for Thread " + klib::toString(targetThreadTID));
 
     // the target wakes us with its exit code
     Word exitCode = 0;
@@ -657,6 +657,7 @@ SyscallResult SyscallHandler::handleFork(const SyscallContext&)
     SyscallResult result;
 
     result.returnValue = static_cast<Word>(K_PROC_MANAGER->fork());
+    if (result.returnValue == static_cast<Word>(-1)) LOG(SYSCALL, ERROR, "Fork failed");
     return result;
 }
 
@@ -810,7 +811,7 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
             }
 
             // if process still running
-            LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " BLOCKED waiting for PID " + klib::toString(targetPID));
+            LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(current->getProcess()->getPID()) + ") waits for Process " + klib::toString(targetPID));
             // the exiting process wakes us with its exit code, so a recycled PID can never be joined by mistake
             if (!K_PROC_MANAGER->processList[targetPID]->getExitWaiters().sleep(ProcessManager::lock, &exitCode)) return result;
         }
@@ -890,6 +891,7 @@ SyscallResult SyscallHandler::handleSigreturn(const SyscallContext&)
         return result;
     }
     current->leaveHandler();
+    LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(current->getProcess()->getPID()) + ") returns from its signal handler");
     result.keepFrame = true;
     return result;
 }

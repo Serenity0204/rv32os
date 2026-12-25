@@ -62,10 +62,10 @@ describe("parseLog", () =>
 {
     it("splits tag, level and message", () =>
     {
-        const log = parseLog("[KERNEL   ] Booting\n[MMU      ] WARN: low memory\n[SCHEDULER] ERROR: bad thread\n\nstray text\n");
+        const log = parseLog("[KERNEL   ] Booting\n[VMM      ] WARN: low memory\n[SCHEDULER] ERROR: bad thread\n\nstray text\n");
         expect(log.map((e) => [e.source, e.level, e.message])).toEqual([
             ["KERNEL", "info", "Booting"],
-            ["MMU", "warn", "low memory"],
+            ["VMM", "warn", "low memory"],
             ["SCHEDULER", "error", "bad thread"],
             ["OTHER", "info", "stray text"],
         ]);

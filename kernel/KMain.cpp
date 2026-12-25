@@ -54,6 +54,7 @@ static void readDeviceTree()
     if (numHarts > MAX_HARTS) numHarts = MAX_HARTS;
 
     Logger::getInstance().setEnabled(DeviceTree::hasChosen("rv32os,logs"));
+    LOG(KERNEL, INFO, "rv32os Booting...");
 
     // the tree sits in the frame pool: copy the program list before any frame is handed out
     while (numPrograms < MAX_PROCESS)
@@ -62,6 +63,7 @@ static void readDeviceTree()
         if (name == nullptr) break;
         programs[numPrograms++] = name;
     }
+    LOG(KERNEL, INFO, "Device tree: " + klib::toString(ramSize / (1024 * 1024)) + " MB of RAM, " + klib::toString(numHarts) + " hart(s)");
 }
 
 static void init(Addr deviceTree)
@@ -93,10 +95,13 @@ static void loadBootPrograms()
 static void routeInterrupts()
 {
     const Word sources[] = {DISK_HAL->getInterrupt(), UART_HAL->getInterrupt(), RTC_HAL->getInterrupt()};
+    static const char* const names[] = {"disk", "UART", "RTC"};
     Word hart = 0;
-    for (Word source : sources)
+    for (size_t i = 0; i < 3; ++i)
     {
+        Word source = sources[i];
         PLIC_HAL->enable(source, hart);
+        LOG(KERNEL, INFO, "Interrupt " + klib::toString(source) + " (" + names[i] + ") routed to hart " + klib::toString(hart));
         hart = (hart + 1) % numHarts;
     }
 }
@@ -115,14 +120,13 @@ static void routeInterrupts()
     CSRAccess::write<CSR_MIE>(MIP_MTIP | MIP_MEIP);
     routeInterrupts();
 
-    LOG(KERNEL, INFO, "rv32os Booting...");
-
     if (numHarts > 1)
     {
         __atomic_store_n(&smpRelease, 1, __ATOMIC_RELEASE);
         for (Word h = 1; h < numHarts; ++h) CLINT_HAL->wakeHart(h);
     }
     Kernel::endQuantum();
+    LOG(KERNEL, INFO, "Hart 0 enters the scheduler");
     K_SCHEDULER->run();
 }
 
@@ -133,12 +137,13 @@ extern "C" void kmain(Word, Addr deviceTree)
     start();
 }
 
-extern "C" void ksecondary(Word)
+extern "C" void ksecondary(Word hart)
 {
     CSRAccess::write<CSR_MSTATUS>(CSRAccess::read<CSR_MSTATUS>() & ~MSTATUS_MPP);
 
     CSRAccess::write<CSR_MIE>(MIP_MTIP | MIP_MEIP);
 
     Kernel::endQuantum();
+    LOG(KERNEL, INFO, "Hart " + klib::toString(hart) + " enters the scheduler");
     K_SCHEDULER->run();
 }

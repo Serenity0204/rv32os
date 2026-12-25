@@ -1,5 +1,6 @@
 #include "Kernel.hpp"
 #include "Alarm.hpp"
+#include "BuddyAllocator.hpp"
 #include "CSRAccess.hpp"
 #include "Format.hpp"
 #include "HAL.hpp"
@@ -53,6 +54,7 @@ void Kernel::initKernelSubsystem(HAL* hal, Addr ramSize)
     // init kernel subsystem
     Kernel::pmm = new PhysicalMemoryManager();
     Kernel::pmm->init(ramSize);
+    LOG(KERNEL, INFO, "Memory: " + klib::toString(Kernel::pmm->getTotalFrames()) + " frames in the user pool, " + klib::toString(BuddyAllocator::freePages(BuddyAllocator::Zone::Kernel)) + " pages free in the kernel zone");
 
     Kernel::procManager = new ProcessManager();
     Kernel::scheduler = new Scheduler();
@@ -64,7 +66,9 @@ void Kernel::initKernelSubsystem(HAL* hal, Addr ramSize)
     Kernel::pageReplacementPolicy->init(Kernel::pmm->getTotalFrames());
     Kernel::vfs = new VFSImpl(DISK_HAL);
     if (!Kernel::vfs->mount()) PANIC("No filesystem on the disk!");
+    LOG(KERNEL, INFO, "Filesystem mounted");
     Kernel::swap = new SwapManager(DISK_HAL, NUM_DISK_BLOCKS, NUM_SWAP_BLOCKS);
+    LOG(KERNEL, INFO, "Swap: " + klib::toString(NUM_SWAP_BLOCKS) + " slots");
 }
 
 TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)
@@ -176,6 +180,7 @@ void Kernel::wakeIdleHarts()
 
 void Kernel::shutdown(Word exitCode)
 {
+    LOG(KERNEL, INFO, "Shutting down with exit code " + klib::toString(exitCode));
     STATS.printSummary();
     SYSCON_HAL->halt(exitCode);
 }
@@ -270,7 +275,7 @@ PTE* Kernel::resolvePage(Thread* current, Addr addr, AccessType access)
         else if (access == AccessType::Execute) allowed = pte.canExecute;
         if (!allowed)
         {
-            LOG(KERNEL, ERROR, "Protection Fault: Thread " + klib::toString(current->getTID()) + " tried to access protected " + klib::toHex(addr));
+            LOG(VMM, ERROR, "Protection Fault: Thread " + klib::toString(current->getTID()) + " tried to access protected " + klib::toHex(addr));
             return nullptr;
         }
 
