@@ -66,7 +66,7 @@ foreach(SOURCE_FILE ${PROGRAM_SOURCES})
     add_custom_command(
         OUTPUT ${OUTPUT_FILE}
         COMMAND ${CMAKE_SOURCE_DIR}/scripts/compile.sh ${SOURCE_FILE}
-        DEPENDS ${SOURCE_FILE} ${USER_LIB_FILES}
+        DEPENDS ${SOURCE_FILE} ${USER_LIB_FILES} ${CMAKE_SOURCE_DIR}/scripts/compile.sh
         COMMENT "[PROGRAM] Compiling ${NAME_WE}.c"
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     )

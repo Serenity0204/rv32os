@@ -56,7 +56,8 @@ INCLUDE_DIRS="$INCLUDE_DIRS -I$GCCINC"
 
 # Flags
 CFLAGS="-march=rv32ima -mabi=ilp32 -c -nostdlib -nostdinc -fno-builtin -mno-relax"
-LDFLAGS="-m elf32lriscv -T scripts/linker.ld -nostdlib"
+# -S: the debug info of libgcc would triple every program, and the disk is small (doom leaves little of it)
+LDFLAGS="-m elf32lriscv -T scripts/linker.ld -nostdlib -S"
 
 echo "--- Building $SOURCE_FILE in directory: $DIR_NAME ---"
 # Step 1: Compile Helpers (start.S, syscalls.c, stdio.c, stdlib.c, string/file/ctype/math)
