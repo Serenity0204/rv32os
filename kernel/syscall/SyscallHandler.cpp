@@ -10,6 +10,7 @@
 #include "Logger.hpp"
 #include "PhysMem.hpp"
 #include "Pipe.hpp"
+#include "SharedMemory.hpp"
 #include "Stats.hpp"
 #include "Utility.hpp"
 #include "Vector.hpp"
@@ -72,6 +73,10 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handlePipe(ctx);
     case SyscallID::SYS_CREATE_PROCESS_IO:
         return this->handleCreateProcessIO(ctx);
+    case SyscallID::SYS_SHM_MAP:
+        return this->handleShmMap(ctx);
+    case SyscallID::SYS_SHM_UNMAP:
+        return this->handleShmUnmap(ctx);
     default:
     {
         LOG(SYSCALL, ERROR, "Unimplemented syscall id: " + klib::toString((int)ctx.id));
@@ -664,6 +669,25 @@ SyscallResult SyscallHandler::handleCreateProcessIO(const SyscallContext& ctx)
     int createdPID = Loader::loadELF(filename, in, out);
     if (createdPID == -1) LOG(SYSCALL, ERROR, "Create process failed for file: " + filename);
     result.returnValue = static_cast<Word>(createdPID);
+    return result;
+}
+
+SyscallResult SyscallHandler::handleShmMap(const SyscallContext& ctx)
+{
+    SyscallResult result;
+
+    klib::String name;
+    if (!Kernel::readGuestString(ctx.arg0, name, MAX_FILE_NAME_LENGTH)) return result;
+    result.returnValue = SharedMemory::map(K_PROC_MANAGER->getCurrentThread()->getProcess(), name, ctx.arg1);
+    return result;
+}
+
+SyscallResult SyscallHandler::handleShmUnmap(const SyscallContext& ctx)
+{
+    SyscallResult result;
+
+    bool ok = SharedMemory::unmap(K_PROC_MANAGER->getCurrentThread()->getProcess(), ctx.arg0);
+    result.returnValue = static_cast<Word>(ok ? 0 : -1);
     return result;
 }
 

@@ -17,6 +17,10 @@ public:
     // the hardware D bit goes into pte.dirty first
     void unmapPage(Process* process, Addr vpn, PTE& pte);
 
+    // a frame that no policy knows about, so it is never evicted until it is registered
+    // the caller holds the address space lock of the process pid, the return is as for allocateFrame
+    Addr takeFrame(int pid, bool zero = true);
+
 private:
     bool handleSwapIn(Process* proc, Addr vpn);
     bool handleStackGrowth(Process* proc, Addr faultAddr, Addr vpn);

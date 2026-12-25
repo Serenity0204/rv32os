@@ -138,6 +138,16 @@ int kill(int pid)
     return syscall(SYS_KILL, pid);
 }
 
+void* shm_map(const char* name, unsigned int size)
+{
+    return (void*)syscall(SYS_SHM_MAP, (int)name, (int)size);
+}
+
+int shm_unmap(void* addr)
+{
+    return syscall(SYS_SHM_UNMAP, (int)addr);
+}
+
 int futex_wait(int* addr, int expected)
 {
     return syscall(SYS_FUTEX_WAIT, (int)addr, expected);

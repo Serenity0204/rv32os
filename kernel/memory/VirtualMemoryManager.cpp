@@ -50,8 +50,8 @@ bool VirtualMemoryManager::handlePageFault(Thread* currentThread, Addr faultAddr
     Process* process = currentThread->getProcess();
     Addr vpn = faultAddr >> 12;
 
-    // beyond the user address space: the page table pool only covers VIRTUAL_MEMORY_SIZE
-    if (faultAddr >= VIRTUAL_MEMORY_SIZE)
+    // beyond what is paged in on demand: shared memory is always resident, so a fault there is never served
+    if (faultAddr >= SHM_BASE)
     {
         LOG(KERNEL, ERROR, "Thread " + klib::toString(currentThread->getTID()) + " (PID " + klib::toString(process->getPID()) + ")" + " causes Segmentation Fault: Invalid access at " + klib::toHex(faultAddr));
         return false;
@@ -230,6 +230,18 @@ bool VirtualMemoryManager::handleLazyLoading(Process* proc, Addr faultAddr, Addr
 
 Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
 {
+    Addr paddr = this->takeFrame(pid, zero);
+    if (paddr == 0) return 0;
+    size_t index = K_PMM->getFrameIndex(paddr);
+    K_PMM->registerFrameOwner(index, vpn, pid);
+    K_PRP->onAllocate(index);
+    // a zeroed frame is a new page, a swapped in one was counted already
+    if (zero) K_PROC_MANAGER->processList[pid]->addPage();
+    return paddr;
+}
+
+Addr VirtualMemoryManager::takeFrame(int pid, bool zero)
+{
     FrameAllocInfo info = K_PMM->allocateFrame();
 
     // full, must evict and try again: another thread may take a freed frame first
@@ -252,13 +264,7 @@ Addr VirtualMemoryManager::allocateFrame(int pid, Addr vpn, bool zero)
 
     // zero every fresh frame so no stale data of other processes leaks (swap-in overwrites the whole frame)
     if (zero) PhysMem::zero(info.paddr, KERNEL_PAGE_SIZE);
-
-    size_t index = K_PMM->getFrameIndex(info.paddr);
-    K_PMM->registerFrameOwner(index, vpn, pid);
-    K_PRP->onAllocate(index);
     STATS.incAllocatedFrames();
-    // a zeroed frame is a new page, a swapped in one was counted already
-    if (zero) K_PROC_MANAGER->processList[pid]->addPage();
     return info.paddr;
 }
 

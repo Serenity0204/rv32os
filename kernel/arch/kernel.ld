@@ -8,7 +8,7 @@ KERNEL_STACK_SIZE = 64K;
 /* one stack per hart: MAX_HARTS in platform/Platform.hpp */
 KERNEL_STACKS = 4;
 /* hardware page table pages (kernel/memory/Sv32PageTable.cpp): PAGE_TABLE_POOL_PAGES in kernel/common/Common.hpp */
-PAGE_TABLE_POOL_SIZE = 136 * 4K;
+PAGE_TABLE_POOL_SIZE = 168 * 4K;
 
 SECTIONS
 {

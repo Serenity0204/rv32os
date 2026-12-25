@@ -20,9 +20,13 @@ const size_t FRAME_POOL_KB = 4096;
 const Addr FRAME_POOL_SIZE = FRAME_POOL_KB * 1024;
 const Addr FRAME_POOL_BASE = MEMORY_BASE + MEMORY_SIZE - FRAME_POOL_SIZE;
 
-// Currently 64 MB Virtual Space
-const size_t VIRTUAL_RAM_MB = 64;
-const Addr VIRTUAL_MEMORY_SIZE = VIRTUAL_RAM_MB * 1024 * 1024;
+// the user address space: 64 MB for the ELF, heap and stacks, then a fixed range of each shared memory object
+const size_t PRIVATE_RAM_MB = 64;
+const Addr PRIVATE_MEMORY_SIZE = PRIVATE_RAM_MB * 1024 * 1024;
+const Addr SHM_BASE = PRIVATE_MEMORY_SIZE;
+const size_t SHM_MAX_OBJECTS = 16;
+const Addr SHM_OBJECT_SIZE = 1024 * 1024;
+const Addr VIRTUAL_MEMORY_SIZE = SHM_BASE + SHM_MAX_OBJECTS * SHM_OBJECT_SIZE;
 
 // hardware page table pages: a root per process plus one second level table per 4MB of user space (must match kernel.ld)
 const size_t PAGE_TABLE_POOL_PAGES = MAX_PROCESS * (1 + VIRTUAL_MEMORY_SIZE / (4 * 1024 * 1024));
@@ -31,18 +35,18 @@ const size_t PAGE_TABLE_POOL_PAGES = MAX_PROCESS * (1 + VIRTUAL_MEMORY_SIZE / (4
 // STACK LAYOUT
 // ============================================================================
 // Stack 32 mb, grows top to down
-const Addr STACK_TOP = VIRTUAL_MEMORY_SIZE;
-const Addr STACK_REGION_BOTTOM = VIRTUAL_MEMORY_SIZE / 2;
+const Addr STACK_TOP = PRIVATE_MEMORY_SIZE;
+const Addr STACK_REGION_BOTTOM = PRIVATE_MEMORY_SIZE / 2;
 
 // Main Thread gets fixed 25%, what child gets depending on the num of threads
-const Addr MAIN_STACK_SIZE = VIRTUAL_MEMORY_SIZE / 4;
-const Addr THREAD_STACK_SIZE = ((VIRTUAL_MEMORY_SIZE / 4) / (MAX_THREADS - 1)) - GUARD_PAGE_SIZE;
+const Addr MAIN_STACK_SIZE = PRIVATE_MEMORY_SIZE / 4;
+const Addr THREAD_STACK_SIZE = ((PRIVATE_MEMORY_SIZE / 4) / (MAX_THREADS - 1)) - GUARD_PAGE_SIZE;
 
 // ============================================================================
 // HEAP LAYOUT
 // ============================================================================
 // First 16mb is elf, heap start at 16mb, grows upward till 32mb
-const Addr HEAP_START = VIRTUAL_MEMORY_SIZE / 4;
+const Addr HEAP_START = PRIVATE_MEMORY_SIZE / 4;
 const Addr HEAP_MAX_LIMIT = STACK_REGION_BOTTOM;
 
 // scheduling: nice values, a lower one gets a bigger share

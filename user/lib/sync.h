@@ -2,6 +2,8 @@
 #define SYNC_H
 
 // Synchronisation on futexes: nothing enters the kernel unless a thread has to sleep or to be woken.
+// Across processes (in shm_map memory) a sem_t with value 1 is the lock to use: the owner of a mtx_t, and so of
+// what is built on one, is only unique inside a process.
 // All-zero memory is a free mutex, rwlock or condition variable and an empty semaphore; barriers need barrier_init.
 #include "stddef.h"
 #include "syscall.h"

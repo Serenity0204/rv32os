@@ -2,6 +2,7 @@
 #include "CSRAccess.hpp"
 #include "KernelAlias.hpp"
 #include "KernelHeap.hpp"
+#include "SharedMemory.hpp"
 
 Spinlock Process::releaseLock(LOCK_RANK_LEAF);
 Word Process::releases = 0;
@@ -221,12 +222,15 @@ void Process::wipeMemory()
     this->pcb->hwPageTable->clear();
     CSRAccess::sfenceVMAASID(static_cast<Word>(this->pcb->pid));
 
-    for (auto const& [vpn, pte] : *this->pcb->pageTable) Process::freePage(pte);
+    // the frames of shared memory belong to its objects
+    for (auto const& [vpn, pte] : *this->pcb->pageTable)
+        if (!SharedMemory::contains(vpn * KERNEL_PAGE_SIZE)) Process::freePage(pte);
 
     // clear the page table so every frame and slot is freed only once
     this->pcb->pageTable->clear();
     this->pcb->pages = 0;
     this->unlockSpace();
+    SharedMemory::detachAll(this->pcb->pid);
 }
 
 void Process::claim(const klib::String& newName)

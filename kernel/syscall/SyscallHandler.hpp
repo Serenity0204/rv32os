@@ -39,6 +39,10 @@ private:
     SyscallResult handlePipe(const SyscallContext& ctx);
     SyscallResult handleCreateProcessIO(const SyscallContext& ctx);
 
+    // shared memory
+    SyscallResult handleShmMap(const SyscallContext& ctx);
+    SyscallResult handleShmUnmap(const SyscallContext& ctx);
+
     // giving up the hart
     SyscallResult handleSleep(const SyscallContext& ctx);
     SyscallResult handleYield(const SyscallContext& ctx);

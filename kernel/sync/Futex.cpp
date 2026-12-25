@@ -2,6 +2,7 @@
 #include "KernelAlias.hpp"
 #include "Process.hpp"
 #include "Scheduler.hpp"
+#include "SharedMemory.hpp"
 #include "Thread.hpp"
 
 WaitQueue Futex::queues[Futex::BUCKETS];
@@ -9,6 +10,8 @@ Spinlock Futex::lock(LOCK_RANK_FUTEX);
 
 FutexKey Futex::key(const Process* process, Addr addr)
 {
+    // a shared word has the same address in every process that maps it
+    if (SharedMemory::contains(addr)) return {-1, addr};
     // virtual address: it stays the same when the page is swapped out
     return {process->getPID(), addr};
 }

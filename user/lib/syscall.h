@@ -31,6 +31,8 @@
 #define SYS_YIELD 25
 #define SYS_PIPE 26
 #define SYS_CREATE_PROCESS_IO 27
+#define SYS_SHM_MAP 28
+#define SYS_SHM_UNMAP 29
 #define SYS_NICE 30
 
 #define SEEK_SET 0
@@ -117,6 +119,11 @@ int create_process_io(const char* commandLine, int in, int out);
 int pipe(int fds[2]);
 // ends the process, join_process then reports 137; -1 when there is no such process
 int kill(int pid);
+
+// maps the named shared object, zeroed when it is new: NULL when size is 0 or over 1 MB, the object has another
+// size in pages, or there are too many or too much. it goes away with the last process that maps it
+void* shm_map(const char* name, unsigned int size);
+int shm_unmap(void* addr);
 
 // sleeps while *addr is expected: 0 when woken, -1 when the value differs or addr is not aligned
 int futex_wait(int* addr, int expected);

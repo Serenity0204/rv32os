@@ -199,14 +199,17 @@ bash clean.sh
 | 25 | `SYS_YIELD` | lets the next ready thread run |
 | 26 | `SYS_PIPE` | a 4 KB pipe, stores the read and the write fd; `read` sleeps while it is empty (0 once no write end is open), `write` sleeps until all fits (-1 once no read end is open), up to 4 KB are never interleaved; -1 past 32 pipes |
 | 27 | `SYS_CREATE_PROCESS_IO` | `SYS_CREATE_PROCESS` with fds of the caller as the child's fd 0 and 1, -1 keeps the console |
+| 28 | `SYS_SHM_MAP` | maps the named object (up to 1 MB, zeroed when new) at an address that is the same in every process, 0 when its size in pages differs or a limit is hit (16 objects, a quarter of the frame pool). Never swapped, not inherited, gone with its last user |
+| 29 | `SYS_SHM_UNMAP` | takes the object out of the process, 0 or -1 |
 | 30 | `SYS_NICE` | adds to the nice value of the process (-20..19, a lower one gets more CPU) and returns it; `create_process` children start at 0 |
 
 IDs 6 to 8 are unused.
 
-Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill`, `futex_wait`, `futex_wake`, `sleep_ms`, `yield`, `pipe`, `create_process_io`, `nice` in `user/lib/syscall.h`.
+Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill`, `futex_wait`, `futex_wake`, `sleep_ms`, `yield`, `pipe`, `create_process_io`, `shm_map`, `shm_unmap`, `nice` in `user/lib/syscall.h`.
 
 ### Synchronisation library
 `user/lib/sync.h`, all on futexes: a thread enters the kernel only to sleep or to wake another one.
+Across processes they work in `shm_map` memory (a futex there is one for all of them); the lock to use is a `sem_t` with 1, as the owner of a `mtx_t` is only unique inside a process.
 
 | Type | Calls |
 |---|---|
@@ -299,7 +302,7 @@ Page Table Walks         :          8
 - [X] Multi-Threading
 - [X] Synchronization
 - [X] Multi-core (SMP)
-- [ ] IPC
+- [X] IPC (pipes, shared memory)
 - [X] Swap and Page Eviction
 - [X] Virtual Disk
 - [X] More Syscalls

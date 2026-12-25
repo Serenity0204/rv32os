@@ -29,6 +29,8 @@ enum class SyscallID : int
     SYS_YIELD = 25,
     SYS_PIPE = 26,
     SYS_CREATE_PROCESS_IO = 27,
+    SYS_SHM_MAP = 28,
+    SYS_SHM_UNMAP = 29,
     SYS_NICE = 30,
     SYS_UNKNOWN = -1,
 };
