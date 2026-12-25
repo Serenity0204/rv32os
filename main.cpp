@@ -23,8 +23,9 @@
 #include <vector>
 
 static const uint64_t RAW_MAX_INSTRUCTIONS = 50000000;
-// host stdin is polled every 64K instructions while a guest waits for input
+// host stdin is polled every 64K instructions while a guest waits for input, the clock while its alarm is set
 static const uint64_t UART_POLL_INTERVAL = 65536;
+static const int DISPLAY_POLL_MS = 10;
 
 #ifndef DISK_IMAGE_PATH
 #define DISK_IMAGE_PATH "build/disk.img"
@@ -40,7 +41,7 @@ struct Board
     SysCon sysCon;
     Cluster cluster;
     CLINT clint;
-    // no PLIC: external interrupts (UART, disk) go to hart 0 only
+    // no PLIC: external interrupts (UART, disk, RTC) go to hart 0 only
     UART uart;
     DebugPort debugPort;
     RTC rtc;
@@ -48,7 +49,7 @@ struct Board
     Framebuffer framebuffer;
     Keyboard keyboard;
 
-    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&cluster.hart(0)), framebuffer(&cluster.getBus()) {}
+    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&cluster.hart(0)), rtc(&cluster.hart(0)), framebuffer(&cluster.getBus()) {}
 };
 
 static Board* board = nullptr;
@@ -72,6 +73,7 @@ static void buildBoard(std::vector<Byte> diskImage)
     for (std::size_t i = 0; i < numCores; ++i) board->clint.attachHart(i, &board->cluster.hart(i));
     board->cluster.attachCLINT(&board->clint);
     board->cluster.attachUART(&board->uart);
+    board->cluster.attachRTC(&board->rtc);
 
     Bus& bus = board->cluster.getBus();
     bus.map(MEMORY_BASE, ramSize, &board->memory);
@@ -310,12 +312,20 @@ static void runMachine(uint64_t maxSteps)
 {
     Cluster& cluster = board->cluster;
     SysCon& sysCon = board->sysCon;
+    // a guest that sleeps retires too few instructions to reach the poll below in time
+    if (display != nullptr)
+    {
+        cluster.setSleepHook(DISPLAY_POLL_MS, [&sysCon]() {
+            if (display->poll()) sysCon.store(0, 4, 0);
+        });
+    }
     for (uint64_t steps = 1; steps <= maxSteps && !sysCon.isPoweredOff(); ++steps)
     {
         cluster.step();
         if ((steps & (UART_POLL_INTERVAL - 1)) == 0)
         {
             board->uart.pollInput();
+            board->rtc.poll();
             if (display != nullptr && display->poll()) sysCon.store(0, 4, 0);
         }
     }

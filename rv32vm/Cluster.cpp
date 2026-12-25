@@ -1,5 +1,6 @@
 #include "Cluster.hpp"
 #include "CLINT.hpp"
+#include "RTC.hpp"
 #include "UART.hpp"
 #include <algorithm>
 
@@ -100,6 +101,7 @@ void Cluster::idle()
 {
     bool pending = false;
     bool inputWake = false;
+    bool alarmWake = false;
     // a running disk transfer is a deadline like an armed timer
     uint64_t deadline = (this->clint != nullptr) ? this->clint->getAlarm() : UINT64_MAX;
     bool timeWake = deadline != UINT64_MAX;
@@ -113,12 +115,14 @@ void Cluster::idle()
             deadline = std::min(deadline, this->clint->getDeadline(i));
         }
         if (this->uart != nullptr && (hart.getInterruptEnable() & MIP_MEIP) && this->uart->canInterrupt()) inputWake = true;
+        if (this->rtc != nullptr && (hart.getInterruptEnable() & MIP_MEIP) && this->rtc->canInterrupt()) alarmWake = true;
     }
     if (pending) return;
 
-    if (inputWake)
+    if (alarmWake) this->rtc->poll();
+    if (inputWake) this->uart->readHostInput(0);
+    if (inputWake || alarmWake)
     {
-        this->uart->readHostInput(0);
         for (std::unique_ptr<Machine>& hart : this->harts)
         {
             if (hart->pendingInterrupts() != 0) return;
@@ -126,6 +130,7 @@ void Cluster::idle()
     }
     // the idle harts jump ahead to the earliest mtimecmp or disk completion, never blocking on the host before it
     if (timeWake) this->clint->advanceTo(deadline);
+    else if (alarmWake) this->sleepUntilAlarm(inputWake);
     // only the UART can wake a hart: block on host stdin (MEIP pending on return)
     else if (inputWake) this->uart->readHostInput(-1);
     // nothing enabled can ever fire: wfi is a nop
@@ -133,6 +138,21 @@ void Cluster::idle()
     {
         for (std::unique_ptr<Machine>& hart : this->harts) hart->wake();
     }
+}
+
+void Cluster::sleepUntilAlarm(bool inputWake)
+{
+    int ms = this->rtc->remainingMs();
+    if (this->sleepHook) ms = std::min(ms, this->sleepLimit);
+    if (inputWake) this->uart->readHostInput(ms);
+    else
+    {
+        // readHostInput does the same before it waits
+        if (this->uart != nullptr) this->uart->flush();
+        this->rtc->wait(ms);
+    }
+    this->rtc->poll();
+    if (this->sleepHook) this->sleepHook();
 }
 
 void Cluster::dropReservations(Addr word)

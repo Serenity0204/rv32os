@@ -130,6 +130,20 @@ describe("runner", () =>
         for (const m of h.messages) if (m.type === "output") expect(m.data.length).toBeLessThanOrEqual(256 * 1024);
     });
 
+    it("runs a sleeping guest on timers and stops it while asleep", async () =>
+    {
+        const h = await harness();
+        h.send({ type: "run", names: ["programs/test34.elf"], logs: false, cores: 1 });
+        await h.waitFor(() => h.results().length === 1);
+        expect(h.text()).toContain("[Main] SUCCESS: sleep and yield.");
+
+        h.send({ type: "run", names: ["programs/test34.elf long"], logs: false, cores: 1 });
+        await sleep(100);
+        h.send({ type: "stop" });
+        await h.waitFor(() => h.results().length === 2, 1000);
+        expect(h.result(2).status).toBe("stopped");
+    });
+
     it("reports cores and live per-hart data", async () =>
     {
         const h = await harness();

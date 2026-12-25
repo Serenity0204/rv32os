@@ -78,8 +78,7 @@ void DG_DrawFrame()
 
 void DG_SleepMs(uint32_t ms)
 {
-    uint32_t start = time_ms();
-    while (time_ms() - start < ms);
+    sleep_ms(ms);
 }
 
 uint32_t DG_GetTicksMs()

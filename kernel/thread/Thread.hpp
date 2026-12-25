@@ -43,6 +43,8 @@ private:
         bool interruptible;
         // set while the thread sleeps in futex_wait
         FutexKey futexKey;
+        // RTC time at which sleep_ms ends
+        Word wakeTime;
         WaitQueue joinWaiters;
 
         TCB(int id, Process* p, Addr entryPC, Addr stackPtr) : hasBeenJoined(false),
@@ -59,6 +61,7 @@ private:
                                                                wakeValue(0),
                                                                interruptible(true),
                                                                futexKey(),
+                                                               wakeTime(0),
                                                                joinWaiters()
         {
             this->frame.pc = entryPC;
@@ -104,6 +107,8 @@ public:
     inline void setInterruptible(bool value) { this->tcb->interruptible = value; }
     inline const FutexKey& getFutexKey() const { return this->tcb->futexKey; }
     inline void setFutexKey(const FutexKey& key) { this->tcb->futexKey = key; }
+    inline Word getWakeTime() const { return this->tcb->wakeTime; }
+    inline void setWakeTime(Word time) { this->tcb->wakeTime = time; }
 
 private:
     TCB* tcb;

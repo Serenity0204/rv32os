@@ -355,6 +355,16 @@ run_deadlock_test() {
 
 run_deadlock_test
 
+# sleeps real time; a function, so that the web parity tests skip it
+run_sleep_test() {
+    run_test test34 30 "" "programs/test34.elf" \
+        "+[Main] SUCCESS: sleep and yield." \
+        "-FAILURE" \
+        "+Process 0 (Group Exit) terminated with code 0"
+}
+
+run_sleep_test
+
 # Doom (only when `bash scripts/fetch_doom.sh` and the build made it): runs 50 timedemo frames, then the program exits itself
 # not a plain run_test line: the web parity tests skip it like test22
 run_doom_test() {

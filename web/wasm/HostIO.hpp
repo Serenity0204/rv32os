@@ -11,6 +11,12 @@ struct WouldBlock
 {
 };
 
+// thrown by poll with a timeout and nothing queued: the machine never blocks the host here
+struct Sleep
+{
+    int ms;
+};
+
 void reset();
 void pushInput(const uint8_t* data, std::size_t len);
 void closeInput();

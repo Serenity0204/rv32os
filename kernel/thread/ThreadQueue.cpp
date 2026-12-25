@@ -1,13 +1,19 @@
 #include "ThreadQueue.hpp"
 #include "Thread.hpp"
 
-void ThreadQueue::push(Thread* thread)
+void ThreadQueue::push(Thread* thread, Thread* before)
 {
+    Thread* prev = this->tail;
+    if (before != nullptr)
+    {
+        prev = nullptr;
+        for (Thread* current = this->head; current != before; current = current->getQueueNext()) prev = current;
+    }
     thread->setQueue(this);
-    thread->setQueueNext(nullptr);
-    if (this->tail != nullptr) this->tail->setQueueNext(thread);
+    thread->setQueueNext(before);
+    if (prev != nullptr) prev->setQueueNext(thread);
     else this->head = thread;
-    this->tail = thread;
+    if (before == nullptr) this->tail = thread;
 }
 
 Thread* ThreadQueue::pop()

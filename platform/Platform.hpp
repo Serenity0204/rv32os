@@ -33,7 +33,7 @@ const Addr CLINT_MTIMECMPH = 0x4004;
 const Addr CLINT_MTIME = 0xBFF8;
 const Addr CLINT_MTIMEH = 0xBFFC;
 
-// UART (16550 subset): THR on write / RBR on read at 0, IER at 1, LSR at 5. no PLIC: mip.MEIP of hart 0 is the OR of the UART and block device lines
+// UART (16550 subset): THR on write / RBR on read at 0, IER at 1, LSR at 5. no PLIC: mip.MEIP of hart 0 is the OR of the UART, block device and RTC lines
 const Addr UART_BASE = 0x10000000;
 const Addr UART_SIZE = 0x100;
 const Addr UART_THR = 0x0;
@@ -79,9 +79,15 @@ const Word DEBUG_CHANNEL_PANIC = 3;
 const Word DEBUG_NUM_CHANNELS = 4;
 
 // RTC: host monotonic milliseconds, low 32 bits
+// writing ALARM (an absolute TIME_MS value, at most 2^31 ms ahead) arms it once: when it is due, ISR.ALARM is set and,
+// with IER.ALARM, raises MEIP of hart 0 until 1 is written to it
 const Addr RTC_BASE = 0x10003000;
 const Addr RTC_SIZE = 0x1000;
 const Addr RTC_TIME_MS = 0x0;
+const Addr RTC_ALARM = 0x4;
+const Addr RTC_IER = 0x8;
+const Addr RTC_ISR = 0xC;
+const Word RTC_INT_ALARM = 1u << 0;
 
 // framebuffer: 320x200 XRGB8888 (little-endian 0x00RRGGBB words) in device VRAM, filled by DMA from guest RAM
 // a COPY moves LEN bytes (at most 4096, inside one RAM page) from SRC_PADDR to VRAM at OFFSET, PRESENT ends a frame

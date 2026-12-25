@@ -23,6 +23,7 @@ export class Runner
     private state: WorkerState = "ready";
     private active = false;
     private scheduled = false;
+    private timer: ReturnType<typeof setTimeout> | null = null;
     private paused = false;
     private finishing: RunResult["status"] | null = null;
     private names: string[] = [];
@@ -93,6 +94,8 @@ export class Runner
             this.setState("running");
             this.kick();
         }
+        // a sleeping guest looks at what came in at once
+        else if (this.cancelSleep()) this.kick();
     }
 
     private stop(): void
@@ -111,6 +114,7 @@ export class Runner
 
     private clear(): void
     {
+        this.cancelSleep();
         this.active = false;
         this.finishing = null;
         this.paused = false;
@@ -142,6 +146,7 @@ export class Runner
     private pump(): void
     {
         if (!this.active || this.finishing || this.state !== "running") return;
+        this.cancelSleep();
         if (this.pending >= HIGH_WATER)
         {
             this.paused = true;
@@ -157,7 +162,25 @@ export class Runner
         if (status === RunStatus.PoweredOff) this.finish("exited");
         else if (status === RunStatus.Error) this.finish("error");
         else if (status === RunStatus.WaitingInput) this.setState("waiting");
+        else if (status === RunStatus.Sleeping) this.sleep(this.driver.sleepMs());
         else this.kick();
+    }
+
+    private sleep(ms: number): void
+    {
+        this.timer = setTimeout(() =>
+        {
+            this.timer = null;
+            this.kick();
+        }, ms);
+    }
+
+    private cancelSleep(): boolean
+    {
+        if (this.timer === null) return false;
+        clearTimeout(this.timer);
+        this.timer = null;
+        return true;
     }
 
     // throttled to ~60 fps; force posts a pending frame
@@ -226,6 +249,7 @@ export class Runner
 
     private finish(status: RunResult["status"]): void
     {
+        this.cancelSleep();
         this.postFrame(true);
         this.finishing = status;
         this.flush();

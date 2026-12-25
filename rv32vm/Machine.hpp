@@ -47,6 +47,7 @@ public:
     // MEIP is the OR of the device lines (EXTERNAL_*): each device only moves its own
     static const Word EXTERNAL_UART = 1u << 0;
     static const Word EXTERNAL_DISK = 1u << 1;
+    static const Word EXTERNAL_RTC = 1u << 2;
     void setExternalLine(Word source, bool raised);
 
     // wfi parks the hart until an enabled interrupt is pending, the cluster decides when to resume it

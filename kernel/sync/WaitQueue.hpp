@@ -8,7 +8,8 @@ class WaitQueue
 public:
     // the current thread sleeps here, value gets what its waker passed
     // false when its process is killed (then it does not sleep at all): the caller returns early
-    bool sleep(Word* value = nullptr);
+    // before: a sleeper to queue in front of, for a queue that keeps an order
+    bool sleep(Word* value = nullptr, Thread* before = nullptr);
     // a kill does not cut this one short
     void sleepUninterruptible();
     // thread must sleep here

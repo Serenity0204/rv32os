@@ -3,12 +3,12 @@
 #include "Process.hpp"
 #include "Thread.hpp"
 
-bool WaitQueue::sleep(Word* value)
+bool WaitQueue::sleep(Word* value, Thread* before)
 {
     Thread* self = K_PROC_MANAGER->getCurrentThread();
     if (self->getProcess()->isKilled()) return false;
     self->setState(ThreadState::BLOCKED);
-    this->threads.push(self);
+    this->threads.push(self, before);
     K_SCHEDULER->switchOut();
     // a wake-up by the kill passes no value
     if (self->getProcess()->isKilled()) return false;

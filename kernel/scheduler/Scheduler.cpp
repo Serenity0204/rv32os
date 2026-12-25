@@ -1,4 +1,5 @@
 #include "Scheduler.hpp"
+#include "Alarm.hpp"
 #include "CSRAccess.hpp"
 #include "Format.hpp"
 #include "HAL.hpp"
@@ -36,7 +37,7 @@ void Scheduler::run()
             continue;
         }
 
-        if (!Kernel::hasConsoleWaiters() && !DISK_HAL->isBusy() && !K_PROC_MANAGER->hasRunningOnOtherHart())
+        if (!Kernel::hasConsoleWaiters() && !Alarm::hasSleepers() && !DISK_HAL->isBusy() && !K_PROC_MANAGER->hasRunningOnOtherHart())
         {
             if (!K_PROC_MANAGER->hasLiveThread())
             {

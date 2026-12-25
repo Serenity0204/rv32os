@@ -6,7 +6,8 @@ class Thread;
 class ThreadQueue
 {
 public:
-    void push(Thread* thread);
+    // in front of before, which is in the queue; at the end without one
+    void push(Thread* thread, Thread* before = nullptr);
     // nullptr when empty
     Thread* pop();
     void remove(Thread* thread);

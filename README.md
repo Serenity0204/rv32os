@@ -52,10 +52,10 @@ The kernel and the machine meet only through hardware: the machine loads `kernel
 |---|---|
 | `0x0010_0000` | SysCon: write = power off with that exit code |
 | `0x0200_0000` | CLINT: per-hart `mtimecmp` at +0x4000 + 8·hart, shared `mtime` +0xBFF8 (machine time, not retired instructions) |
-| `0x1000_0000` | UART (16550 subset, shares hart 0's `mip.MEIP` with the block device, no PLIC) |
+| `0x1000_0000` | UART (16550 subset, shares hart 0's `mip.MEIP` with the block device and the RTC, no PLIC) |
 | `0x1000_1000` | Block device (4 KB block per command, DMA after 2000 ticks of `mtime`, completion interrupt) |
 | `0x1000_2000` | Debug port (log / stats / panic channels) |
-| `0x1000_3000` | RTC (ms) |
+| `0x1000_3000` | RTC (ms) and one alarm (interrupt on hart 0; with every hart idle the host sleeps until it) |
 | `0x1000_4000` | Framebuffer: 320x200 XRGB8888 |
 | `0x1000_5000` | Keyboard: FIFO of key press/release events |
 | `0x8000_0000` | RAM (8 MB by default, `-ram MB` 8..64): kernel image, page-table pool, heap, per-hart 64 KB stacks (4 reserved) · user frame pool from `0x8040_0000` · BootInfo at the top |
@@ -128,6 +128,7 @@ sequenceDiagram
 | page fault 12/13/15 | VMM: lazy ELF load, stack/heap growth or swap-in, then installs the Sv32 leaf; otherwise kills the process | same instruction |
 | timer (5000 ticks of `mtime`) | `Scheduler::yield` to the next READY thread | next thread |
 | UART interrupt | wakes threads waiting for input | readers continue their `read` |
+| RTC alarm interrupt | wakes the threads whose `sleep_ms` is over | after the syscall |
 | disk interrupt | wakes the thread whose transfer finished, starts the next queued one | same place in the kernel later |
 | `read`, `join`, `join_process`, `futex_wait` that must wait | the thread sleeps in a `WaitQueue`; hart idles in `wfi` if nothing can run | same place in the kernel later |
 | exit_group, crash, `kill` | the process is marked killed, its sleeping threads wake up, each thread ends on its way back to U-mode | — |
@@ -141,7 +142,7 @@ sequenceDiagram
 * Each shared structure below them (frames, swap map, page table pages, disk queue, devices, log, heap) has its own leaf spinlock; `LOCK_CHECK=1 bash build.sh` panics on a wrong lock order.
 * Idle: a hart with no work disarms its timer and sleeps in `wfi`; a thread becoming READY kicks idle harts by setting their `mtimecmp` to 0.
 * A thread only ends itself: one on another hart notices that its process was killed at its next trap (the timer at the latest), and the last one closes the fds and frees the memory and the pid.
-* `sfence.vma` is broadcast to every hart's TLB; the UART and disk interrupts go to hart 0 only.
+* `sfence.vma` is broadcast to every hart's TLB; the UART, disk and RTC interrupts go to hart 0 only.
 * Stepping is deterministic: harts retire one instruction each, round-robin, on a shared bus.
 
 ### A U-mode memory access
@@ -185,7 +186,7 @@ bash clean.sh
 * Stdin is the console; end of input makes `read` return 0.
 * New program: add `user/programs/<name>.c` (only `user/lib/` available) and rebuild. Use Release unless debugging the machine.
 
-### Syscalls 18-23
+### Syscalls 18-25
 | ID | Call | Does |
 |---|---|---|
 | 18 | `SYS_FB_INFO` | writes `{width, height}` of the framebuffer |
@@ -194,10 +195,12 @@ bash clean.sh
 | 21 | `SYS_KILL` | ends the process with that pid, `join_process` then reports 137; -1 for a bad or finished pid |
 | 22 | `SYS_FUTEX_WAIT` | sleeps while the word at the address is the expected one: 0 when woken, -1 when it differs or the address is not aligned |
 | 23 | `SYS_FUTEX_WAKE` | wakes at most that many threads of the process sleeping on the address, returns how many |
+| 24 | `SYS_SLEEP` | the thread sleeps for at least that many ms of real time, 0 is `SYS_YIELD`; a kill cuts it short |
+| 25 | `SYS_YIELD` | lets the next ready thread run |
 
 IDs 6 to 8 are unused.
 
-Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill`, `futex_wait`, `futex_wake` in `user/lib/syscall.h`.
+Wrappers: `fb_info`, `fb_present`, `key_poll`, `kill`, `futex_wait`, `futex_wake`, `sleep_ms`, `yield` in `user/lib/syscall.h`.
 
 ### Synchronisation library
 `user/lib/sync.h`, all on futexes: a thread enters the kernel only to sleep or to wake another one.

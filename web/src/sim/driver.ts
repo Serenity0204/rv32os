@@ -5,6 +5,7 @@ export enum RunStatus
     WaitingInput = 1,
     PoweredOff = 2,
     Error = 3,
+    Sleeping = 4,
 }
 
 export enum Channel
@@ -62,6 +63,7 @@ export interface Rv32osModule
     _web_load_disk(ptr: number, len: number): void;
     _web_boot(kernel: number, len: number, names: number, logs: number, cores: number, ramMB: number): number;
     _web_run(budget: number): number;
+    _web_sleep_ms(): number;
     _web_push_input(ptr: number, len: number): void;
     _web_input_eof(): void;
     _web_output_ptr(): number;
@@ -136,6 +138,12 @@ export class SimDriver
             if (status !== RunStatus.Running) return status;
             if (performance.now() >= deadline) return RunStatus.Running;
         }
+    }
+
+    // how long the guest sleeps, after run returned Sleeping
+    sleepMs(): number
+    {
+        return this.mod._web_sleep_ms();
     }
 
     pushInput(data: string | Uint8Array): void

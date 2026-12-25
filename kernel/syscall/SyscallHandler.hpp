@@ -35,6 +35,10 @@ private:
     SyscallResult handleTell(const SyscallContext& ctx);
     SyscallResult handleTimeMs(const SyscallContext& ctx);
 
+    // giving up the hart
+    SyscallResult handleSleep(const SyscallContext& ctx);
+    SyscallResult handleYield(const SyscallContext& ctx);
+
     // framebuffer and keyboard
     SyscallResult handleFbInfo(const SyscallContext& ctx);
     SyscallResult handleFbPresent(const SyscallContext& ctx);

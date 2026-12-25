@@ -1,4 +1,5 @@
 #include "SyscallHandler.hpp"
+#include "Alarm.hpp"
 #include "Common.hpp"
 #include "Format.hpp"
 #include "Futex.hpp"
@@ -60,6 +61,10 @@ SyscallResult SyscallHandler::dispatch(const SyscallContext& ctx)
         return this->handleFutexWait(ctx);
     case SyscallID::SYS_FUTEX_WAKE:
         return this->handleFutexWake(ctx);
+    case SyscallID::SYS_SLEEP:
+        return this->handleSleep(ctx);
+    case SyscallID::SYS_YIELD:
+        return this->handleYield(ctx);
     default:
     {
         LOG(SYSCALL, ERROR, "Unimplemented syscall id: " + klib::toString((int)ctx.id));
@@ -386,6 +391,20 @@ SyscallResult SyscallHandler::handleTimeMs(const SyscallContext&)
 
     result.returnValue = RTC_HAL->nowMs();
     return result;
+}
+
+SyscallResult SyscallHandler::handleSleep(const SyscallContext& ctx)
+{
+    Word ms = ctx.arg0;
+    if (ms == 0) return this->handleYield(ctx);
+    Alarm::sleep(ms);
+    return SyscallResult();
+}
+
+SyscallResult SyscallHandler::handleYield(const SyscallContext&)
+{
+    K_SCHEDULER->yield();
+    return SyscallResult();
 }
 
 SyscallResult SyscallHandler::handleFbInfo(const SyscallContext& ctx)

@@ -27,6 +27,8 @@
 #define SYS_KILL 21
 #define SYS_FUTEX_WAIT 22
 #define SYS_FUTEX_WAKE 23
+#define SYS_SLEEP 24
+#define SYS_YIELD 25
 
 #define SEEK_SET 0
 #define SEEK_CUR 1
@@ -58,6 +60,10 @@ int tell(int fd);
 
 // wall clock (milliseconds, wraps roughly every 49 days)
 unsigned int time_ms();
+// sleeps for at least ms of wall clock time, 0 is yield()
+void sleep_ms(unsigned int ms);
+// lets the next ready thread run
+void yield(void);
 
 // framebuffer (320x200 XRGB8888): fb_info writes {width, height}, fb_present copies len bytes of pixels and shows the frame
 int fb_info(int* wh);

@@ -27,7 +27,8 @@ enum RunStatus
     RUN_RUNNING = 0,
     RUN_WAITING_INPUT = 1,
     RUN_POWERED_OFF = 2,
-    RUN_ERROR = 3
+    RUN_ERROR = 3,
+    RUN_SLEEPING = 4
 };
 
 static const uint64_t UART_POLL_INTERVAL = 65536;
@@ -39,7 +40,7 @@ struct Board
     SysCon sysCon;
     Cluster cluster;
     CLINT clint;
-    // no PLIC: external interrupts (UART, disk) go to hart 0 only
+    // no PLIC: external interrupts (UART, disk, RTC) go to hart 0 only
     UART uart;
     DebugPort debugPort;
     RTC rtc;
@@ -47,7 +48,7 @@ struct Board
     Framebuffer framebuffer;
     Keyboard keyboard;
 
-    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&cluster.hart(0)), framebuffer(&cluster.getBus()) {}
+    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&cluster.hart(0)), rtc(&cluster.hart(0)), framebuffer(&cluster.getBus()) {}
 };
 
 static Board* board = nullptr;
@@ -58,6 +59,7 @@ static bool printLogs = false;
 static bool kernelBooted = false;
 static bool failed = false;
 static uint64_t steps = 0;
+static int sleepMs = 0;
 static std::string lastError;
 static std::string scratch;
 static std::string report;
@@ -71,6 +73,7 @@ static void buildBoard(std::vector<Byte> diskImage)
     for (std::size_t i = 0; i < numCores; ++i) board->clint.attachHart(i, &board->cluster.hart(i));
     board->cluster.attachCLINT(&board->clint);
     board->cluster.attachUART(&board->uart);
+    board->cluster.attachRTC(&board->rtc);
 
     Bus& bus = board->cluster.getBus();
     bus.map(MEMORY_BASE, ramSize, &board->memory);
@@ -259,7 +262,11 @@ EMSCRIPTEN_KEEPALIVE int web_run(uint32_t budget)
         {
             ++steps;
             cluster.step();
-            if ((steps & (UART_POLL_INTERVAL - 1)) == 0) board->uart.pollInput();
+            if ((steps & (UART_POLL_INTERVAL - 1)) == 0)
+            {
+                board->uart.pollInput();
+                board->rtc.poll();
+            }
         }
         if (sysCon.isPoweredOff()) status = RUN_POWERED_OFF;
     }
@@ -269,6 +276,11 @@ EMSCRIPTEN_KEEPALIVE int web_run(uint32_t budget)
         --steps;
         status = RUN_WAITING_INPUT;
     }
+    catch (const HostIO::Sleep& sleep)
+    {
+        sleepMs = sleep.ms;
+        status = RUN_SLEEPING;
+    }
     catch (const std::exception& e)
     {
         failed = true;
@@ -277,6 +289,12 @@ EMSCRIPTEN_KEEPALIVE int web_run(uint32_t budget)
     }
     board->uart.flush();
     return status;
+}
+
+// of the last web_run that returned RUN_SLEEPING
+EMSCRIPTEN_KEEPALIVE int web_sleep_ms()
+{
+    return sleepMs;
 }
 
 EMSCRIPTEN_KEEPALIVE void web_push_input(const uint8_t* data, uint32_t len)

@@ -9,6 +9,12 @@ public:
     ~RTCDriver() = default;
 
     Word nowMs();
+    // one shot: raises the external interrupt once nowMs() reaches time
+    void setAlarm(Word time);
+    void disableAlarm();
+    // the RTC's share of the external interrupt
+    bool alarmPending();
+    void acknowledgeAlarm();
 
     DeviceType getType() const override;
 

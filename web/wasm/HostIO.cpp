@@ -83,5 +83,7 @@ extern "C" int __wrap_poll(struct pollfd* fds, nfds_t nfds, int timeout)
     }
     // the throw leaves the machine untouched: wfi has not retired and runs again on the next slice
     if (ready == 0 && timeout < 0) throw HostIO::WouldBlock();
+    // the alarm sleep, with stdin or with no fd at all
+    if (ready == 0 && timeout > 0) throw HostIO::Sleep{timeout};
     return ready;
 }

@@ -48,6 +48,9 @@ const Addr HEAP_MAX_LIMIT = STACK_REGION_BOTTOM;
 // instructions per quantum (CLINT timer interrupt)
 const int SCHED_QUANTUM_INSTRUCTIONS = 5000;
 
+// a longer sleep_ms is cut to this: wake times must stay comparable on the 32 bit clock
+const Word MAX_SLEEP_MS = 1u << 30;
+
 // fd table size
 const size_t FD_TABLE_SIZE = 1024;
 

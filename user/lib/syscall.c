@@ -77,6 +77,16 @@ unsigned int time_ms()
     return (unsigned int)syscall(SYS_TIME_MS);
 }
 
+void sleep_ms(unsigned int ms)
+{
+    syscall(SYS_SLEEP, (int)ms);
+}
+
+void yield(void)
+{
+    syscall(SYS_YIELD);
+}
+
 int fb_info(int* wh)
 {
     return syscall(SYS_FB_INFO, (int)wh);

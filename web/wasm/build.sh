@@ -20,7 +20,7 @@ fi
 OUT="$WEB_DIR/src/generated"
 mkdir -p "$OUT"
 
-EXPORTS='["_malloc","_free","_web_reset","_web_load_disk","_web_boot","_web_run","_web_push_input","_web_input_eof","_web_output_ptr","_web_output_len","_web_output_clear","_web_channel_ptr","_web_channel_len","_web_machine_summary","_web_exit_report_ptr","_web_exit_report_len","_web_instret","_web_kernel_instret","_web_num_harts","_web_hart_instret","_web_hart_kernel_instret","_web_hart_state","_web_hart_asid","_web_mtime","_web_exit_code","_web_last_error","_web_fb_frames","_web_fb_ptr","_web_fb_width","_web_fb_height","_web_key_push"]'
+EXPORTS='["_malloc","_free","_web_reset","_web_load_disk","_web_boot","_web_run","_web_sleep_ms","_web_push_input","_web_input_eof","_web_output_ptr","_web_output_len","_web_output_clear","_web_channel_ptr","_web_channel_len","_web_machine_summary","_web_exit_report_ptr","_web_exit_report_len","_web_instret","_web_kernel_instret","_web_num_harts","_web_hart_instret","_web_hart_kernel_instret","_web_hart_state","_web_hart_asid","_web_mtime","_web_exit_code","_web_last_error","_web_fb_frames","_web_fb_ptr","_web_fb_width","_web_fb_height","_web_key_push"]'
 
 em++ -O3 -flto -DNDEBUG -std=c++17 -fwasm-exceptions -Wall -Wextra \
     -I"$ROOT/rv32vm" -I"$ROOT/rv32vm/devices" -I"$ROOT/platform" -I"$ROOT/tools" -I"$WEB_DIR/wasm" \
