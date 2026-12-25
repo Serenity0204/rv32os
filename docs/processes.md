@@ -111,7 +111,7 @@ flowchart TD
     A -- yes --> DL["report deadlock, power off, exit code 1"]
 ```
 
-An idle hart disarms its timer and sleeps in `wfi`. A thread that becomes READY wakes the idle harts through their timer compare registers. The UART, disk and alarm interrupts go to hart 0.
+An idle hart disarms its timer and sleeps in `wfi`. A thread that becomes READY wakes the idle harts through their timer compare registers. The UART, disk and alarm interrupts each go to one hart (see [traps.md](traps.md#handletrap)); they end its `wfi` too.
 
 ## Scheduling policies
 

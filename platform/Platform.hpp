@@ -33,14 +33,31 @@ const Addr CLINT_MTIMECMPH = 0x4004;
 const Addr CLINT_MTIME = 0xBFF8;
 const Addr CLINT_MTIMEH = 0xBFFC;
 
-// UART (16550 subset): THR on write / RBR on read at 0, IER at 1, LSR at 5. no PLIC: mip.MEIP of hart 0 is the OR of the UART, block device and RTC lines
+// PLIC (RISC-V specification): context h is M-mode of hart h. A source interrupts when its priority is above the
+// context's threshold; reading CLAIM takes a source, writing its id back completes it
+const Addr PLIC_BASE = 0x0C000000;
+const Addr PLIC_SIZE = 0x400000;
+const Addr PLIC_PRIORITY = 0x0; // + 4 * source
+const Addr PLIC_PENDING = 0x1000;
+const Addr PLIC_ENABLE = 0x2000; // + PLIC_ENABLE_STRIDE * context
+const Addr PLIC_ENABLE_STRIDE = 0x80;
+const Addr PLIC_CONTEXT = 0x200000; // the threshold, + PLIC_CONTEXT_STRIDE * context
+const Addr PLIC_CONTEXT_STRIDE = 0x1000;
+const Addr PLIC_CLAIM = 0x4; // claim and complete, from the threshold
+const Word PLIC_NUM_SOURCES = 31; // ids 1..31, one word of bits
+const Word PLIC_MAX_PRIORITY = 7;
+const Word IRQ_DISK = 1;
+const Word IRQ_UART = 10;
+const Word IRQ_RTC = 11;
+
+// UART (16550 subset): THR on write / RBR on read at 0, IER at 1, LSR at 5
 const Addr UART_BASE = 0x10000000;
 const Addr UART_SIZE = 0x100;
 const Addr UART_THR = 0x0;
 const Addr UART_RBR = 0x0;
 const Addr UART_IER = 0x1;
 const Addr UART_LSR = 0x5;
-const Word UART_IER_ERBFI = 1u << 0; // RX data (or end of input) raises MEIP
+const Word UART_IER_ERBFI = 1u << 0; // RX data (or end of input) raises the interrupt line
 const Word UART_LSR_DR = 1u << 0;
 const Word UART_LSR_EOF = 1u << 7; // custom: host stdin ended and the RX FIFO is empty (16550 bit 7 = RX FIFO error, never reported here)
 const Word UART_LSR_THRE = 1u << 5;
@@ -49,7 +66,7 @@ const Word UART_LSR_TEMT = 1u << 6;
 // block device: one 4KB block per command, DMA to or from physical RAM
 // writing CMD starts a transfer and returns: STATUS reads BUSY for BLOCKDEV_LATENCY ticks of mtime, then the DMA
 // happens and STATUS reads OK or ERROR (bad parameters too); a CMD while BUSY is ignored
-// completion sets ISR.DONE, writing 1 clears it (so does the next CMD); with IER.DONE it raises MEIP until then
+// completion sets ISR.DONE, writing 1 clears it (so does the next CMD); with IER.DONE the interrupt line is high until then
 const Addr BLOCKDEV_BASE = 0x10001000;
 const Addr BLOCKDEV_SIZE = 0x1000;
 const Addr BLOCKDEV_BLOCK = 0x00;
@@ -80,7 +97,7 @@ const Word DEBUG_NUM_CHANNELS = 4;
 
 // RTC: host monotonic milliseconds, low 32 bits
 // writing ALARM (an absolute TIME_MS value, at most 2^31 ms ahead) arms it once: when it is due, ISR.ALARM is set and,
-// with IER.ALARM, raises MEIP of hart 0 until 1 is written to it
+// with IER.ALARM, the interrupt line is high until 1 is written to it
 const Addr RTC_BASE = 0x10003000;
 const Addr RTC_SIZE = 0x1000;
 const Addr RTC_TIME_MS = 0x0;

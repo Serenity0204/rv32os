@@ -5,7 +5,7 @@
 class RTCDriver : public Device
 {
 public:
-    explicit RTCDriver(Addr base);
+    RTCDriver(Addr base, Word interrupt);
     ~RTCDriver() = default;
 
     Word nowMs();
@@ -16,8 +16,11 @@ public:
     bool alarmPending();
     void acknowledgeAlarm();
 
+    inline Word getInterrupt() const { return this->interrupt; }
+
     DeviceType getType() const override;
 
 private:
     Addr base;
+    Word interrupt;
 };

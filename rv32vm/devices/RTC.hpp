@@ -2,14 +2,14 @@
 #include "Bus.hpp"
 #include "Platform.hpp"
 
-class Machine;
+class PLIC;
 
 // real time clock: milliseconds of the host monotonic clock, low 32 bits, with one alarm
 // reading the host clock is slow: a due alarm is only noticed by poll()
 class RTC : public BusDevice
 {
 public:
-    explicit RTC(Machine* cpu);
+    explicit RTC(PLIC* plic);
     ~RTC() = default;
 
     Word load(Addr offset, std::size_t size) override;
@@ -28,7 +28,7 @@ public:
     void wait(int ms) const;
 
 private:
-    Machine* cpu;
+    PLIC* plic;
     Word alarm = 0;
     Word ier = 0;
     Word isr = 0;

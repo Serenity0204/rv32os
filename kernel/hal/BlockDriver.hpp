@@ -11,7 +11,7 @@
 class BlockDriver : public Device
 {
 public:
-    BlockDriver(Addr base);
+    BlockDriver(Addr base, Word interrupt);
     ~BlockDriver() = default;
 
     void readBlock(size_t blockIndex, klib::Vector<Byte>& buffer);
@@ -24,6 +24,8 @@ public:
     void handleInterrupt();
     // a thread waits for the disk
     inline bool isBusy() const { return this->head != nullptr; }
+
+    inline Word getInterrupt() const { return this->interrupt; }
 
     DeviceType getType() const override;
 
@@ -40,6 +42,7 @@ private:
     };
 
     Addr base;
+    Word interrupt;
     size_t totalBlocks;
     // FIFO, the head is on the device
     Request* head = nullptr;

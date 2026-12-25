@@ -20,7 +20,7 @@ flowchart TB
 Code: [kernel/sync/](../kernel/sync).
 
 ### Interrupts are off in the kernel
-The kernel runs with `mstatus.MIE = 0`. Interrupts are taken only while a user program runs; a trap inside the kernel is a panic. So a kernel thread is never preempted and no interrupt handler can deadlock on a lock its own hart holds. A thread leaves a hart only when it sleeps, yields, is preempted on the way back to user mode, or ends. A hart with nothing to do waits in `wfi` with `MIE` still 0, then checks `mip` and calls the handler itself ([Kernel.cpp](../kernel/Kernel.cpp)).
+The kernel runs with `mstatus.MIE = 0`. Interrupts are taken only while a user program runs; a trap inside the kernel is a panic. So a kernel thread is never preempted and no interrupt handler can deadlock on a lock its own hart holds. A thread leaves a hart only when it sleeps, yields, is preempted on the way back to user mode, or ends. A hart with nothing to do waits in `wfi` with `MIE` still 0, then checks `mip` and calls the handler itself ([Kernel.cpp](../kernel/Kernel.cpp)). Any hart can run a device handler.
 
 This protects one hart only. With several harts, shared data needs locks.
 

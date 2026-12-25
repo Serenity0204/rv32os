@@ -31,31 +31,47 @@ bool DeviceTree::attach(Addr paddr)
 
 Addr DeviceTree::baseOf(const char* compatible)
 {
-    Word offset = 0;
     Token token;
+    return DeviceTree::findCompatible(compatible, "reg", token) ? DeviceTree::readWord(token.data) : 0;
+}
+
+Word DeviceTree::interruptOf(const char* compatible)
+{
+    Token token;
+    return DeviceTree::findCompatible(compatible, "interrupts", token) ? DeviceTree::readWord(token.data) : 0;
+}
+
+bool DeviceTree::findCompatible(const char* compatible, const char* property, Token& token)
+{
+    Word offset = 0;
+    Token current;
     bool matches = false;
-    const Byte* reg = nullptr;
+    bool found = false;
     // a node's properties come before its children, so they are complete at the next node begin or end
-    while (DeviceTree::next(offset, token))
+    while (DeviceTree::next(offset, current))
     {
-        if (token.tag != FDT_PROP)
+        if (current.tag != FDT_PROP)
         {
-            if (matches && reg != nullptr) return DeviceTree::readWord(reg);
+            if (matches && found) return true;
             matches = false;
-            reg = nullptr;
+            found = false;
             continue;
         }
-        if (DeviceTree::equals(token.name, "reg") && token.length >= sizeof(Word)) reg = token.data;
-        if (!DeviceTree::equals(token.name, "compatible")) continue;
+        if (DeviceTree::equals(current.name, property) && current.length >= sizeof(Word))
+        {
+            token = current;
+            found = true;
+        }
+        if (!DeviceTree::equals(current.name, "compatible")) continue;
 
         for (size_t i = 0;; ++i)
         {
-            const char* entry = DeviceTree::listEntry(token.data, token.length, i);
+            const char* entry = DeviceTree::listEntry(current.data, current.length, i);
             if (entry == nullptr) break;
             if (DeviceTree::equals(entry, compatible)) matches = true;
         }
     }
-    return 0;
+    return false;
 }
 
 bool DeviceTree::memory(Addr& base, Addr& size)

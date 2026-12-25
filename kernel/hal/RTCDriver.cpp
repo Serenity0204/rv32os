@@ -1,7 +1,7 @@
 #include "RTCDriver.hpp"
 #include "MMIO.hpp"
 
-RTCDriver::RTCDriver(Addr base) : base(base)
+RTCDriver::RTCDriver(Addr base, Word interrupt) : base(base), interrupt(interrupt)
 {
 }
 

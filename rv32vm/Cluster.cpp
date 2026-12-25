@@ -1,5 +1,6 @@
 #include "Cluster.hpp"
 #include "CLINT.hpp"
+#include "PLIC.hpp"
 #include "RTC.hpp"
 #include "UART.hpp"
 #include <algorithm>
@@ -114,8 +115,10 @@ void Cluster::idle()
             timeWake = true;
             deadline = std::min(deadline, this->clint->getDeadline(i));
         }
-        if (this->uart != nullptr && (hart.getInterruptEnable() & MIP_MEIP) && this->uart->canInterrupt()) inputWake = true;
-        if (this->rtc != nullptr && (hart.getInterruptEnable() & MIP_MEIP) && this->rtc->canInterrupt()) alarmWake = true;
+        // a device wakes only a hart the PLIC would deliver it to
+        if (this->plic == nullptr || !(hart.getInterruptEnable() & MIP_MEIP)) continue;
+        if (this->uart != nullptr && this->uart->canInterrupt() && this->plic->canDeliver(IRQ_UART, i)) inputWake = true;
+        if (this->rtc != nullptr && this->rtc->canInterrupt() && this->plic->canDeliver(IRQ_RTC, i)) alarmWake = true;
     }
     if (pending) return;
 

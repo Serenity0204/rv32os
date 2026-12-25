@@ -116,13 +116,21 @@ static Word intcPhandle(std::size_t hart)
     return static_cast<Word>(hart + 1);
 }
 
-// interrupts: cause numbers on the harts' own controllers, there is no PLIC
-static void addDevice(DeviceTreeWriter& tree, const std::string& name, const std::string& compatible, Addr base, Addr size, const std::vector<Word>& interrupts = {})
+// the harts' controllers have 1..MAX_HARTS
+static const Word PLIC_PHANDLE = static_cast<Word>(MAX_HARTS + 1);
+
+static void beginDevice(DeviceTreeWriter& tree, const std::string& name, const std::vector<std::string>& compatible, Addr base, Addr size)
 {
     tree.beginNode(unitName(name, base));
     tree.property("compatible", compatible);
     tree.property("reg", std::vector<Word>{base, size});
-    if (!interrupts.empty()) tree.property("interrupts-extended", interrupts);
+}
+
+// source: the device's interrupt number at the PLIC, 0 without one
+static void addDevice(DeviceTreeWriter& tree, const std::string& name, const std::string& compatible, Addr base, Addr size, Word source = 0)
+{
+    beginDevice(tree, name, {compatible}, base, size);
+    if (source != 0) tree.property("interrupts", std::vector<Word>{source});
     tree.endNode();
 }
 
@@ -161,20 +169,32 @@ static void addDevices(DeviceTreeWriter& tree, std::size_t numHarts)
         // machine software and timer
         for (Word cause : {3u, 7u}) clintInterrupts.insert(clintInterrupts.end(), {intcPhandle(i), cause});
     }
-    // machine external, hart 0 only
-    const std::vector<Word> external = {intcPhandle(0), 11};
+    std::vector<Word> plicInterrupts;
+    // machine external, context h of the PLIC is hart h
+    for (std::size_t i = 0; i < numHarts; ++i) plicInterrupts.insert(plicInterrupts.end(), {intcPhandle(i), 11u});
 
     tree.beginNode("soc");
     tree.property("compatible", std::string("simple-bus"));
     tree.property("#address-cells", std::vector<Word>{1});
     tree.property("#size-cells", std::vector<Word>{1});
     tree.property("ranges");
+    tree.property("interrupt-parent", std::vector<Word>{PLIC_PHANDLE});
     addDevice(tree, "syscon", "rv32os,syscon", SYSCON_BASE, SYSCON_SIZE);
-    addDevice(tree, "clint", "riscv,clint0", CLINT_BASE, CLINT_SIZE, clintInterrupts);
-    addDevice(tree, "serial", "ns16550a", UART_BASE, UART_SIZE, external);
-    addDevice(tree, "blockdev", "rv32os,blockdev", BLOCKDEV_BASE, BLOCKDEV_SIZE, external);
+    beginDevice(tree, "clint", {"riscv,clint0"}, CLINT_BASE, CLINT_SIZE);
+    tree.property("interrupts-extended", clintInterrupts);
+    tree.endNode();
+    beginDevice(tree, "interrupt-controller", {"sifive,plic-1.0.0", "riscv,plic0"}, PLIC_BASE, PLIC_SIZE);
+    tree.property("#address-cells", std::vector<Word>{0});
+    tree.property("#interrupt-cells", std::vector<Word>{1});
+    tree.property("interrupt-controller");
+    tree.property("interrupts-extended", plicInterrupts);
+    tree.property("riscv,ndev", std::vector<Word>{PLIC_NUM_SOURCES});
+    tree.property("phandle", std::vector<Word>{PLIC_PHANDLE});
+    tree.endNode();
+    addDevice(tree, "serial", "ns16550a", UART_BASE, UART_SIZE, IRQ_UART);
+    addDevice(tree, "blockdev", "rv32os,blockdev", BLOCKDEV_BASE, BLOCKDEV_SIZE, IRQ_DISK);
     addDevice(tree, "debugport", "rv32os,debugport", DEBUGPORT_BASE, DEBUGPORT_SIZE);
-    addDevice(tree, "rtc", "rv32os,rtc", RTC_BASE, RTC_SIZE, external);
+    addDevice(tree, "rtc", "rv32os,rtc", RTC_BASE, RTC_SIZE, IRQ_RTC);
     addDevice(tree, "framebuffer", "rv32os,framebuffer", FB_BASE, FB_SIZE);
     addDevice(tree, "keyboard", "rv32os,keyboard", KBD_BASE, KBD_SIZE);
     tree.endNode();

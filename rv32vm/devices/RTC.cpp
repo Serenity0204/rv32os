@@ -1,9 +1,9 @@
 #include "RTC.hpp"
-#include "Machine.hpp"
+#include "PLIC.hpp"
 #include <chrono>
 #include <poll.h>
 
-RTC::RTC(Machine* cpu) : cpu(cpu)
+RTC::RTC(PLIC* plic) : plic(plic)
 {
 }
 
@@ -36,7 +36,7 @@ void RTC::checkAlarm()
 
 void RTC::updateInterrupt()
 {
-    this->cpu->setExternalLine(Machine::EXTERNAL_RTC, (this->ier & this->isr) != 0);
+    this->plic->setLine(IRQ_RTC, (this->ier & this->isr) != 0);
 }
 
 Word RTC::load(Addr offset, std::size_t)

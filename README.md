@@ -37,13 +37,13 @@ flowchart TB
         MMU --> BUS["Bus"]
         CPU --> BUS
         BUS --> RAM["RAM 8..64 MB"]
-        BUS --> DEV["CLINT · UART · Block device<br/>Debug port · RTC · SysCon<br/>Framebuffer · Keyboard"]
+        BUS --> DEV["CLINT · PLIC · UART · Block device<br/>Debug port · RTC · SysCon<br/>Framebuffer · Keyboard"]
     end
 
     APP -- "ecall / page fault / interrupt" --> TRAP
     TRAP -- "mret" --> APP
     HAL -- "MMIO + CSRs" --> BUS
-    DEV -- "timer / UART / disk interrupt" --> CPU
+    DEV -- "timer (CLINT) / device (PLIC) interrupt" --> CPU
 ```
 
 The kernel and the machine meet only through hardware: the machine loads `kernel.elf` at `0x8000_0000` with `a1` pointing at a flattened device tree, the kernel drives devices through MMIO and CSRs, and user programs reach the kernel through traps.

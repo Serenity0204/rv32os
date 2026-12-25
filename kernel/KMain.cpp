@@ -28,11 +28,12 @@ static void consoleSink(const char* text, size_t length)
 static void initMachine()
 {
     hal = new HAL();
-    hal->registerDevice(new BlockDriver(DeviceTree::baseOf("rv32os,blockdev")));
+    hal->registerDevice(new PLICDriver(DeviceTree::baseOf("riscv,plic0")));
+    hal->registerDevice(new BlockDriver(DeviceTree::baseOf("rv32os,blockdev"), DeviceTree::interruptOf("rv32os,blockdev")));
     hal->registerDevice(new SysConDriver(DeviceTree::baseOf("rv32os,syscon")));
-    hal->registerDevice(new UARTDriver(DeviceTree::baseOf("ns16550a")));
+    hal->registerDevice(new UARTDriver(DeviceTree::baseOf("ns16550a"), DeviceTree::interruptOf("ns16550a")));
     hal->registerDevice(new CLINTDriver(DeviceTree::baseOf("riscv,clint0")));
-    hal->registerDevice(new RTCDriver(DeviceTree::baseOf("rv32os,rtc")));
+    hal->registerDevice(new RTCDriver(DeviceTree::baseOf("rv32os,rtc"), DeviceTree::interruptOf("rv32os,rtc")));
     hal->registerDevice(new DebugPortDriver(DeviceTree::baseOf("rv32os,debugport")));
     hal->registerDevice(new FramebufferDriver(DeviceTree::baseOf("rv32os,framebuffer")));
     hal->registerDevice(new KeyboardDriver(DeviceTree::baseOf("rv32os,keyboard")));
@@ -88,6 +89,18 @@ static void loadBootPrograms()
     }
 }
 
+// each device interrupts one hart, taken in turn
+static void routeInterrupts()
+{
+    const Word sources[] = {DISK_HAL->getInterrupt(), UART_HAL->getInterrupt(), RTC_HAL->getInterrupt()};
+    Word hart = 0;
+    for (Word source : sources)
+    {
+        PLIC_HAL->enable(source, hart);
+        hart = (hart + 1) % numHarts;
+    }
+}
+
 [[noreturn]] static void start()
 {
     if (!K_SCHEDULER->hasReady())
@@ -100,6 +113,7 @@ static void loadBootPrograms()
 
     // M-mode interrupts are always on in U-mode; the kernel itself runs with mstatus.MIE = 0
     CSRAccess::write<CSR_MIE>(MIP_MTIP | MIP_MEIP);
+    routeInterrupts();
 
     LOG(KERNEL, INFO, "rv32os Booting...");
     LOG(KERNEL, INFO, "Simulation started...");
@@ -124,8 +138,7 @@ extern "C" void ksecondary(Word)
 {
     CSRAccess::write<CSR_MSTATUS>(CSRAccess::read<CSR_MSTATUS>() & ~MSTATUS_MPP);
 
-    // the UART interrupt goes to hart 0 only
-    CSRAccess::write<CSR_MIE>(MIP_MTIP);
+    CSRAccess::write<CSR_MIE>(MIP_MTIP | MIP_MEIP);
 
     Kernel::endQuantum();
     K_SCHEDULER->run();

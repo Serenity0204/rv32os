@@ -28,7 +28,6 @@ void Machine::reset()
     this->mscratch = 0;
     this->mie = 0;
     this->mip = 0;
-    this->externalLines = 0;
     this->satp = 0;
     this->cycle = 0;
     this->instret = 0;
@@ -476,15 +475,6 @@ void Machine::setInterruptPending(Word bit, bool pending)
         this->mip |= bit & (MIP_MTIP | MIP_MEIP);
     else
         this->mip &= ~bit;
-}
-
-void Machine::setExternalLine(Word source, bool raised)
-{
-    if (raised)
-        this->externalLines |= source;
-    else
-        this->externalLines &= ~source;
-    this->setInterruptPending(MIP_MEIP, this->externalLines != 0);
 }
 
 static Word pageFaultCause(AccessType access)

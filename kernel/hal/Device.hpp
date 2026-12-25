@@ -11,6 +11,7 @@ enum class DeviceType
     DebugPort,
     Framebuffer,
     Keyboard,
+    PLIC,
     Count
 };
 

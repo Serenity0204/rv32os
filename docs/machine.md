@@ -124,6 +124,7 @@ flowchart TD
     I -- "nothing" --> N["wfi acts as a no-op"] --> R
 ```
 
+* The UART and the RTC count as something that can wake a hart only if the PLIC would deliver their source to a hart with `mie.MEIE` set: enabled, priority above the threshold and not in service.
 * `wfi` parks the hart unless an enabled interrupt is already pending. It wakes on `mip & mie`, whatever `mstatus.MIE` is.
 * Idle time is skipped. A waiting guest costs no host time while a timer or disk deadline exists. With an SDL window, one host sleep is at most 10 ms so the window stays responsive.
 * Every 65536 rounds the run loop also polls host stdin, the RTC alarm and the window.
@@ -137,6 +138,7 @@ flowchart TD
 |---|---|---|
 | `0x0010_0000` | `0x1000` | SysCon |
 | `0x0200_0000` | `0x10000` | CLINT |
+| `0x0C00_0000` | `0x400000` | PLIC |
 | `0x1000_0000` | `0x100` | UART |
 | `0x1000_1000` | `0x1000` | block device |
 | `0x1000_2000` | `0x1000` | debug port |
@@ -149,14 +151,14 @@ An access that no region contains completely is an access fault.
 
 ## Interrupts
 
-There is no PLIC. The UART, block device and RTC lines are ORed into `mip.MEIP` of **hart 0 only**. The handler asks each device whether it is the source. Each hart has its own timer interrupt `MTIP`.
+Each hart has its own timer interrupt `MTIP`, from the CLINT. The UART, block device and RTC lines go to the PLIC, which drives `mip.MEIP` of each hart.
 
 ```mermaid
 flowchart LR
-    U["UART"] --> OR(("OR"))
-    D["block device"] --> OR
-    R["RTC"] --> OR
-    OR --> M["hart 0 mip.MEIP"]
+    U["UART, source 10"] --> P["PLIC"]
+    D["block device, source 1"] --> P
+    R["RTC, source 11"] --> P
+    P --> M["mip.MEIP of each hart"]
     C["CLINT"] --> T["mip.MTIP of each hart"]
 ```
 
@@ -178,6 +180,28 @@ Offsets are from the device base. Registers are 32 bits wide unless noted. Most 
 | `0xBFF8`, `0xBFFC` | read | `mtime`, low and high word |
 
 `mtime` counts rounds of the hart loop plus skipped idle time. It is not wall clock time and not an instruction count. `MTIP` is pending while `mtime >= mtimecmp`. `mtimecmp` resets to the maximum value (never). There are no `msip` registers; the kernel wakes another hart by writing 0 to its `mtimecmp`.
+
+### PLIC ([PLIC.cpp](../rv32vm/devices/PLIC.cpp))
+
+The RISC-V platform-level interrupt controller, with sources 1 to 31 and one context per hart (context `n` is M-mode of hart `n`). Accesses are 32-bit words.
+
+| Offset | Access | Meaning |
+|---|---|---|
+| `0x0 + 4*source` | read/write | priority of the source, 0 to 7; 0 never interrupts |
+| `0x1000` | read | pending bits, bit `n` is source `n` |
+| `0x2000 + 0x80*context` | read/write | enable bits of the context |
+| `0x200000 + 0x1000*context` | read/write | threshold of the context, 0 to 7 |
+| `0x200004 + 0x1000*context` | read | claim: take a source, 0 if there is none |
+| `0x200004 + 0x1000*context` | write | complete the source with this id |
+
+Everything is 0 at reset.
+
+* A source becomes **pending** when its line is high and it is not in service. It stays pending when the line drops, until claimed.
+* A hart's `MEIP` is set while some pending source that its context enables has a priority above the threshold.
+* **Claim** takes the enabled pending source with the highest priority above 0, the lowest id on a tie, whatever the threshold is. The source is now in service and cannot pend.
+* **Complete** ends service. If the line is still high the source pends again. It is ignored when the context does not enable the source.
+
+A device's "line" below is its input to the PLIC.
 
 ### UART ([UART.cpp](../rv32vm/devices/UART.cpp))
 
@@ -312,15 +336,17 @@ The kernel starts at most 8 programs, and each entry (path plus arguments) is at
 | [csr.S](../tests/isa/csr.S) | CSR instructions and fields, counters, `ecall`, `ebreak` |
 | [illegal.S](../tests/isa/illegal.S) | illegal instruction traps |
 | [misaligned.S](../tests/isa/misaligned.S) | misaligned data access and jumps |
+| [plic.S](../tests/isa/plic.S) | priorities, threshold, enables, claim and complete |
 | [privilege.S](../tests/isa/privilege.S) | M/U switching and `mstatus` |
 | [smp.S](../tests/isa/smp.S) | two harts, shared atomics, per-hart timer |
 | [sv32.S](../tests/isa/sv32.S) | walk, permissions, A/D, TLB, ASIDs, `sfence.vma` |
 | [timer.S](../tests/isa/timer.S) | CLINT and `wfi` |
-| [uart.S](../tests/isa/uart.S) | receive interrupt and end of input |
+| [uart.S](../tests/isa/uart.S) | receive interrupt through the PLIC and end of input |
 
 ## Limits
 
-* No PLIC, no software interrupts, no S-mode, no delegation, no PMP, no C/F/D.
+* No software interrupts, no S-mode, no delegation, no PMP, no C/F/D.
+* The PLIC has 31 sources and M-mode contexts only.
 * All harts run on one host thread, so more harts do not run faster.
 * Memory ordering is stronger than real RISC-V hardware: a guest with a missing fence still works here.
 * Device DMA does not drop LR reservations.

@@ -107,4 +107,5 @@ private:
     static bool translateGuest(Thread* thread, Addr addr, AccessType access, Addr& paddr);
     static bool copyGuest(Thread* thread, Addr addr, Byte* data, size_t n, bool toGuest);
     static void killCurrentProcess();
+    static void handleConsoleInterrupt();
 };

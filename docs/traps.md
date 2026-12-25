@@ -69,7 +69,7 @@ First the instructions the thread ran in U-mode are added to its process and to 
 | `ecall` from U (8) | id from `a7`, arguments from `a0`-`a5`, `SyscallHandler::dispatch`, result in `a0`, `pc += 4` | the next instruction |
 | page fault (12, 13, 15) | see below | the same instruction |
 | timer interrupt | nothing in the switch; handled by the quantum check after it | |
-| external interrupt | each device is checked: UART, disk, RTC alarm | where it was |
+| external interrupt | the hart claims its sources from the PLIC and serves them | where it was |
 | anything else | logged as an error, the process is killed (crash, exit code -1) | does not resume |
 
 If the process was already killed, only external interrupts are handled; a syscall or fault is ignored.
@@ -78,11 +78,15 @@ If the process was already killed, only external interrupts are handled; a sysca
 
 **Page fault.** `handlePageFault` locks the address space and looks up the kernel's page table. A page that is not resident is brought in by the VMM (swap in, stack growth, ELF segment or heap). A page that is already resident (another thread was first) is just mapped. A bad address or a forbidden access kills the process.
 
-**External interrupt.** There is one line for all devices, so the handler asks each:
+**External interrupt.** The PLIC gives each device source to one hart, chosen at boot: disk to hart 0, UART to hart 1, RTC to hart 2, modulo the number of harts. The hart claims a source, calls its handler, completes it, and repeats until the claim returns 0. The handler comes first because it lowers the device's line; a source completed while its line is high pends again.
 
-* UART with input: the receive interrupt is masked and all console readers wake. A reader that finds nothing enables it again and sleeps.
-* Block device done: the waiting thread wakes and the next queued transfer starts.
-* RTC alarm: the sleepers that are due wake and the alarm is set for the next one.
+| Source | Handler |
+|---|---|
+| UART | the receive interrupt is masked and all console readers wake. A reader that finds nothing enables it again and sleeps |
+| block device | the waiting thread wakes and the next queued transfer starts |
+| RTC | the sleepers that are due wake and the alarm is set for the next one |
+
+The handlers take their own locks, so they do not care which hart runs them. Disk reads at boot are polled; the interrupt they leave pending is taken later and finds nothing to do.
 
 ## Where a killed thread ends
 
@@ -95,7 +99,7 @@ Each thread ends itself in `enterUser`, the single way back to U-mode: if its pr
 When the scheduler loop finds nothing ready it calls `Kernel::idle`:
 
 1. marks the hart idle and disarms its timer,
-2. releases the scheduler lock and loops on `wfi` until `mip` shows the wanted bit (hart 0: external or timer; others: timer),
+2. releases the scheduler lock and loops on `wfi` until `mip` shows an external or timer interrupt,
 3. handles an external interrupt by direct call, not as a trap,
 4. takes the lock back.
 
@@ -131,6 +135,6 @@ flowchart TD
 ## Limits
 
 * The kernel cannot be preempted by an interrupt. A long syscall delays timer and device interrupts until it returns or sleeps.
-* Device interrupts are handled by hart 0 only.
+* A device source always goes to the same hart. While that hart is in the kernel, its interrupt waits.
 * A kernel stack overflow is detected only when the thread switches out.
 * A trap in the kernel is not recoverable.

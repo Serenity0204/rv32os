@@ -11,6 +11,8 @@ public:
 
     // first reg address of the first node compatible with it, 0 when there is none
     static Addr baseOf(const char* compatible);
+    // its interrupt number at the PLIC, 0 when there is none
+    static Word interruptOf(const char* compatible);
     static bool memory(Addr& base, Addr& size);
     static size_t countCpus();
     static bool hasChosen(const char* property);
@@ -35,6 +37,8 @@ private:
 
     // the node begin/end or property at offset, which moves past it; false at the end of the tree
     static bool next(Word& offset, Token& token);
+    // a property, at least one cell long, of the first node compatible with it
+    static bool findCompatible(const char* compatible, const char* property, Token& token);
     // a property of a child of the root, the node name taken without its unit address
     static bool findProperty(const char* node, const char* property, Token& token);
     static const char* listEntry(const Byte* data, Word length, size_t index);

@@ -9,6 +9,7 @@
 #include "Keyboard.hpp"
 #include "Machine.hpp"
 #include "Memory.hpp"
+#include "PLIC.hpp"
 #include "RTC.hpp"
 #include "SysCon.hpp"
 #include "UART.hpp"
@@ -40,7 +41,7 @@ struct Board
     SysCon sysCon;
     Cluster cluster;
     CLINT clint;
-    // no PLIC: external interrupts (UART, disk, RTC) go to hart 0 only
+    PLIC plic;
     UART uart;
     DebugPort debugPort;
     RTC rtc;
@@ -48,7 +49,7 @@ struct Board
     Framebuffer framebuffer;
     Keyboard keyboard;
 
-    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&cluster.hart(0)), rtc(&cluster.hart(0)), framebuffer(&cluster.getBus()) {}
+    Board(std::size_t numHarts, Addr ramSize) : memory(ramSize), cluster(numHarts), uart(&plic), rtc(&plic), framebuffer(&cluster.getBus()) {}
 };
 
 static Board* board = nullptr;
@@ -69,9 +70,14 @@ static void buildBoard(std::vector<Byte> diskImage)
 {
     board = new Board(numCores, ramSize);
     board->cluster.setRamSize(ramSize);
-    board->disk.reset(new BlockDevice(&board->cluster.getBus(), &board->cluster.hart(0), &board->clint, std::move(diskImage)));
-    for (std::size_t i = 0; i < numCores; ++i) board->clint.attachHart(i, &board->cluster.hart(i));
+    board->disk.reset(new BlockDevice(&board->cluster.getBus(), &board->plic, &board->clint, std::move(diskImage)));
+    for (std::size_t i = 0; i < numCores; ++i)
+    {
+        board->clint.attachHart(i, &board->cluster.hart(i));
+        board->plic.attachHart(i, &board->cluster.hart(i));
+    }
     board->cluster.attachCLINT(&board->clint);
+    board->cluster.attachPLIC(&board->plic);
     board->cluster.attachUART(&board->uart);
     board->cluster.attachRTC(&board->rtc);
 
@@ -79,6 +85,7 @@ static void buildBoard(std::vector<Byte> diskImage)
     bus.map(MEMORY_BASE, ramSize, &board->memory);
     bus.map(SYSCON_BASE, SYSCON_SIZE, &board->sysCon);
     bus.map(CLINT_BASE, CLINT_SIZE, &board->clint);
+    bus.map(PLIC_BASE, PLIC_SIZE, &board->plic);
     bus.map(UART_BASE, UART_SIZE, &board->uart);
     bus.map(BLOCKDEV_BASE, BLOCKDEV_SIZE, board->disk.get());
     bus.map(DEBUGPORT_BASE, DEBUGPORT_SIZE, &board->debugPort);

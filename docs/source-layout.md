@@ -54,7 +54,7 @@ Not in git but created by builds: `build/` (`kernel.elf`, `disk.img`), `programs
 | [RegFile](../rv32vm/RegFile.cpp) ([hpp](../rv32vm/RegFile.hpp)) | integer registers |
 | [Utils.hpp](../rv32vm/Utils.hpp) | bit helpers |
 
-Each device in [rv32vm/devices/](../rv32vm/devices/) is a `.cpp` and `.hpp` pair: `SysCon`, `CLINT`, `UART`, `BlockDevice`, `DebugPort`, `RTC`, `Framebuffer`, `Keyboard`.
+Each device in [rv32vm/devices/](../rv32vm/devices/) is a `.cpp` and `.hpp` pair: `SysCon`, `CLINT`, `PLIC`, `UART`, `BlockDevice`, `DebugPort`, `RTC`, `Framebuffer`, `Keyboard`.
 
 ## tools/
 
@@ -105,6 +105,7 @@ Freestanding C++17, no standard library. A `.hpp` without a `.cpp` below is head
 | [BlockDriver](../kernel/hal/BlockDriver.cpp) ([hpp](../kernel/hal/BlockDriver.hpp)) | request queue; polls at boot, sleeps afterwards |
 | [UARTDriver](../kernel/hal/UARTDriver.cpp) ([hpp](../kernel/hal/UARTDriver.hpp)) | console bytes and receive interrupt |
 | [CLINTDriver](../kernel/hal/CLINTDriver.cpp) ([hpp](../kernel/hal/CLINTDriver.hpp)) | time, timer, waking harts |
+| [PLICDriver](../kernel/hal/PLICDriver.cpp) ([hpp](../kernel/hal/PLICDriver.hpp)) | device interrupts: routing to harts, claim and complete |
 | [RTCDriver](../kernel/hal/RTCDriver.cpp) ([hpp](../kernel/hal/RTCDriver.hpp)) | milliseconds and alarm |
 | [SysConDriver](../kernel/hal/SysConDriver.cpp) ([hpp](../kernel/hal/SysConDriver.hpp)) | power off |
 | [DebugPortDriver](../kernel/hal/DebugPortDriver.cpp) ([hpp](../kernel/hal/DebugPortDriver.hpp)) | log, statistics and panic channels |

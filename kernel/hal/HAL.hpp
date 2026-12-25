@@ -8,6 +8,7 @@
 #include "FramebufferDriver.hpp"
 #include "KernelAlias.hpp"
 #include "KeyboardDriver.hpp"
+#include "PLICDriver.hpp"
 #include "RTCDriver.hpp"
 #include "SysConDriver.hpp"
 #include "UARTDriver.hpp"
@@ -42,3 +43,4 @@ public:
 #define DEBUGPORT_HAL K_HAL->getDevice<DebugPortDriver>(DeviceType::DebugPort)
 #define FB_HAL K_HAL->getDevice<FramebufferDriver>(DeviceType::Framebuffer)
 #define KBD_HAL K_HAL->getDevice<KeyboardDriver>(DeviceType::Keyboard)
+#define PLIC_HAL K_HAL->getDevice<PLICDriver>(DeviceType::PLIC)

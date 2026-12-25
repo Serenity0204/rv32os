@@ -122,7 +122,7 @@ sequenceDiagram
 
 ## Disk driver
 
-The device moves one block per command between the disk and physical RAM (DMA). A command finishes 2000 ticks of `mtime` after it is written and raises an interrupt on hart 0.
+The device moves one block per command between the disk and physical RAM (DMA). A command finishes 2000 ticks of `mtime` after it is written and raises an interrupt, which the PLIC delivers to hart 0.
 
 ```mermaid
 sequenceDiagram

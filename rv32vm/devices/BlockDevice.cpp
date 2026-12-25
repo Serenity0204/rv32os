@@ -1,8 +1,8 @@
 #include "BlockDevice.hpp"
 #include "CLINT.hpp"
-#include "Machine.hpp"
+#include "PLIC.hpp"
 
-BlockDevice::BlockDevice(Bus* bus, Machine* cpu, CLINT* clock, std::vector<Byte> image) : bus(bus), cpu(cpu), clock(clock), data(std::move(image))
+BlockDevice::BlockDevice(Bus* bus, PLIC* plic, CLINT* clock, std::vector<Byte> image) : bus(bus), plic(plic), clock(clock), data(std::move(image))
 {
     this->numBlocks = static_cast<Word>(this->data.size() / BLOCK_SIZE);
     this->clock->setAlarmHandler([this]() { this->complete(); });
@@ -71,7 +71,7 @@ void BlockDevice::complete()
 
 void BlockDevice::updateInterrupt()
 {
-    this->cpu->setExternalLine(Machine::EXTERNAL_DISK, (this->ier & this->isr) != 0);
+    this->plic->setLine(IRQ_DISK, (this->ier & this->isr) != 0);
 }
 
 bool BlockDevice::runCommand()

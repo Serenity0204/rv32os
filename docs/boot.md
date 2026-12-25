@@ -52,7 +52,7 @@ The host builds a standard flattened device tree (FDT version 17) and puts it in
 | `/chosen` | `rv32os,programs`: program paths on disk with arguments, in launch order. `rv32os,logs`: present with `-logs`. `stdout-path` | boot programs, log switch |
 | `/cpus` | one `cpu@N` per hart with its interrupt controller | number of harts |
 | `/memory@80000000` | base and size of RAM | size of the frame pool |
-| `/soc` | one node per device: `compatible`, `reg`, interrupts | the base address of each driver, found by `compatible` |
+| `/soc` | one node per device: `compatible`, `reg`, interrupts; the PLIC is the `interrupt-parent` | base address and interrupt number of each driver, found by `compatible` |
 
 The parser ([DeviceTree.cpp](../kernel/hal/DeviceTree.cpp)) allocates nothing and checks every length against the tree. The tree lies inside the user frame pool, so the kernel copies the program list before it hands out any frame. A RAM size or hart count out of range is replaced by a valid one. Without a usable tree the kernel does not know where the console is, so it stops in `wfi`.
 
@@ -84,7 +84,7 @@ The linker script fails the build if less than 1 MB is left for the heap.
 
 `kmain` runs three steps: `init`, `loadBootPrograms`, `start`.
 
-**Drivers** (`initMachine`). Creates the HAL and registers a driver, at the address from the device tree, for the block device, SysCon, UART, CLINT, RTC, debug port, framebuffer and keyboard. The block driver reads the disk size and enables the completion interrupt. The logger and statistics are attached to the debug port.
+**Drivers** (`initMachine`). Creates the HAL and registers a driver, at the address from the device tree, for the PLIC, block device, SysCon, UART, CLINT, RTC, debug port, framebuffer and keyboard. The block, UART and RTC drivers also take their interrupt number from the tree. The block driver reads the disk size and enables the completion interrupt. The logger and statistics are attached to the debug port.
 
 **Subsystems** (`Kernel::initKernelSubsystem`), in order:
 
@@ -111,7 +111,7 @@ The policies are chosen in [SystemConfig.hpp](../kernel/common/SystemConfig.hpp)
 
 If one program fails to load, the kernel prints a message and powers off with code 1. Interrupts are not enabled yet and there is no thread to put to sleep, so disk reads at this stage poll the device.
 
-**`start`.** If no thread is ready it shuts down at once. Otherwise it sets `mstatus.MPP` to U, enables the timer and external interrupts in `mie`, sets `smpRelease`, wakes the other harts by writing 0 to their `mtimecmp`, and calls `Scheduler::run`. The secondary harts run `ksecondary`: the same `MPP` setting, `mie` with the timer only (device interrupts go to hart 0), then the same loop.
+**`start`.** If no thread is ready it shuts down at once. Otherwise it sets `mstatus.MPP` to U, enables the timer and external interrupts in `mie`, gives each device source to one hart at the PLIC ([traps.md](traps.md#handletrap)), sets `smpRelease`, wakes the other harts by writing 0 to their `mtimecmp`, and calls `Scheduler::run`. The secondary harts run `ksecondary`: the same `MPP` setting and `mie`, then the same loop.
 
 ## The scheduler loop and the first user instruction
 

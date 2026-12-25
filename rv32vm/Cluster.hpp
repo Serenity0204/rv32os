@@ -8,6 +8,7 @@
 #include <vector>
 
 class CLINT;
+class PLIC;
 class RTC;
 class UART;
 
@@ -27,6 +28,7 @@ public:
     inline Machine& hart(std::size_t index) { return *this->harts[index]; }
 
     inline void attachCLINT(CLINT* timer) { this->clint = timer; }
+    inline void attachPLIC(PLIC* controller) { this->plic = controller; }
     // of the external interrupt sources the UART and the RTC alarm wait for the host: an idle cluster may block on them
     inline void attachUART(UART* serial) { this->uart = serial; }
     inline void attachRTC(RTC* realTime) { this->rtc = realTime; }
@@ -61,6 +63,7 @@ private:
     Addr ramSize = MEMORY_SIZE;
     std::vector<std::unique_ptr<Machine>> harts;
     CLINT* clint = nullptr;
+    PLIC* plic = nullptr;
     UART* uart = nullptr;
     RTC* rtc = nullptr;
     int sleepLimit = 0;

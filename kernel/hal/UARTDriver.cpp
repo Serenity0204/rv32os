@@ -1,7 +1,7 @@
 #include "UARTDriver.hpp"
 #include "MMIO.hpp"
 
-UARTDriver::UARTDriver(Addr base) : base(base)
+UARTDriver::UARTDriver(Addr base, Word interrupt) : base(base), interrupt(interrupt)
 {
 }
 

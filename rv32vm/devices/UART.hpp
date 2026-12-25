@@ -4,14 +4,14 @@
 #include <deque>
 #include <string>
 
-class Machine;
+class PLIC;
 
 // 16550 subset on the host console: RBR reads come from host stdin through an RX FIFO, read without blocking
-// with IER.ERBFI the UART raises MEIP while a byte is buffered or the input ended (permanent)
+// with IER.ERBFI the interrupt line is high while a byte is buffered or the input ended (permanent)
 class UART : public BusDevice
 {
 public:
-    explicit UART(Machine* cpu);
+    explicit UART(PLIC* plic);
     ~UART();
 
     Word load(Addr offset, std::size_t size) override;
@@ -27,7 +27,7 @@ public:
     void readHostInput(int timeoutMs);
 
 private:
-    Machine* cpu;
+    PLIC* plic;
     std::string txBuffer;
     std::deque<Byte> rxFIFO;
     Word ier = 0;

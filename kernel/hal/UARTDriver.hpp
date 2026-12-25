@@ -6,7 +6,7 @@
 class UARTDriver : public Device
 {
 public:
-    explicit UARTDriver(Addr base);
+    UARTDriver(Addr base, Word interrupt);
     ~UARTDriver() = default;
 
     // THR never fills up on this machine, no THRE polling
@@ -21,9 +21,12 @@ public:
     size_t read(Byte* buffer, size_t size);
     size_t write(const Byte* buffer, size_t size);
 
+    inline Word getInterrupt() const { return this->interrupt; }
+
     DeviceType getType() const override;
 
 private:
     Addr base;
+    Word interrupt;
     Spinlock lock{LOCK_RANK_OUTPUT};
 };

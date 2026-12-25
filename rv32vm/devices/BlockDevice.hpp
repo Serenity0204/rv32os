@@ -4,14 +4,14 @@
 #include <vector>
 
 class CLINT;
-class Machine;
+class PLIC;
 
 // block device backed by host memory: a command DMAs one block between disk and RAM, BLOCKDEV_LATENCY ticks of mtime later
 class BlockDevice : public BusDevice
 {
 public:
-    // cpu takes the completion interrupt, clock times the transfer
-    BlockDevice(Bus* bus, Machine* cpu, CLINT* clock, std::vector<Byte> image);
+    // plic takes the completion interrupt, clock times the transfer
+    BlockDevice(Bus* bus, PLIC* plic, CLINT* clock, std::vector<Byte> image);
     ~BlockDevice() = default;
 
     Word load(Addr offset, std::size_t size) override;
@@ -21,7 +21,7 @@ public:
 
 private:
     Bus* bus;
-    Machine* cpu;
+    PLIC* plic;
     CLINT* clock;
     std::vector<Byte> data;
     Word numBlocks;

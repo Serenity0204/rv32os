@@ -155,8 +155,8 @@ void Kernel::idle()
     if (console) LOG(KERNEL, INFO, "Idle: waiting for console input.");
     Kernel::idleMask |= 1u << self;
     CLINT_HAL->disarmTimer();
-    // hart 0 takes the external interrupts (disk, console, alarm); the console one is armed by readConsole only: end of input keeps it pending for ever
-    Word wakeMask = self == 0 ? (MIP_MEIP | MIP_MTIP) : MIP_MTIP;
+    // the console interrupt is armed by readConsole only: end of input keeps it pending for ever
+    const Word wakeMask = MIP_MEIP | MIP_MTIP;
     Scheduler::lock.release();
     // MIE stays 0: wfi wakes on mip & mie anyway, taking the interrupt as a trap would panic (mscratch is 0)
     while (!(CSRAccess::read<CSR_MIP>() & wakeMask)) asm volatile("wfi" ::: "memory");
@@ -222,18 +222,25 @@ int Kernel::readConsole(Byte* buffer, size_t size)
 
 void Kernel::handleExternalInterrupt()
 {
-    // one line for all devices: each is asked for its own status
+    for (Word source = PLIC_HAL->claim(); source != 0; source = PLIC_HAL->claim())
     {
-        SpinGuard guard(Kernel::consoleLock);
-        if (UART_HAL->rxInterruptPending())
-        {
-            // level-triggered: mask it; woken readers sleep again (re-enabling it) if another reader took the input
-            UART_HAL->setRxInterrupt(false);
-            Kernel::consoleWaiters.wakeAll(0);
-        }
+        if (source == UART_HAL->getInterrupt()) Kernel::handleConsoleInterrupt();
+        else if (source == DISK_HAL->getInterrupt()) DISK_HAL->handleInterrupt();
+        else if (source == RTC_HAL->getInterrupt()) Alarm::handleInterrupt();
+        // only now: the handler has lowered the line, or the source would pend again at once
+        PLIC_HAL->complete(source);
     }
-    DISK_HAL->handleInterrupt();
-    Alarm::handleInterrupt();
+}
+
+void Kernel::handleConsoleInterrupt()
+{
+    SpinGuard guard(Kernel::consoleLock);
+    if (UART_HAL->rxInterruptPending())
+    {
+        // level-triggered: mask it; woken readers sleep again (re-enabling it) if another reader took the input
+        UART_HAL->setRxInterrupt(false);
+        Kernel::consoleWaiters.wakeAll(0);
+    }
 }
 
 PTE* Kernel::resolvePage(Thread* current, Addr addr, AccessType access)

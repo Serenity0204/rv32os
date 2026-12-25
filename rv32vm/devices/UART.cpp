@@ -1,5 +1,5 @@
 #include "UART.hpp"
-#include "Machine.hpp"
+#include "PLIC.hpp"
 #include <cerrno>
 #include <poll.h>
 #include <unistd.h>
@@ -8,7 +8,7 @@
 static const std::size_t UART_TX_BUFFER_LIMIT = 4096;
 static const std::size_t UART_RX_FIFO_SIZE = 256;
 
-UART::UART(Machine* cpu) : cpu(cpu)
+UART::UART(PLIC* plic) : plic(plic)
 {
 }
 
@@ -80,7 +80,7 @@ bool UART::canInterrupt() const
 
 void UART::updateInterrupt()
 {
-    this->cpu->setExternalLine(Machine::EXTERNAL_UART, (this->ier & UART_IER_ERBFI) && (!this->rxFIFO.empty() || this->rxEOF));
+    this->plic->setLine(IRQ_UART, (this->ier & UART_IER_ERBFI) && (!this->rxFIFO.empty() || this->rxEOF));
 }
 
 Word UART::load(Addr offset, std::size_t)

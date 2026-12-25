@@ -5,7 +5,7 @@
 #include "MMIO.hpp"
 #include "Stats.hpp"
 
-BlockDriver::BlockDriver(Addr base) : base(base)
+BlockDriver::BlockDriver(Addr base, Word interrupt) : base(base), interrupt(interrupt)
 {
     this->totalBlocks = MMIO::read32(this->base + BLOCKDEV_NUM_BLOCKS);
     MMIO::write32(this->base + BLOCKDEV_IER, BLOCKDEV_INT_DONE);
