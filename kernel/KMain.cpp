@@ -101,7 +101,7 @@ static void routeInterrupts()
     {
         Word source = sources[i];
         PLIC_HAL->enable(source, hart);
-        LOG(KERNEL, INFO, "Interrupt " + klib::toString(source) + " (" + names[i] + ") routed to hart " + klib::toString(hart));
+        LOG(IRQ, INFO, "Interrupt " + klib::toString(source) + " (" + names[i] + ") routed to hart " + klib::toString(hart));
         hart = (hart + 1) % numHarts;
     }
 }
@@ -110,7 +110,7 @@ static void routeInterrupts()
 {
     if (!K_SCHEDULER->hasReady())
     {
-        LOG(KERNEL, WARNING, "No READY processes.");
+        LOG(SCHEDULER, WARNING, "No READY processes.");
         Kernel::shutdown(0);
     }
 

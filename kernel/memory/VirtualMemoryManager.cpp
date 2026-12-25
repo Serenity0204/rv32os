@@ -163,7 +163,7 @@ VirtualMemoryManager::Fault VirtualMemoryManager::handleSwapIn(Process* proc, Ad
     if (it == proc->getPageTable()->end()) return Fault::NotMine;
     if (it->second.swapped && !it->second.valid)
     {
-        LOG(VMM, INFO, "Swap-In VPN " + klib::toHex(vpn) + " (PID " + klib::toString(proc->getPID()) + ")");
+        LOG(SWAP, INFO, "Swap-In VPN " + klib::toHex(vpn) + " (PID " + klib::toString(proc->getPID()) + ")");
         Addr newPAddr = this->allocateFrame(proc->getPID(), vpn, false);
         if (newPAddr == 0) return Fault::NoFrame;
         // the eviction for the frame may have moved the entry
@@ -338,7 +338,7 @@ Addr VirtualMemoryManager::takeFrame(int pid, bool zero)
     // full, must evict and try again: another thread may take a freed frame first
     while (!info.status)
     {
-        LOG(VMM, WARNING, "No free frame for PID " + klib::toString(pid) + ", evicting");
+        LOG(PMM, WARNING, "No free frame for PID " + klib::toString(pid) + ", evicting");
         if (!this->evictPage())
         {
             Process* process = K_PROC_MANAGER->processList[pid];
@@ -466,7 +466,7 @@ void VirtualMemoryManager::killLargestProcess()
     }
     if (largest == nullptr) PANIC("Out of memory and no process to kill!");
 
-    LOG(VMM, WARNING, "Out of memory: killing PID " + klib::toString(largest->getPID()) + " (" + largest->getName() + ")");
+    LOG(PMM, WARNING, "Out of memory: killing PID " + klib::toString(largest->getPID()) + " (" + largest->getName() + ")");
     klib::kprintf("[KERNEL] Out of memory: killed PID %d (%s), %u KB.\n", largest->getPID(), largest->getName().c_str(), static_cast<unsigned>(most * (KERNEL_PAGE_SIZE / 1024)));
     K_PROC_MANAGER->endProcessLocked(largest, KILLED_EXIT_CODE, ProcessEnd::Kill);
 }
@@ -494,13 +494,13 @@ void VirtualMemoryManager::evictFrame(size_t victimIndex, int slot)
     if (drop)
     {
         // read only section or clean page
-        LOG(VMM, INFO, "Evicting clean page (dropping) VPN " + klib::toHex(vpn) + " (PID " + ownerList(owners) + ")");
+        LOG(SWAP, INFO, "Evicting clean page (dropping) VPN " + klib::toHex(vpn) + " (PID " + ownerList(owners) + ")");
         K_SWAP->freeSlot(slot);
     }
     else
     {
         // data, stack
-        LOG(VMM, INFO, "Evicting dirty page (swapping out) VPN " + klib::toHex(vpn) + " (PID " + ownerList(owners) + ")");
+        LOG(SWAP, INFO, "Evicting dirty page (swapping out) VPN " + klib::toHex(vpn) + " (PID " + ownerList(owners) + ")");
         K_SWAP->shareSlot(slot, users - 1);
         K_SWAP->writeSlot(slot, paddr);
         STATS.incSwapOuts();

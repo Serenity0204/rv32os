@@ -93,7 +93,7 @@ Freestanding C++17, no standard library. A `.hpp` without a `.cpp` below is head
 | [Common.hpp](../kernel/common/Common.hpp) | limits and address space layout |
 | [SystemConfig.hpp](../kernel/common/SystemConfig.hpp) | which filesystem, replacement and scheduling policy |
 | [KernelAlias.hpp](../kernel/common/KernelAlias.hpp) | short names such as `K_VMM` |
-| [Logger.hpp](../kernel/common/Logger.hpp) | `LOG` to the debug port: the kernel log, sources `KERNEL`, `SCHEDULER`, `SYSCALL`, `LOADER`, `VMM` |
+| [Logger.hpp](../kernel/common/Logger.hpp) | `LOG` to the debug port: the kernel log, one source tag per part of the kernel ([table](machine.md#kernel-log)) |
 | [Stats.hpp](../kernel/common/Stats.hpp) | per-hart counters and the summary |
 
 ### kernel/hal/ (drivers)

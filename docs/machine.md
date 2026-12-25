@@ -312,7 +312,7 @@ At start the machine loads `build/disk.img` into memory, or starts with an empty
 | Option | Meaning |
 |---|---|
 | `"a.elf x y"` | an argument whose first word ends in `.elf` is a program with its arguments |
-| `-logs` | enable and print the kernel log |
+| `-logs` | enable and print the [kernel log](#kernel-log) |
 | `-hwlogs` | print the [machine log](#machine-log) at exit |
 | `-persist` | write the disk back to `build/disk.img` at exit |
 | `-cores N` | harts, 1 to 4 (default 1) |
@@ -325,9 +325,28 @@ At start the machine loads `build/disk.img` into memory, or starts with an empty
 
 The kernel starts at most 8 programs, and each entry (path plus arguments) is at most 127 bytes. Unknown options are ignored. The paths of the kernel and the disk image are fixed at build time (`build/kernel.elf`, `build/disk.img`). The machine boots the kernel as firmware would: M-mode at the ELF entry, `a0` = hart id, `a1` = address of the device tree (see [boot.md](boot.md)).
 
+## Kernel log
+
+With `-logs` the kernel writes its log to the debug port, and the emulator prints it at exit under `Kernel Logs:`. The tag of a line says which part of the kernel speaks ([Logger.hpp](../kernel/common/Logger.hpp)):
+
+| Source | Lines |
+|---|---|
+| `KERNEL` | boot and device tree, a hart enters the scheduler, idle, shutdown, unexpected trap |
+| `PMM` | frames at boot, no free frame, out of memory |
+| `VMM` | page faults and page loads, segmentation and protection faults, copy-on-write, `sbrk`, `mmap`, `munmap` |
+| `SWAP` | swap slots, eviction, swap-in |
+| `SHM` | shared memory map and unmap |
+| `FS` | filesystem mounted, files opened and created |
+| `PROCESS` | fork, exec, threads, joins, processes ending |
+| `SIGNAL` | `kill`, default actions, handlers |
+| `IRQ` | interrupt routing |
+| `SCHEDULER` | switches, blocked and woken threads, nothing left to run |
+| `LOADER` | ELF checks, segments, processes created from a file |
+| `SYSCALL` | `read` and `write` calls, unknown syscall ids |
+
 ## Machine log
 
-With `-hwlogs` the emulator records what the hardware does and prints it at exit under `Machine Logs:`. It is separate from the kernel log: the host collects it ([MachineLog.hpp](../rv32vm/MachineLog.hpp)), nothing goes through the guest or the debug port, and the guest sees the same machine and runs the same instructions. With `-logs` too, the kernel log comes first and the two are not interleaved.
+With `-hwlogs` the emulator records what the hardware does and prints it at exit under `Machine Logs:`. It is separate from the kernel log: the host collects it ([MachineLog.hpp](../rv32vm/MachineLog.hpp)), nothing goes through the guest or the debug port, and the guest sees the same machine and runs the same instructions. With `-logs` too, the [kernel log](#kernel-log) comes first and the two are not interleaved.
 
 | Source | Lines |
 |---|---|

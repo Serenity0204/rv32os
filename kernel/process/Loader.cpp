@@ -206,6 +206,6 @@ bool Loader::exec(const klib::String& commandLine)
         LOG(LOADER, ERROR, "Argument setup failed " + argv[0]);
         K_PROC_MANAGER->endProcess(process, -1, ProcessEnd::Crash);
     }
-    else LOG(LOADER, INFO, "Process " + klib::toString(process->getPID()) + " executes " + argv[0]);
+    else LOG(PROCESS, INFO, "Process " + klib::toString(process->getPID()) + " executes " + argv[0]);
     return true;
 }

@@ -54,7 +54,7 @@ void Kernel::initKernelSubsystem(HAL* hal, Addr ramSize)
     // init kernel subsystem
     Kernel::pmm = new PhysicalMemoryManager();
     Kernel::pmm->init(ramSize);
-    LOG(KERNEL, INFO, "Memory: " + klib::toString(Kernel::pmm->getTotalFrames()) + " frames in the user pool, " + klib::toString(BuddyAllocator::freePages(BuddyAllocator::Zone::Kernel)) + " pages free in the kernel zone");
+    LOG(PMM, INFO, klib::toString(Kernel::pmm->getTotalFrames()) + " frames in the user pool, " + klib::toString(BuddyAllocator::freePages(BuddyAllocator::Zone::Kernel)) + " pages free in the kernel zone");
 
     Kernel::procManager = new ProcessManager();
     Kernel::scheduler = new Scheduler();
@@ -66,9 +66,9 @@ void Kernel::initKernelSubsystem(HAL* hal, Addr ramSize)
     Kernel::pageReplacementPolicy->init(Kernel::pmm->getTotalFrames());
     Kernel::vfs = new VFSImpl(DISK_HAL);
     if (!Kernel::vfs->mount()) PANIC("No filesystem on the disk!");
-    LOG(KERNEL, INFO, "Filesystem mounted");
+    LOG(FS, INFO, "Filesystem mounted");
     Kernel::swap = new SwapManager(DISK_HAL, NUM_DISK_BLOCKS, NUM_SWAP_BLOCKS);
-    LOG(KERNEL, INFO, "Swap: " + klib::toString(NUM_SWAP_BLOCKS) + " slots");
+    LOG(SWAP, INFO, klib::toString(NUM_SWAP_BLOCKS) + " slots");
 }
 
 TrapFrame* Kernel::handleTrap(uint64_t userExitInstret)

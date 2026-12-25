@@ -13,10 +13,17 @@ enum class LogLevel
 enum class LogSource
 {
     KERNEL,
-    SCHEDULER,
-    SYSCALL,
+    PMM,
     VMM,
-    LOADER
+    SWAP,
+    SHM,
+    FS,
+    PROCESS,
+    SIGNAL,
+    IRQ,
+    SCHEDULER,
+    LOADER,
+    SYSCALL
 };
 
 class Logger
@@ -30,27 +37,7 @@ public:
     // Main Log Function
     void log(LogSource source, LogLevel level, const klib::String& message)
     {
-        klib::String sourceStr = "";
-
-        // Map Source to String
-        switch (source)
-        {
-        case LogSource::KERNEL:
-            sourceStr = "[KERNEL   ]";
-            break;
-        case LogSource::SCHEDULER:
-            sourceStr = "[SCHEDULER]";
-            break;
-        case LogSource::SYSCALL:
-            sourceStr = "[SYSCALL  ]";
-            break;
-        case LogSource::VMM:
-            sourceStr = "[VMM      ]";
-            break;
-        case LogSource::LOADER:
-            sourceStr = "[LOADER   ]";
-            break;
-        }
+        klib::String sourceStr = TAGS[static_cast<int>(source)];
 
         if (this->port == nullptr) return;
         if (level == LogLevel::ERROR)
@@ -77,6 +64,10 @@ private:
     bool enabled = false;
     // a static member: a function-local static would register its destructor through atexit (-fno-use-cxa-atexit)
     static Logger instance;
+    // in LogSource order
+    static constexpr const char* TAGS[] = {
+        "[KERNEL   ]", "[PMM      ]", "[VMM      ]", "[SWAP     ]", "[SHM      ]", "[FS       ]",
+        "[PROCESS  ]", "[SIGNAL   ]", "[IRQ      ]", "[SCHEDULER]", "[LOADER   ]", "[SYSCALL  ]"};
 };
 
 inline Logger Logger::instance;

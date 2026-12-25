@@ -147,7 +147,7 @@ static void flushBoard()
     const DebugPort& port = board->debugPort;
     if (printLogs)
     {
-        std::cout << "\nLogs:=======================================\n";
+        std::cout << "\nKernel Logs:=======================================\n";
         std::cout << port.getChannel(DEBUG_CHANNEL_LOG);
     }
     if (MachineLog::isEnabled())

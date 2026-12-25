@@ -138,19 +138,19 @@ doomgeneric is GPLv2 and Doom's id Software code is GPL; both are fetched by `sc
 ## Example Output
 `./rv32os programs/test3.elf -logs`
 ```
-Logs:=======================================
+Kernel Logs:=======================================
 [KERNEL   ] rv32os Booting...
 [KERNEL   ] Device tree: 32 MB of RAM, 1 hart(s)
-[KERNEL   ] Memory: 7168 frames in the user pool, 884 pages free in the kernel zone
-[KERNEL   ] Filesystem mounted
-[KERNEL   ] Swap: 2048 slots
+[PMM      ] 7168 frames in the user pool, 884 pages free in the kernel zone
+[FS       ] Filesystem mounted
+[SWAP     ] 2048 slots
 [LOADER   ] Segment: 0x1000 Size: 32864 Flags: 5
 [LOADER   ] Segment: 0xa000 Size: 4124 Flags: 6
 [VMM      ] Stack Page Allocated: 0x3ffffed (PID 0)
 [LOADER   ] Created Process 0: programs/test3.elf
-[KERNEL   ] Interrupt 1 (disk) routed to hart 0
-[KERNEL   ] Interrupt 10 (UART) routed to hart 0
-[KERNEL   ] Interrupt 11 (RTC) routed to hart 0
+[IRQ      ] Interrupt 1 (disk) routed to hart 0
+[IRQ      ] Interrupt 10 (UART) routed to hart 0
+[IRQ      ] Interrupt 11 (RTC) routed to hart 0
 [KERNEL   ] Hart 0 enters the scheduler
 [SCHEDULER] Switching to Thread 0 (PID 0)
 [SCHEDULER] Switching to Thread 0 (PID 0)
@@ -163,7 +163,7 @@ Logs:=======================================
 [SYSCALL  ] Write called by PID 0
 [SYSCALL  ] Write called by PID 0
 [SYSCALL  ] Write called by PID 0
-[KERNEL   ] Process 0 (Group Exit) terminated with code 67
+[PROCESS  ] Process 0 (Group Exit) terminated with code 67
 [SCHEDULER] All threads terminated.
 [KERNEL   ] Shutting down with exit code 0
 
@@ -182,9 +182,9 @@ Physical Frames Used     :          4
 --------------------------------------------
  Paging Rate: 0.0257% (Faults/Instr)
 ============================================
-Total Instructions       :     720896
-Kernel Instructions      :     705310
- Kernel Share: 97.84% (Kernel/Total)
+Total Instructions       :     717794
+Kernel Instructions      :     702208
+ Kernel Share: 97.83% (Kernel/Total)
 Page Table Walks         :          7
 ============================================
 ```

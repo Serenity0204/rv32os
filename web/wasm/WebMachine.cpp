@@ -334,7 +334,7 @@ EMSCRIPTEN_KEEPALIVE const char* web_exit_report_ptr()
     const DebugPort& port = board->debugPort;
     if (printLogs)
     {
-        report += "\nLogs:=======================================\n";
+        report += "\nKernel Logs:=======================================\n";
         report += port.getChannel(DEBUG_CHANNEL_LOG);
     }
     report += port.getChannel(DEBUG_CHANNEL_SUMMARY);

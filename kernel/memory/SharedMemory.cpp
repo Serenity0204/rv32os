@@ -67,7 +67,7 @@ Addr SharedMemory::map(Process* process, const klib::String& name, Word size)
         }
     }
     process->unlockSpace();
-    if (address != 0) LOG(VMM, INFO, "PID " + klib::toString(pid) + " mapped shared memory '" + name + "' at " + klib::toHex(address));
+    if (address != 0) LOG(SHM, INFO, "PID " + klib::toString(pid) + " mapped shared memory '" + name + "' at " + klib::toHex(address));
     return address;
 }
 
@@ -94,7 +94,7 @@ bool SharedMemory::unmap(Process* process, Addr addr)
     // the frames go only after their translations
     if (pages != 0) SharedMemory::detach(slot, pid);
     process->unlockSpace();
-    if (pages != 0) LOG(VMM, INFO, "PID " + klib::toString(pid) + " unmapped shared memory at " + klib::toHex(addr));
+    if (pages != 0) LOG(SHM, INFO, "PID " + klib::toString(pid) + " unmapped shared memory at " + klib::toHex(addr));
     return pages != 0;
 }
 

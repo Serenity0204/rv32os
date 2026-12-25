@@ -129,7 +129,7 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     // no need to reschedule, if the target does not exist in the first place
     if (targetThread == nullptr)
     {
-        LOG(SYSCALL, ERROR, "Thread Join Failed: Target Thread ID does not exist " + klib::toString(targetThreadTID));
+        LOG(PROCESS, ERROR, "Thread Join Failed: Target Thread ID does not exist " + klib::toString(targetThreadTID));
         result.returnValue = -1;
         return result;
     }
@@ -137,7 +137,7 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     // cannot join itself
     if (targetThread->getTID() == current->getTID())
     {
-        LOG(SYSCALL, ERROR, "Thread Join Failed: Cannot join with yourself");
+        LOG(PROCESS, ERROR, "Thread Join Failed: Cannot join with yourself");
         result.returnValue = -1;
         return result;
     }
@@ -150,7 +150,7 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     }
     if (joined)
     {
-        LOG(SYSCALL, ERROR, "Thread Join Failed: Target Thread with ID " + klib::toString(targetThreadTID) + " has been joined by other threads");
+        LOG(PROCESS, ERROR, "Thread Join Failed: Target Thread with ID " + klib::toString(targetThreadTID) + " has been joined by other threads");
         result.returnValue = -1;
         return result;
     }
@@ -164,7 +164,7 @@ SyscallResult SyscallHandler::handleThreadJoin(const SyscallContext& ctx)
     }
 
     // target still running, block the current thread
-    LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(process->getPID()) + ") waits for Thread " + klib::toString(targetThreadTID));
+    LOG(PROCESS, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(process->getPID()) + ") waits for Thread " + klib::toString(targetThreadTID));
 
     // the target wakes us with its exit code
     Word exitCode = 0;
@@ -176,7 +176,7 @@ SyscallResult SyscallHandler::handleThreadExit(const SyscallContext& ctx)
 {
     Word exitCode = ctx.arg0;
     Thread* current = K_PROC_MANAGER->getCurrentThread();
-    LOG(KERNEL, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(current->getProcess()->getPID()) + ")" + " exited code " + klib::toString(exitCode));
+    LOG(PROCESS, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(current->getProcess()->getPID()) + ")" + " exited code " + klib::toString(exitCode));
 
     K_PROC_MANAGER->exitThread(static_cast<int>(exitCode));
 }
@@ -196,7 +196,7 @@ SyscallResult SyscallHandler::handleThreadCreate(const SyscallContext& ctx)
     Thread* newThread = proc->createThread(entry, arg0, arg1);
     if (newThread == nullptr)
     {
-        LOG(SYSCALL, ERROR, "Thread Creation Failed");
+        LOG(PROCESS, ERROR, "Thread Creation Failed");
         // Return -1 to user
         result.returnValue = -1;
         return result;
@@ -208,7 +208,7 @@ SyscallResult SyscallHandler::handleThreadCreate(const SyscallContext& ctx)
         K_SCHEDULER->makeReady(newThread);
     }
 
-    LOG(SYSCALL, INFO, "Created Thread " + klib::toString(tid) + " (PID " + klib::toString(proc->getPID()) + ")");
+    LOG(PROCESS, INFO, "Created Thread " + klib::toString(tid) + " (PID " + klib::toString(proc->getPID()) + ")");
 
     result.returnValue = tid;
     return result;
@@ -349,7 +349,7 @@ SyscallResult SyscallHandler::handleOpen(const SyscallContext& ctx)
     // file exists
     Process* current = K_PROC_MANAGER->getCurrentThread()->getProcess();
     int fd = current->addFileHandle(handle);
-    LOG(SYSCALL, INFO, "Opened file: " + filename + " (FD " + klib::toString(fd) + ")");
+    LOG(FS, INFO, "Opened file: " + filename + " (FD " + klib::toString(fd) + ")");
 
     if (fd == -1)
     {
@@ -541,12 +541,12 @@ SyscallResult SyscallHandler::handleCreate(const SyscallContext& ctx)
     bool success = K_VFS->createFile(filename, size);
     if (!success)
     {
-        LOG(SYSCALL, ERROR, "Failed to create file: " + filename);
+        LOG(FS, ERROR, "Failed to create file: " + filename);
         result.returnValue = -1;
         return result;
     }
 
-    LOG(SYSCALL, INFO, "Created file: " + filename + " (Size: " + klib::toString(size) + ")");
+    LOG(FS, INFO, "Created file: " + filename + " (Size: " + klib::toString(size) + ")");
     result.returnValue = 0;
 
     return result;
@@ -564,12 +564,12 @@ SyscallResult SyscallHandler::handleSbrk(const SyscallContext& ctx)
     // sbrk failed
     if (oldBreak == 0)
     {
-        LOG(SYSCALL, ERROR, "Sbrk failed: Out of Heap Memory");
+        LOG(VMM, ERROR, "Sbrk failed: Out of Heap Memory");
         result.returnValue = -1;
         return result;
     }
 
-    LOG(SYSCALL, DEBUG, "Sbrk successful. New Break: " + klib::toHex(current->getProgramBreak()));
+    LOG(VMM, DEBUG, "Sbrk successful. New Break: " + klib::toHex(current->getProgramBreak()));
     result.returnValue = oldBreak;
     return result;
 }
@@ -644,7 +644,7 @@ SyscallResult SyscallHandler::handleCreateProcess(const SyscallContext& ctx)
     int createdPID = Loader::loadELF(filename);
     if (createdPID == -1)
     {
-        LOG(SYSCALL, ERROR, "Create process failed for file: " + filename);
+        LOG(PROCESS, ERROR, "Create process failed for file: " + filename);
         result.returnValue = -1;
         return result;
     }
@@ -657,7 +657,7 @@ SyscallResult SyscallHandler::handleFork(const SyscallContext&)
     SyscallResult result;
 
     result.returnValue = static_cast<Word>(K_PROC_MANAGER->fork());
-    if (result.returnValue == static_cast<Word>(-1)) LOG(SYSCALL, ERROR, "Fork failed");
+    if (result.returnValue == static_cast<Word>(-1)) LOG(PROCESS, ERROR, "Fork failed");
     return result;
 }
 
@@ -678,7 +678,7 @@ SyscallResult SyscallHandler::handleExec(const SyscallContext& ctx)
     if (!Kernel::readGuestString(ctx.arg0, commandLine, MAX_FILE_NAME_LENGTH)) return result;
 
     result.keepFrame = Loader::exec(commandLine);
-    if (!result.keepFrame) LOG(SYSCALL, ERROR, "Exec failed for file: " + commandLine);
+    if (!result.keepFrame) LOG(PROCESS, ERROR, "Exec failed for file: " + commandLine);
     return result;
 }
 
@@ -731,7 +731,7 @@ SyscallResult SyscallHandler::handleCreateProcessIO(const SyscallContext& ctx)
     if ((inFd != -1 && in == nullptr) || (outFd != -1 && out == nullptr)) return result;
 
     int createdPID = Loader::loadELF(filename, in, out);
-    if (createdPID == -1) LOG(SYSCALL, ERROR, "Create process failed for file: " + filename);
+    if (createdPID == -1) LOG(PROCESS, ERROR, "Create process failed for file: " + filename);
     result.returnValue = static_cast<Word>(createdPID);
     return result;
 }
@@ -784,7 +784,7 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
 
     if (targetPID == current->getProcess()->getPID())
     {
-        LOG(SYSCALL, ERROR, "Join failed: process cannot join itself " + klib::toString(targetPID));
+        LOG(PROCESS, ERROR, "Join failed: process cannot join itself " + klib::toString(targetPID));
         result.returnValue = static_cast<Word>(-1);
         return result;
     }
@@ -805,13 +805,13 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
             // invalid PID
             if (!validPID)
             {
-                LOG(SYSCALL, ERROR, "Join failed: invalid or inactive PID " + klib::toString(targetPID));
+                LOG(PROCESS, ERROR, "Join failed: invalid or inactive PID " + klib::toString(targetPID));
                 result.returnValue = -1;
                 return result;
             }
 
             // if process still running
-            LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(current->getProcess()->getPID()) + ") waits for Process " + klib::toString(targetPID));
+            LOG(PROCESS, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(current->getProcess()->getPID()) + ") waits for Process " + klib::toString(targetPID));
             // the exiting process wakes us with its exit code, so a recycled PID can never be joined by mistake
             if (!K_PROC_MANAGER->processList[targetPID]->getExitWaiters().sleep(ProcessManager::lock, &exitCode)) return result;
         }
@@ -824,7 +824,7 @@ SyscallResult SyscallHandler::handleJoinProcess(const SyscallContext& ctx)
     }
 
     result.returnValue = 1;
-    if (cached) LOG(SYSCALL, INFO, "Join instantly reaped cached Exit Code for PID " + klib::toString(targetPID));
+    if (cached) LOG(PROCESS, INFO, "Join instantly reaped cached Exit Code for PID " + klib::toString(targetPID));
     return result;
 }
 
@@ -850,12 +850,12 @@ SyscallResult SyscallHandler::handleKill(const SyscallContext& ctx)
     SpinGuard guard(ProcessManager::lock);
     if (pid < 0 || pid >= MAX_PROCESS || !K_PROC_MANAGER->processList[pid]->isActive() || signum <= 0 || signum >= NUM_SIGNALS)
     {
-        LOG(SYSCALL, ERROR, "Kill failed: invalid or inactive PID " + klib::toString(pid) + " or signal " + klib::toString(signum));
+        LOG(SIGNAL, ERROR, "Kill failed: invalid or inactive PID " + klib::toString(pid) + " or signal " + klib::toString(signum));
         result.returnValue = static_cast<Word>(-1);
         return result;
     }
 
-    LOG(SYSCALL, INFO, "Kill PID " + klib::toString(pid) + " with signal " + klib::toString(signum));
+    LOG(SIGNAL, INFO, "Kill PID " + klib::toString(pid) + " with signal " + klib::toString(signum));
     K_PROC_MANAGER->sendSignal(K_PROC_MANAGER->processList[pid], signum);
     return result;
 }
@@ -891,7 +891,7 @@ SyscallResult SyscallHandler::handleSigreturn(const SyscallContext&)
         return result;
     }
     current->leaveHandler();
-    LOG(SYSCALL, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(current->getProcess()->getPID()) + ") returns from its signal handler");
+    LOG(SIGNAL, INFO, "Thread " + klib::toString(current->getTID()) + " (PID " + klib::toString(current->getProcess()->getPID()) + ") returns from its signal handler");
     result.keepFrame = true;
     return result;
 }

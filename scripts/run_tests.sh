@@ -537,7 +537,7 @@ run_hwlogs_test() {
     local out="$OUT_DIR/$name.out"
     local alone="$OUT_DIR/$name.alone"
     local reasons=""
-    local kernel_line='^\[(KERNEL|SCHEDULER|SYSCALL|VMM|LOADER) *\]'
+    local kernel_line='^\[(KERNEL|PMM|VMM|SWAP|SHM|FS|PROCESS|SIGNAL|IRQ|SCHEDULER|LOADER|SYSCALL) *\]'
     local machine_line='^\[(MACHINE|CPU|MMU|CLINT|PLIC|DISK|RTC|UART|FB|KBD|SYSCON) *\]'
 
     local start end status elapsed
@@ -549,7 +549,7 @@ run_hwlogs_test() {
     for text in "Hello From Meow!" "Machine Logs:" "[CPU      ] hart 0: trap from U: ecall" "[SYSCON   ] power off, exit code 0"; do
         grep -qF -- "$text" "$alone" || reasons="$reasons\n    missing with -hwlogs alone: $text"
     done
-    grep -qE "$kernel_line|^Logs:" "$alone" && reasons="$reasons\n    kernel log with -hwlogs alone"
+    grep -qE "$kernel_line|^Kernel Logs:" "$alone" && reasons="$reasons\n    kernel log with -hwlogs alone"
 
     timeout "$limit" $BIN programs/test3.elf -logs -hwlogs $CORES_ARG $RUN_ARGS < /dev/null > "$out" 2>&1
     status=$?
@@ -560,7 +560,7 @@ run_hwlogs_test() {
     sed -n '/^Machine Logs:/,$p' "$out" | grep -qE "$kernel_line" && reasons="$reasons\n    kernel line in the machine section"
 
     check_test "$name" "$limit" "$out" "$status" "$elapsed" "$reasons" \
-        "+Logs:====" "+Machine Logs:====" "+[KERNEL   ] " "+[CPU      ] " "+Hello From Meow!" "+terminated with code 67"
+        "+Kernel Logs:====" "+Machine Logs:====" "+[KERNEL   ] " "+[CPU      ] " "+Hello From Meow!" "+terminated with code 67"
 }
 
 run_hwlogs_test

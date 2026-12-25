@@ -142,7 +142,7 @@ int ProcessManager::fork()
         K_SCHEDULER->makeReady(thread);
     }
 
-    LOG(SYSCALL, INFO, "Process " + klib::toString(parent->getPID()) + " forked Process " + klib::toString(pid));
+    LOG(PROCESS, INFO, "Process " + klib::toString(parent->getPID()) + " forked Process " + klib::toString(pid));
     return pid;
 }
 
@@ -182,7 +182,7 @@ void ProcessManager::sendSignal(Process* process, int signum)
 void ProcessManager::endBySignal(Process* process, int signum)
 {
     // SIGKILL says it itself; and another line would make kill outlast a quantum
-    if (signum != SIGNAL_KILL) LOG(KERNEL, INFO, "Signal " + klib::toString(signum) + " ends Process " + klib::toString(process->getPID()) + " (default action)");
+    if (signum != SIGNAL_KILL) LOG(SIGNAL, INFO, "Signal " + klib::toString(signum) + " ends Process " + klib::toString(process->getPID()) + " (default action)");
     this->endProcessLocked(process, 128 + signum, ProcessEnd::Kill);
 }
 
@@ -230,7 +230,7 @@ void ProcessManager::deliverSignal()
         else
         {
             self->enterHandler(signum, handler, process->getSignalTrampoline());
-            LOG(KERNEL, INFO, "Thread " + klib::toString(self->getTID()) + " (PID " + klib::toString(process->getPID()) + ") enters its handler for signal " + klib::toString(signum));
+            LOG(SIGNAL, INFO, "Thread " + klib::toString(self->getTID()) + " (PID " + klib::toString(process->getPID()) + ") enters its handler for signal " + klib::toString(signum));
         }
         return;
     }
@@ -302,9 +302,9 @@ void ProcessManager::finishProcess(Process* process)
     // who found no memory while this process was still on its way out looks again
     Process::wakeSpaceWaiters();
 
-    if (process->getEnd() == ProcessEnd::Crash) LOG(KERNEL, INFO, "Killing Process " + klib::toString(pid) + " (CRASHED)");
-    else if (process->getEnd() == ProcessEnd::Kill) LOG(KERNEL, INFO, "Killing Process " + klib::toString(pid) + " (KILLED)");
-    else LOG(KERNEL, INFO, "Process " + klib::toString(pid) + " (Group Exit) terminated with code " + klib::toString(exitCode));
+    if (process->getEnd() == ProcessEnd::Crash) LOG(PROCESS, INFO, "Killing Process " + klib::toString(pid) + " (CRASHED)");
+    else if (process->getEnd() == ProcessEnd::Kill) LOG(PROCESS, INFO, "Killing Process " + klib::toString(pid) + " (KILLED)");
+    else LOG(PROCESS, INFO, "Process " + klib::toString(pid) + " (Group Exit) terminated with code " + klib::toString(exitCode));
 }
 
 bool ProcessManager::hasLiveThread(Process* process, const Thread* except)

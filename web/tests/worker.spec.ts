@@ -107,7 +107,7 @@ describe("runner", () =>
         expect(h.result().status).toBe("exited");
         expect(h.result().exitCode).toBe(0);
         expect(h.result().logs).toBe(true);
-        expect(h.result().exitReport).toContain("Logs:");
+        expect(h.result().exitReport).toContain("Kernel Logs:");
     });
 
     it("a second run works without reset", async () =>
