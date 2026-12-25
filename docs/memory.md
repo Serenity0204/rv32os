@@ -203,9 +203,36 @@ and `join_process` reports 137. While a killed process is still releasing its me
 
 The heap backs `new` and `delete` in the kernel, and with them the kernel's containers. It also holds the 16 KB kernel stack of every thread and the buffer of every pipe.
 
-It is a first-fit allocator over a free list sorted by address. A block is split when the rest is large enough to be useful, and a freed block is merged with free neighbours. One spinlock protects it.
+It is a slab allocator on top of the buddy allocator. A request of up to 2048 bytes is rounded up to one of eight size classes. A slab is one buddy block cut into objects of one class:
 
-The heap starts empty. When nothing fits it takes a block of 256 KB from the buddy allocator, or a larger one if the request needs it. If there is no such block it takes the smallest one that holds the request. It keeps what it has taken. One allocation is limited by the largest free block, 4 MB at most.
+| Class (bytes) | Slab | Objects per slab |
+|---|---|---|
+| 16 | 4 KB | 255 |
+| 32 | 4 KB | 127 |
+| 64 | 4 KB | 63 |
+| 128 | 4 KB | 31 |
+| 256 | 4 KB | 15 |
+| 512 | 4 KB | 7 |
+| 1024 | 8 KB | 7 |
+| 2048 | 16 KB | 7 |
+
+The first object's place holds the header of the slab. A free object holds the link to the next free one, so an object in use has no header of its own.
+
+```
+slab (class 512, one page)
++--------+----------+----------+----------+-----+----------+
+| header | object 1 | object 2 | object 3 | ... | object 7 |
++--------+----------+----------+----------+-----+----------+
+  header: prev, next       links in the class's list of slabs with a free object
+          freeObjects ---> a free object ---> the next free one ---> ...
+          used             number of objects in use
+```
+
+* **Allocate.** The object comes from the first slab in the class's list. With an empty list a new slab is taken from the buddy allocator. A slab that becomes full leaves the list.
+* **Free.** The object goes back to its slab. A full slab returns to the list, and a slab with no object in use goes back to the buddy allocator at once.
+* **Larger requests** get the smallest buddy block that holds them: a 16 KB kernel stack is a block of four pages, a 4 KB pipe buffer one page. One allocation is limited to 4 MB.
+
+`free` is only given a pointer. One byte per page of the largest possible RAM (16 KB of `.bss`) says what the page is: part of a slab of some class, the first page of a large block, or neither. Freeing into a page that is not in use, or an address that is not the start of an object or block, is a kernel panic. A double free is only caught in some cases. Every payload is aligned to 16 bytes. One spinlock protects the heap.
 
 Hardware page tables are not on the heap: each table is one page straight from the buddy allocator. All processes together need at most 8 x (1 + 20) = 168 of them, a root per process slot and a second-level table for each 4 MB of user space. No memory for one is a kernel panic.
 

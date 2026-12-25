@@ -83,7 +83,7 @@ Freestanding C++17, no standard library. A `.hpp` without a `.cpp` below is head
 | [switch.S](../kernel/arch/switch.S) | kernel context switch |
 | [Trap.hpp](../kernel/arch/Trap.hpp) | declarations shared with the assembly |
 | [kernel.ld](../kernel/arch/kernel.ld) | kernel memory layout |
-| [KernelHeap](../kernel/arch/KernelHeap.cpp) ([hpp](../kernel/arch/KernelHeap.hpp)) | first-fit heap behind `new` and `delete` |
+| [KernelHeap](../kernel/arch/KernelHeap.cpp) ([hpp](../kernel/arch/KernelHeap.hpp)) | slab allocator behind `new` and `delete` |
 
 ### kernel/common/
 

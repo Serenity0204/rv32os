@@ -3,103 +3,127 @@
 #include "Format.hpp"
 #include "KernelPanic.hpp"
 #include "Spinlock.hpp"
-#include "Utility.hpp"
 #include <new>
 
-KernelHeap::Block* KernelHeap::freeList = nullptr;
-size_t KernelHeap::freeBytes = 0;
+KernelHeap::Slab* KernelHeap::partial[NUM_CLASSES];
+Byte KernelHeap::pageUse[MEMORY_MAX_SIZE / KERNEL_PAGE_SIZE];
 static Spinlock heapLock(LOCK_RANK_HEAP);
 
-bool KernelHeap::grow(size_t needed)
+static size_t pageOf(Addr address)
 {
-    size_t order = 0;
-    while (order <= BuddyAllocator::MAX_ORDER && (KERNEL_PAGE_SIZE << order) < needed) order++;
-    if (order > BuddyAllocator::MAX_ORDER) return false;
-
-    size_t taken = klib::max(order, KernelHeap::GROW_ORDER);
-    void* pages = BuddyAllocator::allocatePages(taken);
-    if (pages == nullptr && taken > order)
-    {
-        taken = order;
-        pages = BuddyAllocator::allocatePages(taken);
-    }
-    if (pages == nullptr) return false;
-
-    Block* block = static_cast<Block*>(pages);
-    block->size = KERNEL_PAGE_SIZE << taken;
-    KernelHeap::insert(block);
-    return true;
+    return (address - MEMORY_BASE) / KERNEL_PAGE_SIZE;
 }
 
 void* KernelHeap::allocate(size_t size)
 {
     SpinGuard guard(heapLock);
-    // no block is that large, and the rounding below must not overflow
-    if (size > (KERNEL_PAGE_SIZE << BuddyAllocator::MAX_ORDER)) return nullptr;
-    size_t needed = (size + KernelHeap::ALIGNMENT + KernelHeap::ALIGNMENT - 1) & ~(KernelHeap::ALIGNMENT - 1);
+    if (size > KernelHeap::MAX_OBJECT) return KernelHeap::takeLarge(size);
 
-    void* ptr = KernelHeap::takeFirstFit(needed);
-    if (ptr == nullptr && KernelHeap::grow(needed)) ptr = KernelHeap::takeFirstFit(needed);
-    return ptr;
-}
-
-void* KernelHeap::takeFirstFit(size_t needed)
-{
-    Block** link = &KernelHeap::freeList;
-    for (Block* block = KernelHeap::freeList; block != nullptr; link = &block->next, block = block->next)
-    {
-        if (block->size < needed) continue;
-
-        if (block->size - needed >= 2 * KernelHeap::ALIGNMENT)
-        {
-            Block* rest = reinterpret_cast<Block*>(reinterpret_cast<char*>(block) + needed);
-            rest->size = block->size - needed;
-            rest->next = block->next;
-            *link = rest;
-            block->size = needed;
-        }
-        else
-        {
-            *link = block->next;
-        }
-        KernelHeap::freeBytes -= block->size;
-        return reinterpret_cast<char*>(block) + KernelHeap::ALIGNMENT;
-    }
-    return nullptr;
+    size_t c = 0;
+    while ((KernelHeap::MIN_OBJECT << c) < size) c++;
+    return KernelHeap::takeObject(c);
 }
 
 void KernelHeap::free(void* ptr)
 {
     if (ptr == nullptr) return;
     SpinGuard guard(heapLock);
-    KernelHeap::insert(reinterpret_cast<Block*>(static_cast<char*>(ptr) - KernelHeap::ALIGNMENT));
+    Addr address = reinterpret_cast<Addr>(ptr);
+    if (address < MEMORY_BASE || address - MEMORY_BASE >= MEMORY_MAX_SIZE) PANIC("Freed pointer is not from the kernel heap");
+
+    Byte use = KernelHeap::pageUse[pageOf(address)];
+    if (use == 0) PANIC("Freed pointer is not in use");
+    if (use < KernelHeap::LARGE)
+    {
+        KernelHeap::freeObject(address, use - 1);
+        return;
+    }
+    if (address % KERNEL_PAGE_SIZE != 0) PANIC("Freed pointer is inside a block");
+    KernelHeap::pageUse[pageOf(address)] = 0;
+    BuddyAllocator::free(address, use - KernelHeap::LARGE);
 }
 
-void KernelHeap::insert(Block* block)
+void* KernelHeap::takeObject(size_t c)
 {
-    KernelHeap::freeBytes += block->size;
+    if (KernelHeap::partial[c] == nullptr && !KernelHeap::addSlab(c)) return nullptr;
 
-    Block* prev = nullptr;
-    Block* next = KernelHeap::freeList;
-    while (next != nullptr && next < block)
-    {
-        prev = next;
-        next = next->next;
-    }
-    block->next = next;
-    if (prev != nullptr) prev->next = block;
-    else KernelHeap::freeList = block;
+    Slab* slab = KernelHeap::partial[c];
+    FreeObject* object = slab->freeObjects;
+    slab->freeObjects = object->next;
+    slab->used++;
+    if (slab->freeObjects == nullptr) KernelHeap::unlink(c, slab);
+    return object;
+}
 
-    if (next != nullptr && reinterpret_cast<char*>(block) + block->size == reinterpret_cast<char*>(next))
+void* KernelHeap::takeLarge(size_t size)
+{
+    // no block is that large
+    if (size > (KERNEL_PAGE_SIZE << BuddyAllocator::MAX_ORDER)) return nullptr;
+    size_t order = 0;
+    while ((KERNEL_PAGE_SIZE << order) < size) order++;
+
+    void* block = BuddyAllocator::allocatePages(order);
+    if (block != nullptr) KernelHeap::pageUse[pageOf(reinterpret_cast<Addr>(block))] = static_cast<Byte>(KernelHeap::LARGE + order);
+    return block;
+}
+
+bool KernelHeap::addSlab(size_t c)
+{
+    static_assert(sizeof(Slab) <= MIN_OBJECT, "the header must fit in the smallest object");
+    size_t order = KernelHeap::slabOrder(c);
+    char* start = static_cast<char*>(BuddyAllocator::allocatePages(order));
+    if (start == nullptr) return false;
+    for (size_t i = 0; i < (1u << order); ++i) KernelHeap::pageUse[pageOf(reinterpret_cast<Addr>(start)) + i] = static_cast<Byte>(c + 1);
+
+    Slab* slab = reinterpret_cast<Slab*>(start);
+    slab->freeObjects = nullptr;
+    slab->used = 0;
+    size_t objectSize = KernelHeap::MIN_OBJECT << c;
+    // from the top down, so that they go out from the bottom up
+    for (size_t offset = (KERNEL_PAGE_SIZE << order) - objectSize; offset >= objectSize; offset -= objectSize)
     {
-        block->size += next->size;
-        block->next = next->next;
+        FreeObject* object = reinterpret_cast<FreeObject*>(start + offset);
+        object->next = slab->freeObjects;
+        slab->freeObjects = object;
     }
-    if (prev != nullptr && reinterpret_cast<char*>(prev) + prev->size == reinterpret_cast<char*>(block))
-    {
-        prev->size += block->size;
-        prev->next = block->next;
-    }
+    KernelHeap::link(c, slab);
+    return true;
+}
+
+void KernelHeap::freeObject(Addr address, size_t c)
+{
+    size_t order = KernelHeap::slabOrder(c);
+    // a slab is aligned to its size
+    Addr start = address & ~((KERNEL_PAGE_SIZE << order) - 1);
+    Addr offset = address - start;
+    if (offset == 0 || offset % (KernelHeap::MIN_OBJECT << c) != 0) PANIC("Freed pointer is not an object");
+
+    Slab* slab = reinterpret_cast<Slab*>(start);
+    FreeObject* object = reinterpret_cast<FreeObject*>(address);
+    if (object == slab->freeObjects) PANIC("Object freed twice");
+    if (slab->freeObjects == nullptr) KernelHeap::link(c, slab);
+    object->next = slab->freeObjects;
+    slab->freeObjects = object;
+
+    if (--slab->used != 0) return;
+    KernelHeap::unlink(c, slab);
+    for (size_t i = 0; i < (1u << order); ++i) KernelHeap::pageUse[pageOf(start) + i] = 0;
+    BuddyAllocator::free(start, order);
+}
+
+void KernelHeap::link(size_t c, Slab* slab)
+{
+    slab->prev = nullptr;
+    slab->next = KernelHeap::partial[c];
+    if (slab->next != nullptr) slab->next->prev = slab;
+    KernelHeap::partial[c] = slab;
+}
+
+void KernelHeap::unlink(size_t c, Slab* slab)
+{
+    if (slab->prev != nullptr) slab->prev->next = slab->next;
+    else KernelHeap::partial[c] = slab->next;
+    if (slab->next != nullptr) slab->next->prev = slab->prev;
 }
 
 // new never returns nullptr without exceptions: running out of kernel heap is fatal
@@ -109,7 +133,7 @@ static void* allocateOrPanic(size_t size)
     if (ptr == nullptr)
     {
         char reason[96];
-        klib::ksnprintf(reason, sizeof(reason), "Kernel heap exhausted (%zu bytes requested, %zu free)", size, KernelHeap::getFreeBytes());
+        klib::ksnprintf(reason, sizeof(reason), "Kernel heap exhausted (%zu bytes requested)", size);
         PANIC(reason);
     }
     return ptr;

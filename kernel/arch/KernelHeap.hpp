@@ -1,7 +1,8 @@
 #pragma once
 #include "Common.hpp"
 
-// first-fit allocator on an address ordered free list, grown with pages of the buddy allocator; backs global new/delete
+// slab allocator: objects of power of two sizes in blocks of the buddy allocator, a larger request gets a block of its own
+// backs global new/delete. static and constant initialised: static constructors may allocate
 class KernelHeap
 {
 public:
@@ -10,27 +11,42 @@ public:
     static void* allocate(size_t size);
     static void free(void* ptr);
 
-    inline static size_t getFreeBytes() { return KernelHeap::freeBytes; }
-
 private:
-    struct Block
+    // linked through the free objects themselves
+    struct FreeObject
     {
-        size_t size;
-        Block* next;
+        FreeObject* next;
     };
 
-    // header size and block granularity, keeps every payload aligned for new
-    static const size_t ALIGNMENT = __STDCPP_DEFAULT_NEW_ALIGNMENT__;
+    // at the start of a slab, in the place of its first object
+    struct Slab
+    {
+        // links in its class's list of slabs with a free object
+        Slab* prev;
+        Slab* next;
+        FreeObject* freeObjects;
+        size_t used;
+    };
 
-    // 256 KB: what the heap grows by at least
-    static const size_t GROW_ORDER = 6;
+    // class c holds objects of MIN_OBJECT << c bytes: 16 to 2048
+    static const size_t NUM_CLASSES = 8;
+    // every object is a multiple of it from the start of a page aligned slab, which keeps it aligned for new
+    static const size_t MIN_OBJECT = __STDCPP_DEFAULT_NEW_ALIGNMENT__;
+    static const size_t MAX_OBJECT = MIN_OBJECT << (NUM_CLASSES - 1);
+    // in pageUse: LARGE + order of a large block
+    static const Byte LARGE = 0x10;
 
-    static Block* freeList;
-    static size_t freeBytes;
+    static Slab* partial[NUM_CLASSES];
+    // per page of RAM: class + 1 on the pages of a slab, LARGE + order on the first page of a large block, else 0
+    static Byte pageUse[MEMORY_MAX_SIZE / KERNEL_PAGE_SIZE];
 
-    static void* takeFirstFit(size_t needed);
-    // false when the buddy allocator has no block large enough
-    static bool grow(size_t needed);
-    // merges with free neighbours
-    static void insert(Block* block);
+    // up to 512 bytes one page, then 1024 in two and 2048 in four: a slab holds 7 objects or more
+    static size_t slabOrder(size_t c) { return c > 5 ? c - 5 : 0; }
+
+    static void* takeObject(size_t c);
+    static void* takeLarge(size_t size);
+    static bool addSlab(size_t c);
+    static void freeObject(Addr address, size_t c);
+    static void link(size_t c, Slab* slab);
+    static void unlink(size_t c, Slab* slab);
 };
