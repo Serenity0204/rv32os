@@ -114,8 +114,8 @@ int main(int argc, char** argv)
 
     killCase(PROGRAM "long", "kill a sleeping process");
     // the killed sleeper's alarm was the next one: the sleeper behind it must still wake
-    tid = thread_create(longSleeper, (void*)400);
     unsigned int start = time_ms();
+    tid = thread_create(longSleeper, (void*)400);
     killCase(PROGRAM "short", "kill the next sleeper to wake");
     thread_join(tid);
     check(time_ms() - start >= 400 && time_ms() - start < 400 + SLACK, "the sleeper behind a killed one");
