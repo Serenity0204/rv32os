@@ -1,0 +1,114 @@
+#pragma once
+
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+
+// uart.c
+void uart_putc(char c);
+void uart_puts(const char *s);
+
+// printf.c
+void kprintf(const char *fmt, ...);
+__attribute__((noreturn)) void panic_at(const char *file, int line, const char *fmt, ...);
+
+#define panic(...) panic_at(__FILE__, __LINE__, __VA_ARGS__)
+#define assert(cond) ((cond) ? (void)0 : panic("assertion failed: %s", #cond))
+
+// trap.c
+// Registers of the interrupted code, in the order trap.S stores them.
+struct trapframe
+{
+    uint32_t ra, sp, gp, tp;
+    uint32_t t0, t1, t2;
+    uint32_t s0, s1;
+    uint32_t a0, a1, a2, a3, a4, a5, a6, a7;
+    uint32_t s2, s3, s4, s5, s6, s7, s8, s9, s10, s11;
+    uint32_t t3, t4, t5, t6;
+    uint32_t mepc;    // where to continue
+    uint32_t mstatus; // interrupt enable and previous privilege mode
+    uint32_t pad[3];  // sp must stay a multiple of 16
+};
+_Static_assert(sizeof(struct trapframe) == 144, "trap.S assumes this size");
+
+void trap_init(void);
+void trap_handler(struct trapframe *tf);
+__attribute__((noreturn)) void trap_return(struct trapframe *tf); // trap.S
+
+// timer.c
+#define TICK_HZ 100
+extern volatile uint32_t ticks; // timer interrupts since boot
+void timer_init(void);
+void timer_intr(void);
+
+// string.c
+void *memset(void *dst, int c, size_t n);
+void *memcpy(void *dst, const void *src, size_t n);
+
+// kalloc.c
+#define PAGE_SIZE 4096
+#define RAM_END 0x88000000 // 128 MB of RAM from 0x80000000 (-m 128M)
+void kalloc_init(void);
+void *kalloc(void);    // one zeroed page, or 0 when memory is full
+void kfree(void *page);
+uint32_t free_pages(void);
+
+// vm.c (Sv32 page tables)
+#define PTE_V (1u << 0) // valid
+#define PTE_R (1u << 1) // may read
+#define PTE_W (1u << 2) // may write
+#define PTE_X (1u << 3) // may execute
+#define PTE_U (1u << 4) // U-mode may use it
+#define PTE_A (1u << 6) // accessed
+#define PTE_D (1u << 7) // dirty (written)
+
+// Where things are in a user address space.
+#define USER_BASE 0x00010000      // code starts here
+#define USER_STACK_TOP 0x00400000 // the stack grows down from here
+#define USER_STACK_PAGES 2
+
+void vm_init(void);        // lets U-mode use memory at all (PMP)
+uint32_t *vm_create(void); // an empty page table, or 0
+int vm_map(uint32_t *pagetable, uint32_t va, uint32_t pa, uint32_t perm);
+uint32_t vm_translate(uint32_t *pagetable, uint32_t va, uint32_t perm);
+void vm_free(uint32_t *pagetable);
+
+// switch.S
+// The registers a function call must preserve. swtch saves and restores them.
+struct context
+{
+    uint32_t ra, sp;
+    uint32_t s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11;
+};
+void swtch(struct context *from, struct context *to);
+
+// proc.c
+#define NPROC 16
+
+enum procstate
+{
+    UNUSED,
+    RUNNABLE,
+    RUNNING,
+    ZOMBIE, // finished, not yet cleaned up
+};
+
+struct proc
+{
+    enum procstate state;
+    int pid;
+    uint8_t *kstack;        // one page
+    struct context context; // where swtch continues it in the kernel
+    uint32_t *pagetable;    // its user memory
+    struct trapframe *tf;   // its user registers, at the top of kstack
+};
+
+extern struct proc *current; // the running process, 0 in the scheduler
+
+int proc_create(const char *code, uint32_t size); // returns the pid, or -1
+void scheduler(void);                             // returns when no process is left
+void yield(void);
+__attribute__((noreturn)) void proc_exit(void);
+
+// power.c
+__attribute__((noreturn)) void shutdown(int code);
